@@ -10,6 +10,8 @@ type Product = {
   id: string; slug: string; name: string; description: string; product_type: 'physical' | 'digital';
   status: string; currency: string; base_price_minor: number; created_at: string;
 };
+type CreatorSummary = { user_id: string; slug: string; display_name: string; status: 'active' | 'suspended'; approved_at: string };
+type AdminStats = { pending: number; active: number; suspended: number; products: number };
 
 export default function CreatorPortal() {
   const [loading, setLoading] = useState(true);
@@ -21,6 +23,8 @@ export default function CreatorPortal() {
   const [profile, setProfile] = useState<CreatorProfile | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
+  const [creators, setCreators] = useState<CreatorSummary[]>([]);
+  const [adminStats, setAdminStats] = useState<AdminStats>({ pending: 0, active: 0, suspended: 0, products: 0 });
   const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
   const [slugs, setSlugs] = useState<Record<string, string>>({});
   const [displayName, setDisplayName] = useState('');
@@ -54,12 +58,28 @@ export default function CreatorPortal() {
       const p = (creatorProfile as CreatorProfile | null) ?? null;
       setProfile(p); setDisplayName(p?.display_name ?? ''); setBio(p?.bio ?? '');
       setProducts((creatorProducts as Product[] | null) ?? []);
+    } else {
+      setProfile(null); setProducts([]);
     }
     if (adminRow) {
-      const { data: pending } = await supabase.from('creator_applications')
-        .select('id,user_id,display_name,requested_handle,about,portfolio_url,status,submitted_at')
-        .eq('status', 'pending').order('submitted_at', { ascending: true });
+      const [{ data: pending }, { data: memberships }, { data: profiles }, pendingCount, activeCount, suspendedCount, productCount] = await Promise.all([
+        supabase.from('creator_applications').select('id,user_id,display_name,requested_handle,about,portfolio_url,status,submitted_at').eq('status', 'pending').order('submitted_at', { ascending: true }),
+        supabase.from('creator_memberships').select('user_id,status,approved_at').order('approved_at', { ascending: false }),
+        supabase.from('creator_profiles').select('user_id,slug,display_name'),
+        supabase.from('creator_applications').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
+        supabase.from('creator_memberships').select('user_id', { count: 'exact', head: true }).eq('status', 'active'),
+        supabase.from('creator_memberships').select('user_id', { count: 'exact', head: true }).eq('status', 'suspended'),
+        supabase.from('products').select('id', { count: 'exact', head: true }),
+      ]);
       setApplications((pending as Application[] | null) ?? []);
+      const profileByUser = new Map((profiles ?? []).map(row => [row.user_id, row]));
+      setCreators((memberships ?? []).flatMap(row => {
+        const creator = profileByUser.get(row.user_id);
+        return creator ? [{ user_id: row.user_id, slug: creator.slug, display_name: creator.display_name, status: row.status as 'active' | 'suspended', approved_at: row.approved_at }] : [];
+      }));
+      setAdminStats({ pending: pendingCount.count ?? 0, active: activeCount.count ?? 0, suspended: suspendedCount.count ?? 0, products: productCount.count ?? 0 });
+    } else {
+      setApplications([]); setCreators([]);
     }
     setLoading(false);
   }, []);
@@ -109,6 +129,16 @@ export default function CreatorPortal() {
     if (!error) await loadPortal();
   }
 
+  async function changeCreatorAccess(creator: CreatorSummary) {
+    if (!supabase) return;
+    const action = creator.status === 'active' ? 'suspend_creator_membership' : 'reactivate_creator_membership';
+    const next = creator.status === 'active' ? 'suspended' : 'active';
+    setMessage(`Submitting guarded creator ${next} action…`);
+    const { error } = await supabase.rpc(action, { target_user_id: creator.user_id });
+    setMessage(error ? error.message : `${creator.display_name} is now ${next}. The action was recorded in the admin audit log.`);
+    if (!error) await loadPortal();
+  }
+
   async function signOut() {
     if (!supabase) return;
     await supabase.auth.signOut();
@@ -125,18 +155,31 @@ export default function CreatorPortal() {
     </div>
     {message && <p className="portal-message" role="status">{message}</p>}
 
-    {isAdmin && <div className="admin-panel">
-      <div className="portal-subheading"><div><p className="eyebrow">PLATFORM ADMINISTRATION</p><h3>Creator application review</h3></div><span className="portal-count">{applications.length} pending</span></div>
-      {applications.length === 0 ? <p className="portal-empty">No pending creator applications.</p> : applications.map(app => <article className="review-card" key={app.id}>
-        <div className="review-card-head"><div><h4>{app.display_name}</h4><span className="portal-meta">Requested profile: /{app.requested_handle} · {new Date(app.submitted_at).toLocaleDateString()}</span></div><span className="review-status">PENDING</span></div>
-        <p>{app.about}</p>
-        {app.portfolio_url && <a href={app.portfolio_url} target="_blank" rel="noreferrer">View portfolio ↗</a>}
-        <label>Approved profile handle<input value={slugs[app.id] ?? app.requested_handle} onChange={e => setSlugs(s => ({ ...s, [app.id]: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') }))} /></label>
-        <label>Rejection reason<textarea rows={2} value={reviewReasons[app.id] ?? ''} onChange={e => setReviewReasons(s => ({ ...s, [app.id]: e.target.value }))} placeholder="Required only if rejecting (5–1000 characters)" /></label>
-        <div className="review-actions"><button className="portal-primary" onClick={() => void approve(app)}>Approve creator</button><button className="portal-danger" onClick={() => void reject(app)}>Reject application</button></div>
-      </article>)}
-      <p className="portal-footnote">Every decision is performed by the platform-admin-only database RPC and written to the audit log. Client-side role visibility is not an authorization boundary.</p>
-    </div>}
+    {isAdmin && <>
+      <div className="admin-metrics" aria-label="Marketplace administration overview">
+        <article><span>Pending applications</span><strong>{adminStats.pending}</strong></article>
+        <article><span>Active creators</span><strong>{adminStats.active}</strong></article>
+        <article><span>Suspended creators</span><strong>{adminStats.suspended}</strong></article>
+        <article><span>Catalogue products</span><strong>{adminStats.products}</strong></article>
+      </div>
+      <div className="admin-panel">
+        <div className="portal-subheading"><div><p className="eyebrow">PLATFORM ADMINISTRATION</p><h3>Creator application review</h3></div><span className="portal-count">{applications.length} pending</span></div>
+        {applications.length === 0 ? <p className="portal-empty">No pending creator applications.</p> : applications.map(app => <article className="review-card" key={app.id}>
+          <div className="review-card-head"><div><h4>{app.display_name}</h4><span className="portal-meta">Requested profile: /{app.requested_handle} · {new Date(app.submitted_at).toLocaleDateString()}</span></div><span className="review-status">PENDING</span></div>
+          <p>{app.about}</p>
+          {app.portfolio_url && <a href={app.portfolio_url} target="_blank" rel="noreferrer">View portfolio ↗</a>}
+          <label>Approved profile handle<input value={slugs[app.id] ?? app.requested_handle} onChange={e => setSlugs(s => ({ ...s, [app.id]: e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-') }))} /></label>
+          <label>Rejection reason<textarea rows={2} value={reviewReasons[app.id] ?? ''} onChange={e => setReviewReasons(s => ({ ...s, [app.id]: e.target.value }))} placeholder="Required only if rejecting (5–1000 characters)" /></label>
+          <div className="review-actions"><button className="portal-primary" onClick={() => void approve(app)}>Approve creator</button><button className="portal-danger" onClick={() => void reject(app)}>Reject application</button></div>
+        </article>)}
+        <p className="portal-footnote">Every decision is performed by the platform-admin-only database RPC and written to the audit log. Client-side role visibility is not an authorization boundary.</p>
+      </div>
+      <div className="admin-panel">
+        <div className="portal-subheading"><div><p className="eyebrow">CREATOR DIRECTORY</p><h3>Membership management</h3></div><span className="portal-count">{creators.length} creators</span></div>
+        {creators.length === 0 ? <p className="portal-empty">Approved creator memberships will appear here.</p> : <div className="portal-table-wrap"><table className="portal-table"><thead><tr><th>Creator</th><th>Profile</th><th>Access</th><th>Approved</th><th>Action</th></tr></thead><tbody>{creators.map(creator => <tr key={creator.user_id}><td><strong>{creator.display_name}</strong><small>{creator.user_id.slice(0, 8)}…</small></td><td>/{creator.slug}</td><td><span className={creator.status === 'active' ? 'review-status active' : 'review-status'}>{creator.status.toUpperCase()}</span></td><td>{new Date(creator.approved_at).toLocaleDateString()}</td><td><button className={creator.status === 'active' ? 'portal-danger' : 'portal-primary'} onClick={() => void changeCreatorAccess(creator)}>{creator.status === 'active' ? 'Suspend' : 'Reactivate'}</button></td></tr>)}</tbody></table></div>}
+        <p className="portal-footnote">Suspension immediately removes active-creator access under row-level security. Re-activation restores access. Every change requires a platform-admin database check and creates an audit event.</p>
+      </div>
+    </>}
 
     {membership === 'active' && profile && <div className="creator-panel">
       <div className="portal-subheading"><div><p className="eyebrow">CREATOR STUDIO</p><h3>Manage your marketplace presence</h3></div><span className="review-status active">ACTIVE CREATOR</span></div>
