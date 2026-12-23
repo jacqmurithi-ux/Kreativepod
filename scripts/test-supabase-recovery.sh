@@ -67,19 +67,23 @@ DUMP_SIZE="$(docker exec "$SOURCE_DB_CONTAINER" stat -c '%s' "$DUMP_FILE")"
 echo "Database backup SHA-256: $DUMP_SHA256"
 echo "Database backup size: $DUMP_SIZE bytes"
 
-echo "Inspecting the source Storage container mounts and local storage backend."
-docker inspect "$SOURCE_STORAGE_CONTAINER" --format '{{range .Mounts}}{{println .Source "->" .Destination}}{{end}}'
-docker exec "$SOURCE_STORAGE_CONTAINER" sh -lc 'env | grep -E "^(STORAGE_BACKEND|FILE_STORAGE_BACKEND_PATH|GLOBAL_S3_BUCKET|S3_BUCKET)" || true'
-echo "Checking the source Storage container's actual object-file directory."
+echo "Inspecting the source and target Storage file backend paths."
+SOURCE_STORAGE_PATH="$(docker exec "$SOURCE_STORAGE_CONTAINER" printenv FILE_STORAGE_BACKEND_PATH)"
+if [[ -z "$SOURCE_STORAGE_PATH" ]]; then
+  echo "ERROR: source Storage container does not expose FILE_STORAGE_BACKEND_PATH." >&2
+  exit 1
+fi
+echo "Source Storage file path: $SOURCE_STORAGE_PATH"
+echo "Checking the uploaded object file in the source Storage volume."
 OBJECT_FILE_NAME="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('$MANIFEST','utf8')).objectFileName)")"
-if ! OBJECT_FILE="$(docker exec "$SOURCE_STORAGE_CONTAINER" sh -lc 'find /var/lib/storage -type f -name "$1" -print -quit' sh "$OBJECT_FILE_NAME" 2>&1)"; then
-  echo "ERROR: could not enumerate the source Storage container object directory." >&2
-  docker exec "$SOURCE_STORAGE_CONTAINER" sh -lc 'pwd; ls -la /var/lib; ls -la /var/lib/storage 2>&1; find / -type f -name "$1" -print -quit 2>&1' sh "$OBJECT_FILE_NAME" >&2 || true
+if ! OBJECT_FILE="$(docker exec "$SOURCE_STORAGE_CONTAINER" find "$SOURCE_STORAGE_PATH" -type f -name "$OBJECT_FILE_NAME" -print -quit 2>&1)"; then
+  echo "ERROR: could not enumerate source Storage object files." >&2
+  docker exec "$SOURCE_STORAGE_CONTAINER" sh -lc 'ls -la "$FILE_STORAGE_BACKEND_PATH"; find "$FILE_STORAGE_BACKEND_PATH" -maxdepth 6 -type f | head -50' >&2 || true
   exit 1
 fi
 if [[ -z "$OBJECT_FILE" ]]; then
-  echo "ERROR: uploaded recovery fixture bytes were not found under /var/lib/storage." >&2
-  docker exec "$SOURCE_STORAGE_CONTAINER" sh -lc 'ls -la /var/lib/storage; find /var/lib/storage -maxdepth 6 -type f | head -50' >&2 || true
+  echo "ERROR: uploaded recovery fixture bytes were not found in the Storage volume." >&2
+  docker exec "$SOURCE_STORAGE_CONTAINER" sh -lc 'ls -la "$FILE_STORAGE_BACKEND_PATH"; find "$FILE_STORAGE_BACKEND_PATH" -maxdepth 6 -type f | head -50' >&2 || true
   exit 1
 fi
 OBJECT_SHA256="$(docker exec "$SOURCE_STORAGE_CONTAINER" sha256sum "$OBJECT_FILE" | awk '{print $1}')"
@@ -156,7 +160,12 @@ docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
   --dbname=postgres /tmp/kp-full-supabase-recovery.dump
 
 echo "Copying actual Storage object files into the independent target Storage container."
-docker cp "$SOURCE_STORAGE_CONTAINER:/var/lib/storage/." "$TARGET_STORAGE_CONTAINER:/var/lib/storage/"
+TARGET_STORAGE_PATH="$(docker exec "$TARGET_STORAGE_CONTAINER" printenv FILE_STORAGE_BACKEND_PATH)"
+if [[ -z "$TARGET_STORAGE_PATH" ]]; then
+  echo "ERROR: target Storage container does not expose FILE_STORAGE_BACKEND_PATH." >&2
+  exit 1
+fi
+docker cp "$SOURCE_STORAGE_CONTAINER:$SOURCE_STORAGE_PATH/." "$TARGET_STORAGE_CONTAINER:$TARGET_STORAGE_PATH/"
 
 echo "Restarting the target Supabase services against the restored database and object files."
 supabase start --workdir "$TARGET_WORKDIR"
