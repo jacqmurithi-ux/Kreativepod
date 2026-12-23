@@ -83,7 +83,7 @@ create policy kp_product_media_read_own
       (select private.is_platform_admin())
       or exists (
         select 1 from public.products p
-        where p.id::text = (storage.foldername(name))[2]
+        where p.id::text = (storage.foldername(objects.name))[2]
           and p.creator_id = (select auth.uid())
           and (select private.is_active_creator(p.creator_id))
       )
@@ -94,10 +94,10 @@ create policy kp_product_media_upload_own
   on storage.objects for insert to authenticated
   with check (
     bucket_id = 'kp-product-media'
-    and (storage.foldername(name))[1] = (select auth.uid())::text
+    and (storage.foldername(objects.name))[1] = (select auth.uid())::text
     and exists (
       select 1 from public.products p
-      where p.id::text = (storage.foldername(name))[2]
+      where p.id::text = (storage.foldername(objects.name))[2]
         and p.creator_id = (select auth.uid())
         and (select private.is_active_creator(p.creator_id))
         and p.status in ('draft', 'pending_review')
@@ -110,10 +110,10 @@ create policy kp_product_media_update_own
   on storage.objects for update to authenticated
   using (
     bucket_id = 'kp-product-media'
-    and (storage.foldername(name))[1] = (select auth.uid())::text
+    and (storage.foldername(objects.name))[1] = (select auth.uid())::text
     and exists (
       select 1 from public.products p
-      where p.id::text = (storage.foldername(name))[2]
+      where p.id::text = (storage.foldername(objects.name))[2]
         and p.creator_id = (select auth.uid())
         and (select private.is_active_creator(p.creator_id))
         and p.status in ('draft', 'pending_review')
@@ -121,10 +121,10 @@ create policy kp_product_media_update_own
   )
   with check (
     bucket_id = 'kp-product-media'
-    and (storage.foldername(name))[1] = (select auth.uid())::text
+    and (storage.foldername(objects.name))[1] = (select auth.uid())::text
     and exists (
       select 1 from public.products p
-      where p.id::text = (storage.foldername(name))[2]
+      where p.id::text = (storage.foldername(objects.name))[2]
         and p.creator_id = (select auth.uid())
         and (select private.is_active_creator(p.creator_id))
         and p.status in ('draft', 'pending_review')
@@ -135,10 +135,10 @@ create policy kp_product_media_delete_own
   on storage.objects for delete to authenticated
   using (
     bucket_id = 'kp-product-media'
-    and (storage.foldername(name))[1] = (select auth.uid())::text
+    and (storage.foldername(objects.name))[1] = (select auth.uid())::text
     and exists (
       select 1 from public.products p
-      where p.id::text = (storage.foldername(name))[2]
+      where p.id::text = (storage.foldername(objects.name))[2]
         and p.creator_id = (select auth.uid())
         and (select private.is_active_creator(p.creator_id))
         and p.status in ('draft', 'pending_review')
