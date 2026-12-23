@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { supabase } from './lib/supabase';
 import CreatorPortal from './CreatorPortal';
+import MemberExperience from './MemberExperience';
 
 const categories = ['All work', 'Art & prints', 'Fashion', 'Home & living', 'Digital', 'Accessories'];
 type CatalogueCategory = { id: string; name: string; slug: string };
@@ -10,6 +11,7 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('All work');
   const [cartCount] = useState(0);
+  const [savedProductIds, setSavedProductIds] = useState<string[]>([]);
   const [catalogueProducts, setCatalogueProducts] = useState<CatalogueProduct[]>([]);
   const [catalogueCategories, setCatalogueCategories] = useState<CatalogueCategory[]>([]);
   const [creatorNames, setCreatorNames] = useState<Record<string, string>>({});
@@ -59,6 +61,19 @@ export default function App() {
   }, []);
 
   useEffect(() => {
+    if (!supabase || !authenticated) { setSavedProductIds([]); return; }
+    let cancelled = false;
+    async function loadSavedProducts() {
+      const { data: userData } = await supabase!.auth.getUser();
+      if (!userData.user) return;
+      const { data } = await supabase!.from('member_saved_products').select('product_id').eq('user_id', userData.user.id);
+      if (!cancelled) setSavedProductIds((data ?? []).map(row => row.product_id));
+    }
+    void loadSavedProducts();
+    return () => { cancelled = true; };
+  }, [authenticated]);
+
+  useEffect(() => {
     if (!supabase) return;
     supabase.auth.getSession().then(({ data }) => setAuthenticated(Boolean(data.session)));
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -81,6 +96,22 @@ export default function App() {
     } else {
       setAuthenticated(Boolean(result.data.session));
       setFeedback(authMode === 'signup' ? 'Account created. You can now submit your creator application.' : 'You are signed in.');
+    }
+  }
+
+  async function toggleSavedProduct(productId: string) {
+    if (!supabase || !authenticated) { setFeedback('Sign in to save products to your member shortlist.'); return; }
+    const { data: userData } = await supabase.auth.getUser();
+    if (!userData.user) { setFeedback('Sign in to save products.'); return; }
+    if (savedProductIds.includes(productId)) {
+      const { error } = await supabase.from('member_saved_products').delete()
+        .eq('user_id', userData.user.id).eq('product_id', productId);
+      if (error) { setFeedback(error.message); return; }
+      setSavedProductIds(ids => ids.filter(id => id !== productId));
+    } else {
+      const { error } = await supabase.from('member_saved_products').insert({ user_id: userData.user.id, product_id: productId });
+      if (error) { setFeedback(error.message); return; }
+      setSavedProductIds(ids => [...ids, productId]);
     }
   }
 
@@ -139,7 +170,7 @@ export default function App() {
           <div className="section-heading"><div><p className="eyebrow">THE MARKETPLACE</p><h2>Find something <em>you love.</em></h2></div><p>One catalogue, filled with work worth discovering.</p></div>
           <label className="search-box"><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products, creators and ideas" aria-label="Search marketplace" /><kbd>SEARCH</kbd></label>
           <div className="category-row" aria-label="Filter by category">{categories.map((category) => <button key={category} className={activeCategory === category ? 'category-chip active' : 'category-chip'} onClick={() => setActiveCategory(category)}>{category}</button>)}</div>
-          {catalogueLoading ? <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">THE MARKETPLACE</p><h3>Finding good things…</h3><p>Loading published products from the shared catalogue.</p></div> : visibleProducts.length > 0 ? <div className="marketplace-grid">{visibleProducts.map(product => <article className="marketplace-card" key={product.id}><div className="marketplace-card-art"><span>{product.product_type === 'digital' ? 'DIGITAL FIND' : 'CREATIVE GOODS'}</span><strong>{product.name.slice(0, 1).toUpperCase()}</strong></div><div className="marketplace-card-copy"><p className="marketplace-creator">{creatorNames[product.creator_id] ?? 'Independent creator'}</p><h3>{product.name}</h3><p className="marketplace-description">{product.description || 'Thoughtfully made by an independent creator.'}</p><div className="marketplace-card-foot"><strong>{product.currency} {(product.base_price_minor / 100).toFixed(2)}</strong><span>{product.product_type === 'digital' ? 'Digital' : 'Physical'}</span></div></div></article>)}</div> : <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">A FRESH CANVAS</p><h3>{searchLabel}</h3><p>{catalogueProducts.length ? 'No published products match this search or category yet.' : 'The shared catalogue is ready for approved creators. Products will appear here once they are published.'}</p><span className="status-note">{activeCategory} · {catalogueProducts.length} published products</span></div>}
+          {catalogueLoading ? <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">THE MARKETPLACE</p><h3>Finding good things…</h3><p>Loading published products from the shared catalogue.</p></div> : visibleProducts.length > 0 ? <div className="marketplace-grid">{visibleProducts.map(product => <article className="marketplace-card" key={product.id}><div className="marketplace-card-art"><span>{product.product_type === 'digital' ? 'DIGITAL FIND' : 'CREATIVE GOODS'}</span><strong>{product.name.slice(0, 1).toUpperCase()}</strong></div><div className="marketplace-card-copy"><p className="marketplace-creator">{creatorNames[product.creator_id] ?? 'Independent creator'}</p><h3>{product.name}</h3><p className="marketplace-description">{product.description || 'Thoughtfully made by an independent creator.'}</p><div className="marketplace-card-foot"><strong>{product.currency} {(product.base_price_minor / 100).toFixed(2)}</strong><span>{product.product_type === 'digital' ? 'Digital' : 'Physical'}</span><button className="save-product-button" type="button" aria-pressed={savedProductIds.includes(product.id)} onClick={() => void toggleSavedProduct(product.id)}>{savedProductIds.includes(product.id) ? 'Saved ♥' : '♡ Save'}</button></div></div></article>)}</div> : <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">A FRESH CANVAS</p><h3>{searchLabel}</h3><p>{catalogueProducts.length ? 'No published products match this search or category yet.' : 'The shared catalogue is ready for approved creators. Products will appear here once they are published.'}</p><span className="status-note">{activeCategory} · {catalogueProducts.length} published products</span></div>}
         </section>
 
         <section className="creator-callout" id="creators">
@@ -173,7 +204,7 @@ export default function App() {
           {feedback && <p className="form-feedback" role="status">{feedback}</p>}
         </section>
 
-        {authenticated && <CreatorPortal />}
+        {authenticated && <><MemberExperience /><CreatorPortal /></>}
 
         <section className="how-section" id="how-it-works"><p className="eyebrow">SIMPLE BY DESIGN</p><div className="how-grid"><div><span>01</span><h3>Discover</h3><p>Explore one shared collection of independent creativity.</p></div><div><span>02</span><h3>Choose</h3><p>Find physical and digital products from creators you love.</p></div><div><span>03</span><h3>Checkout once</h3><p>One cart and one checkout for the whole marketplace.</p></div></div></section>
       </main>
