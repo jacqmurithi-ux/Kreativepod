@@ -30,7 +30,7 @@ cleanup() {
   if [[ "$TARGET_STARTED" == "1" ]]; then
     supabase stop --workdir "$TARGET_WORKDIR" --no-backup >/dev/null 2>&1
   fi
-  rm -rf "$TARGET_WORKDIR" "$MANIFEST" "${RUNNER_TEMP:-/tmp}/kp-recovery-storage-object.bin"
+  rm -rf "$TARGET_WORKDIR" "$MANIFEST" "${RUNNER_TEMP:-/tmp}/kp-recovery-storage-object.bin" "${RUNNER_TEMP:-/tmp}/kp-full-supabase-recovery.dump"
   exit "$status"
 }
 trap cleanup EXIT
@@ -127,8 +127,11 @@ if (( ${#TARGET_NON_DB_CONTAINERS[@]} > 0 )); then
   docker stop "${TARGET_NON_DB_CONTAINERS[@]}" >/dev/null
 fi
 
-echo "Copying the database backup into the target database container."
-docker cp "$SOURCE_DB_CONTAINER:$DUMP_FILE" "$TARGET_DB_CONTAINER:/tmp/kp-full-supabase-recovery.dump"
+echo "Copying the database backup through the runner workspace into the target database container."
+HOST_DUMP_FILE="${RUNNER_TEMP:-/tmp}/kp-full-supabase-recovery.dump"
+docker cp "$SOURCE_DB_CONTAINER:$DUMP_FILE" "$HOST_DUMP_FILE"
+test -s "$HOST_DUMP_FILE"
+docker cp "$HOST_DUMP_FILE" "$TARGET_DB_CONTAINER:/tmp/kp-full-supabase-recovery.dump"
 
 TARGET_DB_PASSWORD="$(docker exec "$TARGET_DB_CONTAINER" printenv POSTGRES_PASSWORD)"
 if [[ -z "$TARGET_DB_PASSWORD" ]]; then
