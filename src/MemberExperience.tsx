@@ -10,6 +10,7 @@ export default function MemberExperience() {
   const [loading, setLoading] = useState(true);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [name, setName] = useState('');
+  const [email, setEmail] = useState('');
   const [saved, setSaved] = useState<Product[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [feedback, setFeedback] = useState('');
@@ -19,6 +20,7 @@ export default function MemberExperience() {
     if (!supabase) { setLoading(false); setFeedback('Account services are not configured.'); return; }
     const { data: auth } = await supabase.auth.getUser();
     if (!auth.user) { setLoading(false); return; }
+    setEmail(auth.user.email ?? '');
     const [profileResult, savedResult, noticeResult] = await Promise.all([
       supabase.from('profiles').select('id,display_name,avatar_path').eq('id', auth.user.id).single(),
       supabase.from('member_saved_products').select('product_id,created_at').eq('user_id', auth.user.id).order('created_at', { ascending: false }),
@@ -77,7 +79,7 @@ export default function MemberExperience() {
     <div className="member-grid">
       <form className="member-card" onSubmit={saveProfile}>
         <p className="eyebrow">ACCOUNT PROFILE</p><h3>Personal details</h3>
-        <label>Email address<input value={supabase.auth.getUser ? '' : ''} readOnly aria-label="Email address" placeholder="Managed securely by sign-in" /></label>
+        <label>Email address<input value={email} readOnly aria-label="Email address" /></label>
         <label>Display name<input value={name} onChange={event => setName(event.target.value)} maxLength={80} required /></label>
         <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save profile'}</button>
         <p className="member-note">Your email and password are managed by secure account authentication.</p>
