@@ -1,5 +1,5 @@
 begin;
-select plan(39);
+select plan(50);
 
 select has_table('public', 'profiles', 'profiles table exists');
 select has_table('public', 'platform_admins', 'platform admin registry exists');
@@ -16,6 +16,17 @@ select ok((select relrowsecurity from pg_class where oid = 'public.creator_appli
 select ok((select relrowsecurity from pg_class where oid = 'public.creator_memberships'::regclass), 'creator memberships enforce row-level security');
 select ok((select relrowsecurity from pg_class where oid = 'public.products'::regclass), 'shared catalogue enforces row-level security');
 select ok((select relrowsecurity from pg_class where oid = 'public.inventory'::regclass), 'inventory enforces row-level security');
+select ok((select relrowsecurity from pg_class where oid = 'public.product_variants'::regclass), 'product variants enforce row-level security');
+select ok((select relrowsecurity from pg_class where oid = 'public.product_media'::regclass), 'product media metadata enforces row-level security');
+select ok(exists (select 1 from storage.buckets where id = 'kp-product-media' and public = false), 'product artwork is stored in a private bucket');
+select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_product_media_upload_own'), 'storage uploads require creator and product ownership');
+select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_product_media_read_own'), 'storage reads are restricted to creator-owned media or platform admins');
+select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_product_media_update_own'), 'storage updates are ownership scoped');
+select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_product_media_delete_own'), 'storage deletes are ownership scoped');
+select ok(exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'product_variants' and policyname = 'product_variants_creator_delete'), 'creators may remove variants only on editable products');
+select ok(exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'product_media' and policyname = 'product_media_creator_delete'), 'creators may remove media rows only on editable products');
+select ok(not has_table_privilege('anon', 'public.product_variants', 'DELETE'), 'anonymous visitors cannot delete product variants');
+select ok(not has_table_privilege('anon', 'public.product_media', 'DELETE'), 'anonymous visitors cannot delete product media');
 
 select ok(not has_table_privilege('anon', 'public.creator_applications', 'INSERT'), 'anonymous visitors cannot submit creator applications');
 select ok(not has_table_privilege('authenticated', 'public.creator_memberships', 'INSERT'), 'authenticated users cannot approve creator memberships');
