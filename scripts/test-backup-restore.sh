@@ -63,8 +63,18 @@ echo "Creating a fresh, separate target database from template0."
 docker exec "$DB_CONTAINER" dropdb -U postgres --if-exists "$TARGET_DB"
 docker exec "$DB_CONTAINER" createdb -U postgres --template=template0 "$TARGET_DB"
 
+echo "Selecting a cluster superuser for system-object restoration."
+RESTORE_ROLE="$(docker exec "$DB_CONTAINER" psql -X -Atqc \
+  "SELECT rolname FROM pg_roles WHERE rolsuper ORDER BY (rolname = 'supabase_admin') DESC, rolname LIMIT 1" \
+  -U postgres -d "$SOURCE_DB")"
+if [[ -z "$RESTORE_ROLE" ]]; then
+  echo "ERROR: no PostgreSQL superuser role is available in the disposable local cluster." >&2
+  exit 1
+fi
+echo "Restore role: $RESTORE_ROLE"
+
 echo "Restoring the logical backup into the clean target database."
-docker exec "$DB_CONTAINER" pg_restore -U postgres --exit-on-error \
+docker exec "$DB_CONTAINER" pg_restore -U "$RESTORE_ROLE" --exit-on-error \
   --no-owner --no-acl --dbname="$TARGET_DB" "$DUMP_FILE"
 
 TARGET_FINGERPRINT="$(fingerprint "$TARGET_DB")"
