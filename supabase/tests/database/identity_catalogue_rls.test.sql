@@ -1,0 +1,32 @@
+begin;
+select plan(16);
+
+select has_table('public', 'profiles', 'profiles table exists');
+select has_table('public', 'platform_admins', 'platform admin registry exists');
+select has_table('public', 'creator_applications', 'creator application workflow exists');
+select has_table('public', 'creator_memberships', 'creator membership registry exists');
+select has_table('public', 'creator_profiles', 'creator profile exists within the marketplace');
+select has_table('public', 'products', 'shared product catalogue exists');
+select has_table('public', 'product_variants', 'product variants exist');
+select has_table('public', 'inventory', 'inventory ledger exists');
+select has_table('public', 'product_media', 'product media records exist');
+
+select ok((select relrowsecurity from pg_class where oid = 'public.profiles'::regclass), 'profiles enforce row-level security');
+select ok((select relrowsecurity from pg_class where oid = 'public.creator_applications'::regclass), 'creator applications enforce row-level security');
+select ok((select relrowsecurity from pg_class where oid = 'public.creator_memberships'::regclass), 'creator memberships enforce row-level security');
+select ok((select relrowsecurity from pg_class where oid = 'public.products'::regclass), 'shared catalogue enforces row-level security');
+select ok((select relrowsecurity from pg_class where oid = 'public.inventory'::regclass), 'inventory enforces row-level security');
+
+select ok(not has_table_privilege('anon', 'public.creator_applications', 'INSERT'), 'anonymous visitors cannot submit creator applications');
+select ok(not has_table_privilege('authenticated', 'public.creator_memberships', 'INSERT'), 'authenticated users cannot approve creator memberships');
+select ok(not has_table_privilege('authenticated', 'public.platform_admins', 'INSERT'), 'authenticated users cannot grant platform-admin access');
+select ok(not has_column_privilege('authenticated', 'public.products', 'status', 'UPDATE'), 'creators cannot publish products by directly changing status');
+select ok(not has_column_privilege('authenticated', 'public.products', 'is_featured', 'UPDATE'), 'creators cannot feature their own products');
+select ok(not has_column_privilege('authenticated', 'public.inventory', 'quantity_reserved', 'UPDATE'), 'creators cannot edit reserved stock');
+select ok(not has_column_privilege('authenticated', 'public.inventory', 'quantity_reserved', 'INSERT'), 'creators cannot insert reserved stock');
+
+select ok(exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'products' and policyname = 'products_public_read_published'), 'public catalogue has a published-product read policy');
+select ok(exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'creator_profiles' and policyname = 'creator_profiles_public_read_active'), 'creator profile visibility is controlled by active membership');
+
+select * from finish();
+rollback;
