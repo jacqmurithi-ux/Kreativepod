@@ -68,8 +68,8 @@ echo "Database backup SHA-256: $DUMP_SHA256"
 echo "Database backup size: $DUMP_SIZE bytes"
 
 echo "Checking the source Storage container's actual object-file directory."
-OBJECT_FILE="$(docker exec "$SOURCE_STORAGE_CONTAINER" sh -lc \
-  "find /var/lib/storage -type f -name \"$(node -e \"const m=require('fs').readFileSync('$MANIFEST','utf8');process.stdout.write(JSON.parse(m).objectFileName)\")\" -print -quit" 2>/dev/null)"
+OBJECT_FILE_NAME="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('$MANIFEST','utf8')).objectFileName)")"
+OBJECT_FILE="$(docker exec "$SOURCE_STORAGE_CONTAINER" find /var/lib/storage -type f -name "$OBJECT_FILE_NAME" -print -quit 2>/dev/null)"
 if [[ -z "$OBJECT_FILE" ]]; then
   echo "ERROR: uploaded recovery fixture bytes were not found under /var/lib/storage." >&2
   docker exec "$SOURCE_STORAGE_CONTAINER" sh -lc 'find /var/lib/storage -maxdepth 5 -type f | head -50' >&2 || true
@@ -112,8 +112,8 @@ TOML
 } > "$TARGET_WORKDIR/supabase/config.toml.tmp"
 mv "$TARGET_WORKDIR/supabase/config.toml.tmp" "$TARGET_WORKDIR/supabase/config.toml"
 
-supabase start --workdir "$TARGET_WORKDIR"
 TARGET_STARTED=1
+supabase start --workdir "$TARGET_WORKDIR"
 
 for container in "$TARGET_DB_CONTAINER" "$TARGET_STORAGE_CONTAINER"; do
   docker container inspect "$container" >/dev/null 2>&1 || {
