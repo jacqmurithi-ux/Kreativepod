@@ -1,0 +1,16 @@
+begin;
+select plan(12);
+select has_table('public', 'member_saved_products', 'member saved-products list exists');
+select ok((select relrowsecurity from pg_class where oid = 'public.member_saved_products'::regclass), 'saved products enforce row-level security');
+select ok(has_table_privilege('authenticated', 'public.member_saved_products', 'SELECT'), 'members can read saved rows through own-row policy');
+select ok(has_table_privilege('authenticated', 'public.member_saved_products', 'INSERT'), 'members can save products through the published-product policy');
+select ok(has_table_privilege('authenticated', 'public.member_saved_products', 'DELETE'), 'members can remove saved rows through own-row policy');
+select ok(not has_table_privilege('anon', 'public.member_saved_products', 'SELECT'), 'anonymous visitors cannot read member saved lists');
+select ok(not has_table_privilege('anon', 'public.member_saved_products', 'INSERT'), 'anonymous visitors cannot save products');
+select ok(not has_table_privilege('anon', 'public.member_saved_products', 'DELETE'), 'anonymous visitors cannot alter saved lists');
+select ok(exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'member_saved_products' and policyname = 'member_saved_products_read_own' and qual like '%auth.uid%'), 'saved rows are scoped to the authenticated member');
+select ok(exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'member_saved_products' and policyname = 'member_saved_products_save_visible_products' and with_check like '%published%'), 'only published products can be saved');
+select ok(exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'member_saved_products' and policyname = 'member_saved_products_remove_own'), 'members can remove only their own saved rows');
+select ok(not has_table_privilege('authenticated', 'public.member_saved_products', 'UPDATE'), 'members cannot rewrite saved-product ownership');
+select * from finish();
+rollback;
