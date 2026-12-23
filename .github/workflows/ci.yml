@@ -69,3 +69,11 @@ jobs:
             done
             exit 1
           fi
+      - name: Run signed-in member HTTP integration tests
+        shell: bash
+        run: |
+          eval "$(supabase status -o env)"
+          export SUPABASE_URL="$API_URL"
+          export SUPABASE_ANON_KEY="$ANON_KEY"
+          export SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+          node scripts/test-member-http.mjs
