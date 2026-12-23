@@ -69,10 +69,14 @@ echo "Database backup size: $DUMP_SIZE bytes"
 
 echo "Checking the source Storage container's actual object-file directory."
 OBJECT_FILE_NAME="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('$MANIFEST','utf8')).objectFileName)")"
-OBJECT_FILE="$(docker exec "$SOURCE_STORAGE_CONTAINER" find /var/lib/storage -type f -name "$OBJECT_FILE_NAME" -print -quit 2>/dev/null)"
+if ! OBJECT_FILE="$(docker exec "$SOURCE_STORAGE_CONTAINER" sh -lc 'find /var/lib/storage -type f -name "$1" -print -quit' sh "$OBJECT_FILE_NAME" 2>&1)"; then
+  echo "ERROR: could not enumerate the source Storage container object directory." >&2
+  docker exec "$SOURCE_STORAGE_CONTAINER" sh -lc 'pwd; ls -la /var/lib; ls -la /var/lib/storage 2>&1; find / -type f -name "$1" -print -quit 2>&1' sh "$OBJECT_FILE_NAME" >&2 || true
+  exit 1
+fi
 if [[ -z "$OBJECT_FILE" ]]; then
   echo "ERROR: uploaded recovery fixture bytes were not found under /var/lib/storage." >&2
-  docker exec "$SOURCE_STORAGE_CONTAINER" sh -lc 'find /var/lib/storage -maxdepth 5 -type f | head -50' >&2 || true
+  docker exec "$SOURCE_STORAGE_CONTAINER" sh -lc 'ls -la /var/lib/storage; find /var/lib/storage -maxdepth 6 -type f | head -50' >&2 || true
   exit 1
 fi
 OBJECT_SHA256="$(docker exec "$SOURCE_STORAGE_CONTAINER" sha256sum "$OBJECT_FILE" | awk '{print $1}')"
