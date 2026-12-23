@@ -96,3 +96,45 @@ The first platform administrator must be provisioned by the verified project own
 7. For emergency recovery, require the same two-person identity and approval checks. A project owner may revoke a compromised administrator by removing that user's row from `public.platform_admins` using the owner-controlled dashboard session. Preserve the external access-register evidence. Never create a shared admin account or disclose owner credentials.
 
 No administrator has been provisioned or changed by this runbook. This procedure is documentation only and must be reviewed by the project owner before any hosted execution.
+
+## Operational objectives, monitoring and incident ownership — proposed, not approved
+
+No operational owner, recovery objective or monitoring service is currently evidenced. The following is a minimum operating model for owner review; role assignments and target values must be approved and recorded before production use.
+
+| Control | Proposed baseline | Approval/evidence required |
+|---|---|---|
+| Database RPO | 15 minutes maximum data loss | Owner must confirm the hosted backup/PITR capability and retention can meet this target; otherwise revise the target before launch. |
+| Service RTO | 4 hours to restore a safe, usable member/catalogue service | Owner and operations lead must confirm staffing, provider support and restore rehearsal support this target. |
+| Recovery authority | Project owner is final decision-maker for live recovery, traffic changes and data restoration | Name a primary and alternate approver in the incident register. |
+| Incident commander | Designated operations lead coordinates triage, timeline and communications | Name primary and alternate; do not infer a person. |
+| Technical recovery operator | Supabase/database operator performs approved backup restore and reconciliation | Name primary and alternate; separate operator from approver where practicable. |
+| Application/hosting operator | GitHub repository/Pages owner handles artifact investigation and any explicitly approved hosting rollback | Name primary and alternate. No action is authorized by this runbook alone. |
+| Communications/support | Named member-support contact handles user notices and support queue | Define contact channel, response window and approved message templates. |
+
+### Minimum monitoring and alerting plan
+
+- **Availability:** synthetic HTTPS checks for the approved production URL and critical public/member routes; alert on sustained failures, not a single transient probe.
+- **Authentication:** monitor sign-in error rate, callback/redirect failures and unusual auth-denial spikes; never log passwords, tokens or full session secrets.
+- **Authorization and Storage:** alert on unexpected 401/403/5xx increases, private-media access denials, policy regressions and unusual object deletion/egress.
+- **Database:** monitor connection saturation, CPU/memory/storage pressure, slow queries, migration failures and backup/PITR job status/age.
+- **Application security:** monitor privileged-role grants/revocations, admin actions, repeated rate-limit events and suspicious access patterns.
+- **Recovery readiness:** alert when the last verified backup exceeds the approved RPO, when backup retention/configuration changes, and when a scheduled restore rehearsal is overdue.
+- **Ownership:** each alert must route to a named primary and alternate with an escalation path to the project owner. A dashboard without an acknowledged on-call recipient is not an operational control.
+- **Evidence:** retain alert timestamps, incident ID, affected release SHA/artifact, operator actions and recovery verification results in a restricted incident log.
+
+### GitHub Pages deployment incident — 2026-12-24
+
+Read-only evidence confirms GitHub-managed Pages run #44 (run ID 51409255064) successfully deployed main commit b91a685d45b46322ce691cab30f1bd2b61509bcf to https://jacqmurithi-ux.github.io/Kreativepod/. The current draft PR head 4a5e13344ab3730a0c50557b6be235e3f7647fc2 is distinct and was not the commit identified in that Pages deployment log.
+
+Treat this as an unresolved hosting-control incident until the owner confirms whether the deployment was expected. Preserve the run, deploy-job logs, artifact ID 17693674081 and commit SHA as evidence. Do not disable Pages, delete artifacts, change Pages source/settings, alter DNS, or roll back without explicit owner authorization.
+
+If the owner explicitly authorizes remediation, the hosting operator must first identify and preserve the currently served artifact and deployment metadata, select the owner-approved known-good artifact/commit, confirm the effect on the public URL, obtain a second-person review, execute only the approved Pages rollback/disable action, and verify the resulting served version and URL. Record before/after deployment IDs, SHAs, timestamps, operator and approver. If no safe prior artifact is verified, do not improvise a rollback; keep the incident open and escalate to the owner.
+
+### Incident severity and escalation
+
+- **SEV-1:** suspected data exposure, unauthorized privileged access, data loss/corruption, payment/security incident, or complete service outage. Immediately notify the owner and incident commander; suspend further releases and preserve evidence. Any containment action affecting hosted systems requires the owner-approved emergency authority.
+- **SEV-2:** material degradation of sign-in, private media, catalogue or database availability without confirmed data exposure. Incident commander coordinates operator response and owner notification.
+- **SEV-3:** isolated non-critical defect or CI/documentation failure with no production impact. Track in the repository and keep release gates closed as appropriate.
+- Never include credentials, access tokens, personal customer data or secret values in issue comments, CI logs or incident notes.
+
+**Approval status:** RPO/RTO targets above are proposals only; monitoring has not been deployed; no named incident owners have been assigned; no Pages rollback or disable action has been performed. Production remains NO-GO.
