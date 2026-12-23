@@ -73,6 +73,13 @@ An automated local PostgreSQL logical-backup/restore rehearsal is implemented in
 | Production recovery approval | Not granted |
 
 
+### Full local Supabase recovery rehearsal (in progress)
+
+The scripts scripts/test-supabase-recovery.sh and scripts/test-supabase-recovery.mjs add a second-stage rehearsal using two independent local Supabase CLI projects in CI. The source fixture includes two Auth identities (including a password-login check), creator membership/profile, draft and published products, variant, inventory, private product-media metadata and object bytes, a member bookmark, and a private notification. The harness creates a full custom-format PostgreSQL backup with ownership and ACLs, starts a separate local Supabase recovery stack on non-overlapping ports, restores the database into that stack, copies the Storage container's actual object files, and verifies the restored records and file SHA-256 through the target Auth, PostgREST and Storage APIs.
+
+This is deliberately a disposable local rehearsal. It does not download or use a hosted backup, and it does not prove Supabase-hosted PITR/retention or a hosted-project restore. Mark this gate passed only after both push and PR CI runs on the exact same head complete successfully and the actual restore/API/object reconciliation logs have been inspected. If local service/container behavior differs from expectations, retain the failure evidence and correct the harness before accepting the gate.
+
+
 ## Initial platform-admin bootstrap (proposed; owner approval required)
 
 The first platform administrator must be provisioned by the verified project owner through a controlled, one-time database-owner session. There is deliberately no public signup, creator-role shortcut, or client-side self-elevation path.
