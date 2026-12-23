@@ -37,12 +37,12 @@ select ok(not has_function_privilege('anon', 'public.approve_creator_application
 
 set local role authenticated;
 select throws_ok(
-  $select public.approve_creator_application('00000000-0000-0000-0000-000000000001', 'not-admin')$,
+  $query$select public.approve_creator_application('00000000-0000-0000-0000-000000000001', 'not-admin')$query$,
   '42501', 'platform administrator access required',
   'non-admin authenticated users cannot approve creator applications'
 );
 select throws_ok(
-  $select public.reject_creator_application('00000000-0000-0000-0000-000000000001', 'not-admin')$,
+  $query$select public.reject_creator_application('00000000-0000-0000-0000-000000000001', 'not-admin')$query$,
   '42501', 'platform administrator access required',
   'non-admin authenticated users cannot reject creator applications'
 );
