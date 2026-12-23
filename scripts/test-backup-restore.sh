@@ -63,7 +63,12 @@ echo "Creating a fresh, separate target database from template0."
 docker exec "$DB_CONTAINER" dropdb -U postgres --if-exists "$TARGET_DB"
 docker exec "$DB_CONTAINER" createdb -U postgres --template=template0 "$TARGET_DB"
 
-echo "Selecting a cluster superuser for system-object restoration."
+echo "Checking the disposable database container for its local PostgreSQL password."
+DB_PASSWORD="$(docker exec "$DB_CONTAINER" printenv POSTGRES_PASSWORD)"
+if [[ -z "$DB_PASSWORD" ]]; then
+  echo "ERROR: local POSTGRES_PASSWORD is not present in the disposable database container." >&2
+  exit 1
+fi
 RESTORE_ROLE="$(docker exec "$DB_CONTAINER" psql -X -Atqc \
   "SELECT rolname FROM pg_roles WHERE rolsuper ORDER BY (rolname = 'supabase_admin') DESC, rolname LIMIT 1" \
   -U postgres -d "$SOURCE_DB")"
@@ -71,15 +76,12 @@ if [[ -z "$RESTORE_ROLE" ]]; then
   echo "ERROR: no PostgreSQL superuser role is available in the disposable local cluster." >&2
   exit 1
 fi
-echo "Restore role: $RESTORE_ROLE"
-echo "Setting a one-run password for the superuser inside this disposable CI cluster only."
-docker exec "$DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres -d "$SOURCE_DB" \
-  -c "ALTER ROLE \"$RESTORE_ROLE\" WITH LOGIN PASSWORD 'kp-recovery-ci-ephemeral-only'"
+echo "Restore role selected: $RESTORE_ROLE (password not displayed)"
 
-echo "Restoring the logical backup using the cluster superuser."
-docker exec -e PGPASSWORD=kp-recovery-ci-ephemeral-only "$DB_CONTAINER" \
-  pg_restore -U "$RESTORE_ROLE" --exit-on-error --no-owner --no-acl \
-  --dbname="$TARGET_DB" "$DUMP_FILE"
+echo "Restoring the logical backup into the clean target database using TCP password authentication."
+docker exec -e PGPASSWORD="$DB_PASSWORD" "$DB_CONTAINER" pg_restore \
+  -h 127.0.0.1 -U "$RESTORE_ROLE" --exit-on-error \
+  --no-owner --no-acl --dbname="$TARGET_DB" "$DUMP_FILE"
 
 TARGET_FINGERPRINT="$(fingerprint "$TARGET_DB")"
 echo "Target reconciliation fingerprint: $TARGET_FINGERPRINT"
