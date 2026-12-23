@@ -102,3 +102,15 @@
 .product-media-card>div{display:flex;flex-wrap:wrap;gap:7px}
 .product-media-card button{font-size:10px;padding:7px 9px}
 @media(max-width:760px){.product-manager{padding:14px}.variant-fields{grid-template-columns:1fr}.variant-row,.stock-row{align-items:flex-start;flex-wrap:wrap}.stock-row label{width:100%}}
+
+
+/* Restricted platform admin member directory and notification inbox */
+.admin-member-search{display:flex;align-items:end;gap:12px;max-width:720px;margin:0 0 20px}
+.admin-member-search label{display:flex;flex:1;flex-direction:column;gap:7px;font-size:11px;color:#5f6159}
+.admin-member-search input{width:100%;border:1px solid var(--line);background:#fbfaf7;padding:12px;font:12px 'DM Sans',sans-serif;color:var(--ink)}
+.admin-notification{display:flex;align-items:flex-start;justify-content:space-between;gap:18px;padding:16px 0;border-bottom:1px solid var(--line)}
+.admin-notification strong{font-size:12px}
+.admin-notification p{font-size:11px;line-height:1.7;color:#66685f;margin:6px 0}
+.admin-notification small{font:9px 'DM Mono',monospace;color:#888980}
+.admin-notification.read{opacity:.65}
+@media(max-width:760px){.admin-member-search{align-items:stretch;flex-direction:column}.admin-notification{flex-direction:column}.admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}}
