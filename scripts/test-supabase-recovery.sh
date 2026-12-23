@@ -30,7 +30,7 @@ cleanup() {
   if [[ "$TARGET_STARTED" == "1" ]]; then
     supabase stop --workdir "$TARGET_WORKDIR" --no-backup >/dev/null 2>&1
   fi
-  rm -rf "$TARGET_WORKDIR" "$MANIFEST" "${RUNNER_TEMP:-/tmp}/kp-recovery-storage-object.bin" "${RUNNER_TEMP:-/tmp}/kp-full-supabase-recovery.dump"
+  rm -rf "$TARGET_WORKDIR" "$MANIFEST" "${RUNNER_TEMP:-/tmp}/kp-recovery-storage-object.bin" "${RUNNER_TEMP:-/tmp}/kp-full-supabase-recovery.dump" "${RUNNER_TEMP:-/tmp}/kp-graphql-wrapper.sql"
   exit "$status"
 }
 trap cleanup EXIT
@@ -57,6 +57,13 @@ chmod 600 "$MANIFEST"
 
 echo "Verifying source Supabase APIs and object bytes before backup."
 node scripts/test-supabase-recovery.mjs verify "$MANIFEST"
+
+echo "Capturing the source Supabase extension-owned GraphQL wrapper definition for target bootstrap."
+GRAPHQL_WRAPPER_FILE="${RUNNER_TEMP:-/tmp}/kp-graphql-wrapper.sql"
+docker exec "$SOURCE_DB_CONTAINER" psql -U postgres -d postgres -Atc \
+  "SELECT pg_get_functiondef('graphql_public.graphql(text,text,jsonb,jsonb)'::regprocedure)" \
+  > "$GRAPHQL_WRAPPER_FILE"
+test -s "$GRAPHQL_WRAPPER_FILE"
 
 echo "Creating full PostgreSQL custom-format backup (including ownership and ACLs)."
 docker exec "$SOURCE_DB_CONTAINER" pg_dump -U postgres -d postgres \
@@ -147,14 +154,11 @@ docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
 docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
   createdb -h 127.0.0.1 -U supabase_admin --template=template0 postgres
 
-echo "Checking that the reset target has the Supabase GraphQL API wrapper before restoring grants."
-GRAPHQL_WRAPPER="$(docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
-  psql -h 127.0.0.1 -U supabase_admin -d postgres -Atc \
-  "SELECT to_regprocedure('graphql_public.graphql(text,text,jsonb,jsonb)') IS NOT NULL")"
-if [[ "$GRAPHQL_WRAPPER" != "t" ]]; then
-  echo "ERROR: clean target Supabase reset did not initialize graphql_public.graphql." >&2
-  exit 1
-fi
+echo "Recreating the source extension-owned GraphQL wrapper before restoring its ACL entry."
+docker cp "$GRAPHQL_WRAPPER_FILE" "$TARGET_DB_CONTAINER:/tmp/kp-graphql-wrapper.sql"
+docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
+  psql -h 127.0.0.1 -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  -f /tmp/kp-graphql-wrapper.sql
 
 echo "Restoring the full PostgreSQL logical backup, including owners, ACLs and extensions."
 docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
