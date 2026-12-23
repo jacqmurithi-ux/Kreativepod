@@ -7,6 +7,9 @@ alter table public.creator_applications
     or status in ('pending', 'withdrawn')
   );
 
+alter table public.creator_applications
+  add constraint creator_applications_about_creator_profile_length_check check (char_length(about) <= 1200);
+
 create table public.platform_admin_audit_log (
   id bigint generated always as identity primary key,
   actor_user_id uuid not null references auth.users (id) on delete restrict,
