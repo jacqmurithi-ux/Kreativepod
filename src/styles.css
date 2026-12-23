@@ -67,3 +67,12 @@
 .marketplace-card-foot span{font-size:10px;color:var(--muted);text-transform:capitalize}
 @media(max-width:900px){.marketplace-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:520px){.marketplace-grid{grid-template-columns:1fr}.marketplace-card-art{height:210px}}
+
+
+/* Platform admin overview and creator membership controls */
+.admin-metrics{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:28px 0 4px}
+.admin-metrics article{background:#f8f7f3;border:1px solid var(--line);padding:20px;display:flex;flex-direction:column;gap:12px}
+.admin-metrics span{font:9px 'DM Mono',monospace;color:#777970;text-transform:uppercase;letter-spacing:.06em}
+.admin-metrics strong{font:38px 'Playfair Display',serif;color:var(--ink)}
+.admin-panel .portal-table td button{font-size:10px;padding:9px 12px;white-space:nowrap}
+@media(max-width:760px){.admin-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.admin-metrics article{padding:15px}.admin-metrics strong{font-size:30px}}
