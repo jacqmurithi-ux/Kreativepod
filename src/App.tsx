@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { supabase } from './lib/supabase';
+import CreatorPortal from './CreatorPortal';
 
 const categories = ['All work', 'Art & prints', 'Fashion', 'Home & living', 'Digital', 'Accessories'];
 
@@ -134,6 +135,8 @@ export default function App() {
           </div>
           {feedback && <p className="form-feedback" role="status">{feedback}</p>}
         </section>
+
+        {authenticated && <CreatorPortal />}
 
         <section className="how-section" id="how-it-works"><p className="eyebrow">SIMPLE BY DESIGN</p><div className="how-grid"><div><span>01</span><h3>Discover</h3><p>Explore one shared collection of independent creativity.</p></div><div><span>02</span><h3>Choose</h3><p>Find physical and digital products from creators you love.</p></div><div><span>03</span><h3>Checkout once</h3><p>One cart and one checkout for the whole marketplace.</p></div></div></section>
       </main>
