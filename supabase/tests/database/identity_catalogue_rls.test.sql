@@ -1,5 +1,5 @@
 begin;
-select plan(23);
+select plan(28);
 
 select has_table('public', 'profiles', 'profiles table exists');
 select has_table('public', 'platform_admins', 'platform admin registry exists');
@@ -27,6 +27,13 @@ select ok(not has_column_privilege('authenticated', 'public.inventory', 'quantit
 
 select ok(exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'products' and policyname = 'products_public_read_published'), 'public catalogue has a published-product read policy');
 select ok(exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'creator_profiles' and policyname = 'creator_profiles_public_read_active'), 'creator profile visibility is controlled by active membership');
+
+select has_table('public', 'platform_admin_audit_log', 'platform administrator actions have an audit log');
+select ok((select relrowsecurity from pg_class where oid = 'public.platform_admin_audit_log'::regclass), 'platform admin audit log enforces row-level security');
+select ok(not has_table_privilege('authenticated', 'public.platform_admin_audit_log', 'INSERT'), 'authenticated clients cannot forge audit events');
+select ok(has_function_privilege('authenticated', 'public.approve_creator_application(uuid,text)', 'EXECUTE'), 'authenticated sessions can invoke the guarded approval RPC');
+select ok(has_function_privilege('authenticated', 'public.reject_creator_application(uuid,text)', 'EXECUTE'), 'authenticated sessions can invoke the guarded rejection RPC');
+select ok(not has_function_privilege('anon', 'public.approve_creator_application(uuid,text)', 'EXECUTE'), 'anonymous visitors cannot invoke creator approval');
 
 select * from finish();
 rollback;
