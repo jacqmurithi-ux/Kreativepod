@@ -69,13 +69,20 @@ try {
   if (uploadResult.error) {
     console.error('Storage upload rejected; evaluating each INSERT policy predicate as creator A.');
     const sql = `
+      -- Inspect bucket and every storage.objects policy as the privileged test connection.
+      select id, name, public, file_size_limit, allowed_mime_types
+      from storage.buckets where id = 'kp-product-media';
+      select policyname, permissive, roles, cmd, qual, with_check
+      from pg_policies
+      where schemaname = 'storage' and tablename = 'objects'
+      order by policyname;
+
       begin;
       set local role authenticated;
       select set_config('request.jwt.claims', '{"sub":"${a.user.id}","role":"authenticated"}', true);
       select set_config('request.jwt.claim.sub', '${a.user.id}', true);
       select
         auth.uid() as authenticated_uid,
-        (select id from storage.buckets where id = 'kp-product-media') is not null as bucket_exists,
         (storage.foldername('${pathA}'))[1] = auth.uid()::text as folder_owner_matches,
         (storage.foldername('${pathA}'))[2] as parsed_product_folder,
         exists (
