@@ -144,6 +144,13 @@ docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
   dropdb -h 127.0.0.1 -U supabase_admin --maintenance-db=template1 --force postgres
 docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
   createdb -h 127.0.0.1 -U supabase_admin --template=template0 postgres
+
+echo "Preparing extension-owned API objects on the fresh target before restoring ACLs."
+docker exec "$TARGET_DB_CONTAINER" psql -U postgres -d postgres -v ON_ERROR_STOP=1 \
+  -c 'CREATE SCHEMA IF NOT EXISTS graphql_public; CREATE EXTENSION IF NOT EXISTS pg_graphql WITH SCHEMA graphql_public;'
+docker exec "$TARGET_DB_CONTAINER" psql -U postgres -d postgres -Atc \
+  "SELECT extname || ':' || extversion FROM pg_extension ORDER BY extname"
+
 docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
   pg_restore -h 127.0.0.1 -U supabase_admin --exit-on-error \
   --dbname=postgres /tmp/kp-full-supabase-recovery.dump
