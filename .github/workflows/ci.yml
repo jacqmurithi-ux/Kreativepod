@@ -44,7 +44,8 @@ jobs:
             exit 0
           fi
           git commit -m "build: lock npm dependency graph"
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${GITHUB_HEAD_REF}"
+          TARGET_BRANCH="${GITHUB_HEAD_REF:-${GITHUB_REF#refs/heads/}}"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${TARGET_BRANCH}"
       - name: Install dependencies for tests
         run: npm install --no-audit --no-fund
       - name: Run frontend tests
