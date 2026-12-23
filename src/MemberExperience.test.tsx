@@ -69,7 +69,7 @@ describe('signed-in member journey', () => {
 
   it('loads a member, updates profile, removes a saved product and reads a notification', async () => {
     await act(async () => { root.render(<MemberExperience />); await new Promise(resolve => setTimeout(resolve, 0)); });
-    expect(host.textContent).toContain('Member A');
+    expect((host.querySelector('input:not([readonly])') as HTMLInputElement).value).toBe('Member A');
     expect(host.textContent).toContain('member-a@example.test');
     expect(host.textContent).toContain('Sample print');
     expect(host.textContent).toContain('Creator update');
