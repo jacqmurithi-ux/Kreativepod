@@ -158,6 +158,9 @@ echo "Recreating the source extension-owned GraphQL wrapper before restoring its
 docker cp "$GRAPHQL_WRAPPER_FILE" "$TARGET_DB_CONTAINER:/tmp/kp-graphql-wrapper.sql"
 docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
   psql -h 127.0.0.1 -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
+  -c 'CREATE SCHEMA IF NOT EXISTS graphql_public;'
+docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
+  psql -h 127.0.0.1 -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
   -f /tmp/kp-graphql-wrapper.sql
 
 echo "Restoring the full PostgreSQL logical backup, including owners, ACLs and extensions."
