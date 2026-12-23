@@ -135,7 +135,7 @@ create policy inventory_read_with_product
   on public.inventory for select to anon, authenticated
   using (exists (
     select 1 from public.product_variants v join public.products p on p.id = v.product_id
-    where v.id = variant_id and (p.status = 'published' or p.creator_id = (select auth.uid()) or (select private.is_platform_admin()))
+    where v.id = variant_id and ((p.status = 'published' and (select private.is_active_creator(p.creator_id))) or p.creator_id = (select auth.uid()) or (select private.is_platform_admin()))
   ));
 create policy inventory_creator_manage
   on public.inventory for all to authenticated
@@ -154,7 +154,7 @@ create policy product_media_read_with_product
   on public.product_media for select to anon, authenticated
   using (exists (
     select 1 from public.products p
-    where p.id = product_id and (p.status = 'published' or p.creator_id = (select auth.uid()) or (select private.is_platform_admin()))
+    where p.id = product_id and ((p.status = 'published' and (select private.is_active_creator(p.creator_id))) or p.creator_id = (select auth.uid()) or (select private.is_platform_admin()))
   ));
 create policy product_media_creator_insert
   on public.product_media for insert to authenticated
