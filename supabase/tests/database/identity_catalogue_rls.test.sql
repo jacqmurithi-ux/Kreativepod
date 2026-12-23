@@ -1,5 +1,5 @@
 begin;
-select plan(16);
+select plan(23);
 
 select has_table('public', 'profiles', 'profiles table exists');
 select has_table('public', 'platform_admins', 'platform admin registry exists');
