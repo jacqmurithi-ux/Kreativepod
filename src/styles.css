@@ -47,3 +47,23 @@
 .application-state h3{font:27px 'Playfair Display',serif}
 .application-state p:not(.eyebrow){font-size:12px;line-height:1.8;color:var(--muted)}
 @media(max-width:760px){.portal-section{padding:62px 7%}.portal-heading,.portal-subheading{align-items:flex-start}.portal-heading{flex-direction:column}.portal-two-col{grid-template-columns:1fr}.admin-panel,.creator-panel{padding:17px}.review-card{padding:16px}.portal-inline-fields{grid-template-columns:1fr 1fr}}
+
+
+/* Live public marketplace catalogue */
+.marketplace-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px}
+.marketplace-card{background:#fff;border:1px solid var(--line);min-width:0;transition:transform .18s ease,box-shadow .18s ease}
+.marketplace-card:hover{transform:translateY(-3px);box-shadow:0 12px 28px #20211e12}
+.marketplace-card-art{height:190px;background:#e2e7dc;display:flex;align-items:center;justify-content:center;position:relative;overflow:hidden}
+.marketplace-card:nth-child(3n+2) .marketplace-card-art{background:#f0dfd3}
+.marketplace-card:nth-child(3n) .marketplace-card-art{background:#e9e4cf}
+.marketplace-card-art span{position:absolute;top:15px;left:16px;font:9px 'DM Mono',monospace;letter-spacing:.12em;color:#66695f}
+.marketplace-card-art strong{font:100px 'Playfair Display',serif;color:#30332b;opacity:.72}
+.marketplace-card-copy{padding:18px}
+.marketplace-creator{font:9px 'DM Mono',monospace;letter-spacing:.08em;text-transform:uppercase;color:#9a5a3c;margin:0 0 8px}
+.marketplace-card-copy h3{font:23px 'Playfair Display',serif;margin:0 0 8px;overflow-wrap:anywhere}
+.marketplace-description{font-size:11px;line-height:1.7;color:var(--muted);min-height:38px}
+.marketplace-card-foot{display:flex;justify-content:space-between;align-items:center;border-top:1px solid var(--line);padding-top:13px;margin-top:15px}
+.marketplace-card-foot strong{font:12px 'DM Mono',monospace}
+.marketplace-card-foot span{font-size:10px;color:var(--muted);text-transform:capitalize}
+@media(max-width:900px){.marketplace-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:520px){.marketplace-grid{grid-template-columns:1fr}.marketplace-card-art{height:210px}}
