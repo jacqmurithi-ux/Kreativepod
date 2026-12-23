@@ -167,52 +167,9 @@ echo "Preparing the restore list while retaining all data, owners and ACLs."
 RESTORE_LIST_FILE="${RUNNER_TEMP:-/tmp}/kp-full-supabase-restore.list"
 docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
   pg_restore -l /tmp/kp-full-supabase-recovery.dump > "$RESTORE_LIST_FILE"
-# The disposable target already has the extension and its API schemas so the
-# extension-owned GraphQL wrapper can receive the source ACLs. Exclude only
-# those pre-created schema/extension entries; retain all other archive entries.
-grep -vE ' (SCHEMA - graphql|SCHEMA - graphql_public|EXTENSION - pg_graphql)
-docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
-  psql -h 127.0.0.1 -U supabase_admin -d postgres -Atc \
-  "SELECT extname || ':' || extversion FROM pg_extension ORDER BY extname"
-
-echo "Starting the independent target Supabase services against the restored database."
-supabase start --workdir "$TARGET_WORKDIR"
-eval "$(supabase status --workdir "$TARGET_WORKDIR" -o env)"
-TARGET_API_URL="$API_URL"
-TARGET_ANON_KEY="$ANON_KEY"
-TARGET_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
-
-echo "Restoring actual Storage object bytes through the target local Storage API."
-SUPABASE_URL="$TARGET_API_URL" SUPABASE_ANON_KEY="$TARGET_ANON_KEY" \
-  SUPABASE_SERVICE_ROLE_KEY="$TARGET_SERVICE_ROLE_KEY" \
-  node scripts/test-supabase-recovery.mjs import-object "$MANIFEST" "$OBJECT_BACKUP"
-
-for attempt in $(seq 1 40); do
-  if curl --silent --show-error --fail "$TARGET_API_URL/auth/v1/health" >/dev/null 2>&1; then
-    break
-  fi
-  if [[ "$attempt" == "40" ]]; then
-    echo "ERROR: restored target Auth API did not become healthy." >&2
-    exit 1
-  fi
-  sleep 3
-done
-
-echo "Verifying restored Auth identities, creator/member/catalogue relationships and Storage object bytes through target Supabase APIs."
-SUPABASE_URL="$TARGET_API_URL" SUPABASE_ANON_KEY="$TARGET_ANON_KEY" \
-  SUPABASE_SERVICE_ROLE_KEY="$TARGET_SERVICE_ROLE_KEY" \
-  node scripts/test-supabase-recovery.mjs verify "$MANIFEST"
-
-echo "Rehearsal evidence:"
-echo "  Source project: $SOURCE_PROJECT_ID (local disposable stack)"
-echo "  Recovery project: $TARGET_PROJECT_ID (separate local disposable stack)"
-echo "  Database backup SHA-256: $DUMP_SHA256"
-echo "  Database backup bytes: $DUMP_SIZE"
-echo "  Storage object SHA-256: $OBJECT_SHA256"
-echo "PASS: full local Supabase database and Storage-object recovery completed across independent stacks."
-echo "NOTE: this validates local Supabase stack recovery only. It does not validate hosted PITR,"
-echo "      provider-managed backups, production secrets, email/webhook side effects, or deployment."
- \
+# The disposable target already has pg_graphql and its API schemas. Exclude only
+# their archive creation entries; retain all other schemas, data, owners and ACLs.
+grep -vE ' (SCHEMA - graphql|SCHEMA - graphql_public|EXTENSION - pg_graphql)( |$)' \
   "$RESTORE_LIST_FILE" > "${RESTORE_LIST_FILE}.filtered"
 docker cp "${RESTORE_LIST_FILE}.filtered" "$TARGET_DB_CONTAINER:/tmp/kp-full-supabase-restore.list"
 
@@ -222,6 +179,7 @@ docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
   --use-list=/tmp/kp-full-supabase-restore.list \
   --dbname=postgres /tmp/kp-full-supabase-recovery.dump
 
+echo "Checking restored PostgreSQL extensions."
 docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
   psql -h 127.0.0.1 -U supabase_admin -d postgres -Atc \
   "SELECT extname || ':' || extversion FROM pg_extension ORDER BY extname"
