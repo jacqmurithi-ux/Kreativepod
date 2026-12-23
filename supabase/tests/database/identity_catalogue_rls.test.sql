@@ -1,5 +1,5 @@
 begin;
-select plan(29);
+select plan(31);
 
 select has_table('public', 'profiles', 'profiles table exists');
 select has_table('public', 'platform_admins', 'platform admin registry exists');
@@ -34,6 +34,19 @@ select ok(not has_table_privilege('authenticated', 'public.platform_admin_audit_
 select ok(has_function_privilege('authenticated', 'public.approve_creator_application(uuid,text)', 'EXECUTE'), 'authenticated sessions can invoke the guarded approval RPC');
 select ok(has_function_privilege('authenticated', 'public.reject_creator_application(uuid,text)', 'EXECUTE'), 'authenticated sessions can invoke the guarded rejection RPC');
 select ok(not has_function_privilege('anon', 'public.approve_creator_application(uuid,text)', 'EXECUTE'), 'anonymous visitors cannot invoke creator approval');
+
+set local role authenticated;
+select throws_ok(
+  $select public.approve_creator_application('00000000-0000-0000-0000-000000000001', 'not-admin')$,
+  '42501', 'platform administrator access required',
+  'non-admin authenticated users cannot approve creator applications'
+);
+select throws_ok(
+  $select public.reject_creator_application('00000000-0000-0000-0000-000000000001', 'not-admin')$,
+  '42501', 'platform administrator access required',
+  'non-admin authenticated users cannot reject creator applications'
+);
+reset role;
 
 select * from finish();
 rollback;
