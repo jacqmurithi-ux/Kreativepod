@@ -28,6 +28,7 @@ jobs:
 
   database:
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - name: Check out repository
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -36,7 +37,25 @@ jobs:
         with:
           version: 2.67.1
       - name: Start clean local Supabase stack
-        run: supabase start
+        timeout-minutes: 20
+        shell: bash
+        run: |
+          if supabase start --debug; then
+            exit 0
+          else
+            result=$?
+            echo "::group::Supabase status after startup failure"
+            supabase status || true
+            docker ps -a --format 'table {{.Names}}\\t{{.Status}}' || true
+            echo "::endgroup::"
+            while IFS= read -r service; do
+              [ -n "$service" ] || continue
+              echo "::group::Container logs: $service"
+              docker logs --tail 120 "$service" 2>&1 || true
+              echo "::endgroup::"
+            done < <(docker ps -aq --filter name=supabase_)
+            exit "$result"
+          fi
       - name: Reset database and apply all migrations
         run: supabase db reset
       - name: Run pgTAP database tests
@@ -58,7 +77,7 @@ jobs:
             exit 0
           else
             echo "::group::Supabase container status"
-            docker ps -a --format 'table {{.Names}}\t{{.Status}}'
+            docker ps -a --format 'table {{.Names}}\\t{{.Status}}'
             echo "::endgroup::"
             for service in supabase_storage_Kreativepod supabase_db_Kreativepod; do
               if docker container inspect "$service" >/dev/null 2>&1; then
