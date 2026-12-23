@@ -1,5 +1,5 @@
 begin;
-select plan(31);
+select plan(39);
 
 select has_table('public', 'profiles', 'profiles table exists');
 select has_table('public', 'platform_admins', 'platform admin registry exists');
@@ -34,6 +34,12 @@ select ok(not has_table_privilege('authenticated', 'public.platform_admin_audit_
 select ok(has_function_privilege('authenticated', 'public.approve_creator_application(uuid,text)', 'EXECUTE'), 'authenticated sessions can invoke the guarded approval RPC');
 select ok(has_function_privilege('authenticated', 'public.reject_creator_application(uuid,text)', 'EXECUTE'), 'authenticated sessions can invoke the guarded rejection RPC');
 select ok(not has_function_privilege('anon', 'public.approve_creator_application(uuid,text)', 'EXECUTE'), 'anonymous visitors cannot invoke creator approval');
+select has_function('public', 'suspend_creator_membership', array['uuid'], 'creator suspension is a guarded database function');
+select has_function('public', 'reactivate_creator_membership', array['uuid'], 'creator reactivation is a guarded database function');
+select ok(has_function_privilege('authenticated', 'public.suspend_creator_membership(uuid)', 'EXECUTE'), 'authenticated sessions can invoke guarded creator suspension');
+select ok(has_function_privilege('authenticated', 'public.reactivate_creator_membership(uuid)', 'EXECUTE'), 'authenticated sessions can invoke guarded creator reactivation');
+select ok(not has_function_privilege('anon', 'public.suspend_creator_membership(uuid)', 'EXECUTE'), 'anonymous visitors cannot suspend creators');
+select ok(not has_function_privilege('anon', 'public.reactivate_creator_membership(uuid)', 'EXECUTE'), 'anonymous visitors cannot reactivate creators');
 
 set local role authenticated;
 select throws_ok(
@@ -45,6 +51,16 @@ select throws_ok(
   $query$select public.reject_creator_application('00000000-0000-0000-0000-000000000001', 'not-admin')$query$,
   '42501', 'platform administrator access required',
   'non-admin authenticated users cannot reject creator applications'
+);
+select throws_ok(
+  $query$select public.suspend_creator_membership('00000000-0000-0000-0000-000000000001')$query$,
+  '42501', 'platform administrator access required',
+  'non-admin authenticated users cannot suspend creators'
+);
+select throws_ok(
+  $query$select public.reactivate_creator_membership('00000000-0000-0000-0000-000000000001')$query$,
+  '42501', 'platform administrator access required',
+  'non-admin authenticated users cannot reactivate creators'
 );
 reset role;
 
