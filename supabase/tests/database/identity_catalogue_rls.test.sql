@@ -56,6 +56,8 @@ select ok(has_function_privilege('authenticated', 'public.reactivate_creator_mem
 select ok(not has_function_privilege('anon', 'public.suspend_creator_membership(uuid)', 'EXECUTE'), 'anonymous visitors cannot suspend creators');
 select ok(not has_function_privilege('anon', 'public.reactivate_creator_membership(uuid)', 'EXECUTE'), 'anonymous visitors cannot reactivate creators');
 
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000099', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000099","role":"authenticated"}', true);
 set local role authenticated;
 select throws_ok(
   $query$select public.approve_creator_application('00000000-0000-0000-0000-000000000001', 'not-admin')$query$,
@@ -78,6 +80,8 @@ select throws_ok(
   'non-admin authenticated users cannot reactivate creators'
 );
 reset role;
+select set_config('request.jwt.claim.sub', '', true);
+select set_config('request.jwt.claims', '', true);
 
 select * from finish();
 rollback;
