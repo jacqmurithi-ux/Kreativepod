@@ -111,7 +111,7 @@ async function createFixture() {
     console.log('Created recovery fixtures: 2 Auth users, creator membership/profile, 2 products, variant, inventory, media metadata, saved product, notification and 1 private Storage object.');
   } catch (error) {
     for (const path of createdObjectPaths) await admin.storage.from('kp-product-media').remove([path]).catch(() => {});
-    for (const id of createdProductIds) await admin.from('products').delete().eq('id', id).catch(() => {});
+    for (const id of createdProductIds) { try { await admin.from('products').delete().eq('id', id); } catch {} }
     for (const id of createdUserIds) await admin.auth.admin.deleteUser(id).catch(() => {});
     throw error;
   }
@@ -166,14 +166,14 @@ async function verifyFixture() {
   const bytes = Buffer.from(await downloaded.arrayBuffer());
   assert.equal(hash(bytes), m.objectSha256, 'restored Storage object bytes match the original SHA-256');
 
-  console.log('PASS: restored Auth identities and password login, profile, creator membership/profile, product ownership/status, variant, inventory, media metadata, member bookmark, notification, private bucket and actual object bytes reconcile.');
+  console.log('PASS: Supabase Auth identities and password login, profile, creator membership/profile, product ownership/status, variant, inventory, media metadata, member bookmark, notification, private bucket and actual object bytes reconcile.');
 }
 
 async function cleanupFixture() {
   let m;
   try { m = await getManifest(); } catch { return; }
   for (const path of m.createdObjectPaths ?? []) await admin.storage.from(m.bucketId).remove([path]).catch(() => {});
-  for (const id of m.createdProductIds ?? []) await admin.from('products').delete().eq('id', id).catch(() => {});
+  for (const id of m.createdProductIds ?? []) { try { await admin.from('products').delete().eq('id', id); } catch {} }
   for (const id of m.createdUserIds ?? []) await admin.auth.admin.deleteUser(id).catch(() => {});
   console.log('Cleaned disposable recovery fixture from source Supabase.');
 }
