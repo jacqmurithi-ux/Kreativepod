@@ -72,9 +72,16 @@ if [[ -z "$RESTORE_ROLE" ]]; then
   exit 1
 fi
 echo "Restore role: $RESTORE_ROLE"
+CAN_SET_RESTORE_ROLE="$(docker exec "$DB_CONTAINER" psql -X -Atqc \
+  "SELECT pg_has_role('postgres', '$RESTORE_ROLE', 'MEMBER')" \
+  -U postgres -d "$SOURCE_DB")"
+if [[ "$CAN_SET_RESTORE_ROLE" != "t" ]]; then
+  echo "ERROR: postgres cannot SET ROLE to the selected cluster superuser; refusing to alter role credentials." >&2
+  exit 1
+fi
 
-echo "Restoring the logical backup into the clean target database."
-docker exec "$DB_CONTAINER" pg_restore -U "$RESTORE_ROLE" --exit-on-error \
+echo "Restoring the logical backup using the postgres connection with a superuser SET ROLE."
+docker exec "$DB_CONTAINER" pg_restore -U postgres --role="$RESTORE_ROLE" --exit-on-error \
   --no-owner --no-acl --dbname="$TARGET_DB" "$DUMP_FILE"
 
 TARGET_FINGERPRINT="$(fingerprint "$TARGET_DB")"
