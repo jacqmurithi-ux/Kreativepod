@@ -1,0 +1,65 @@
+# KREATIVE POD release-readiness assessment
+
+**Assessment date:** 2026-12-23  
+**Branch:** `feat/creator-product-management`  
+**PR:** #1 — draft, open, unmerged  
+**Release decision:** **NO-GO — implementation CI is green; operational readiness is not established.**
+
+## Verified on the feature branch
+
+- Latest verified CI commit: `62cbe95ac42ff40d5622486f47fe3ed23005eaad`.
+- Frontend tests and production asset build passed.
+- Clean local Supabase database reset and all seven migrations passed.
+- pgTAP database suite passed (104 assertions).
+- Local Storage HTTP integration passed.
+- Signed-in member HTTP integration passed.
+- Supabase CLI is pinned to 2.67.1 in CI; Node is configured as 22.
+- Browser Supabase client reads only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; service-role credentials are not referenced by browser code.
+- `.env.example` contains only the public URL and blank anon key. `.env` and `.env.*` are ignored except `.env.example`.
+- No deployment workflow is present in the repository tree reviewed.
+- The CI workflow performs local tests/builds only; it does not deploy or write to hosted Supabase.
+
+## Configuration review
+
+| Item | Finding | Release status |
+|---|---|---|
+| Supabase project reference | Example points to the designated isolated KREATIVE POD project `jkrpqmijurfhmdeyjcmm` | Documented; hosted settings not inspected |
+| Database major version | Local config sets PostgreSQL major version 17 | Local CI passed; hosted minor version not re-verified |
+| Browser credentials | Only URL and anon/publishable key are used in browser client | Code reviewed |
+| Service-role key | Used only by local integration scripts via CI environment variables | Confirm repository/environment secret handling before any release |
+| Auth URLs/providers/SMTP | Local config uses localhost redirects; hosted Auth configuration was not inspected | Outstanding |
+| Storage | Private product-media bucket and ownership tests exist | Local HTTP tested; hosted bucket/config not inspected |
+| Dependency reproducibility | No `package-lock.json` is committed; CI runs `npm install` | **Blocker** |
+| CI supply chain | GitHub Actions use major-version tags rather than immutable commit SHAs | Harden before release |
+| Deployment/hosting | No deployment workflow or approved hosting target was found in reviewed repository files | Outstanding |
+| Branch protection/review rules | Not established by local CI evidence | Verify repository settings before release |
+
+## Product and operational scope limitations
+
+The current implementation is not a complete commerce launch:
+
+- Creator product editing, variants, stock entry and private media management exist.
+- Restricted creator approval/suspension and platform-admin member/statistics views exist.
+- Member profile editing, saved-product bookmarks and in-app notifications exist.
+- The member saved list is not a cart, order or purchase commitment.
+- Checkout, order lifecycle, fulfilment, refunds, commissions, earnings ledger and payouts are not enabled or validated as production workflows.
+- No external email, push or webhook notification delivery is configured.
+- No production monitoring, alerting, incident on-call process or support escalation is evidenced.
+- Accessibility, browser-based end-to-end coverage, performance/load testing, penetration testing and hosted backup restoration remain outstanding.
+
+## Mandatory release gates
+
+1. Commit a package lockfile and switch CI to `npm ci`; rerun the complete workflow.
+2. Pin third-party GitHub Actions to reviewed immutable commit SHAs and establish repository branch protection/review requirements.
+3. Inspect hosted KREATIVE POD Auth, redirect URLs, email/SMTP, Storage, API exposure, database version, backup/PITR and secret configuration without changing them. Record evidence; no hosted writes.
+4. Run Supabase database security advisors against the intended schema in an approved disposable environment and review every finding.
+5. Complete a backup restore rehearsal in a separate isolated project and record reconciliation evidence.
+6. Select a non-Vercel static hosting plan and document a reversible artifact rollback; do not configure or deploy it yet.
+7. Complete browser-based signed-in member, creator and platform-admin journeys, accessibility and operational monitoring plans.
+8. Define and approve RPO/RTO, incident contacts, support ownership and recovery decision authority.
+9. Reassess the intended launch scope. Commerce features require their own complete implementation and security gates before any payment or payout activation.
+10. Obtain separate explicit owner approval for production migrations, deployment, domain/DNS changes, checkout, payments or payouts.
+
+## Explicit exclusions
+
+No Timau Union FC website, shop, Supabase resources, orders, customers, payments or donations are in scope. No Vercel use. No hosted Supabase mutation, deployment, DNS change, checkout activation or payment/payout activation is authorized by this assessment.
