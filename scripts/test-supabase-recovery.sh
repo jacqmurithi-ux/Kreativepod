@@ -148,7 +148,7 @@ docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
 echo "Preparing extension-owned API objects on the fresh target before restoring ACLs."
 docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
   psql -h 127.0.0.1 -U supabase_admin -d postgres -v ON_ERROR_STOP=1 \
-  -c 'CREATE SCHEMA IF NOT EXISTS graphql_public; CREATE EXTENSION IF NOT EXISTS pg_graphql WITH SCHEMA graphql_public;'
+  -c 'CREATE SCHEMA IF NOT EXISTS graphql; CREATE EXTENSION IF NOT EXISTS pg_graphql WITH SCHEMA graphql;'
 docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
   psql -h 127.0.0.1 -U supabase_admin -d postgres -Atc \
   "SELECT extname || ':' || extversion FROM pg_extension ORDER BY extname"
