@@ -71,3 +71,18 @@ No rehearsal is recorded yet.
 | Frontend rollback rehearsed | Not run |
 | RPO/RTO approved | Not set |
 | Production recovery approval | Not granted |
+
+
+## Initial platform-admin bootstrap (proposed; owner approval required)
+
+The first platform administrator must be provisioned by the verified project owner through a controlled, one-time database-owner session. There is deliberately no public signup, creator-role shortcut, or client-side self-elevation path.
+
+1. Obtain written approval naming the individual and the reason for platform-admin access. Require a second authorized reviewer to verify the identity and approval.
+2. Confirm the individual already has the intended KREATIVE POD Auth account. Verify the account identity from the Supabase Auth user list; do not trust a user-supplied UUID or display name alone.
+3. Require MFA on the owner/operator account used to access the Supabase dashboard. Open the SQL Editor for the isolated KREATIVE POD project only. Confirm the project reference in the dashboard before running anything.
+4. In a transaction, insert exactly one row into `public.platform_admins` for the verified Auth user, setting `granted_by` to the same approved initial administrator. Use a reviewed UUID/email pair and verify the inserted row before committing. Do not grant table INSERT to application roles.
+5. Record the approval, operator, reviewer, project reference, Auth user ID, timestamp and resulting row in the controlled access register. The existing creator-action audit log does not currently record platform-admin grants, so retain this bootstrap record separately.
+6. Have the new administrator sign in and verify only the intended platform-admin dashboard access. Revoke the operator's temporary elevated access/session after the task.
+7. For emergency recovery, require the same two-person identity and approval checks. A project owner may revoke a compromised administrator by removing that user's row from `public.platform_admins` using the owner-controlled dashboard session. Preserve the external access-register evidence. Never create a shared admin account or disclose owner credentials.
+
+No administrator has been provisioned or changed by this runbook. This procedure is documentation only and must be reviewed by the project owner before any hosted execution.
