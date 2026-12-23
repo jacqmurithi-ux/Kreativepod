@@ -5,7 +5,7 @@ import MemberExperience from './MemberExperience';
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(), from: vi.fn(), rpc: vi.fn(),
-  profile: { id: 'member-a', display_name: 'Member A', avatar_path: null },
+  profile: { id: 'member-a' as string, display_name: 'Member A' as string, avatar_path: null as string | null },
   saved: [{ product_id: 'product-a', created_at: '2026-12-23T10:00:00.000Z' }],
   notices: [{ id: 41, title: 'Creator update', body: 'Your application has an update.', created_at: '2026-12-23T10:00:00.000Z', read_at: null }],
   product: { id: 'product-a', name: 'Sample print', slug: 'sample-print', description: 'A saved marketplace product.', currency: 'KES', base_price_minor: 125000, product_type: 'physical', creator_id: 'creator-a' },
