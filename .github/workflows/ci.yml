@@ -41,3 +41,17 @@ jobs:
         run: supabase db reset
       - name: Run pgTAP database tests
         run: supabase test db
+      - name: Set up Node.js for Storage HTTP tests
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install Storage HTTP test dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run local Storage HTTP integration tests
+        shell: bash
+        run: |
+          eval "$(supabase status -o env)"
+          export SUPABASE_URL="$API_URL"
+          export SUPABASE_ANON_KEY="$ANON_KEY"
+          export SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+          node scripts/test-storage-http.mjs
