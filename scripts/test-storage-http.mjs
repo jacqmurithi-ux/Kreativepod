@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { createClient } from '@supabase/supabase-js';
 
 const url = process.env.SUPABASE_URL || process.env.API_URL;
@@ -64,7 +65,49 @@ try {
   uploadedPaths.push(pathA);
   const imageBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b49444154789c636000020000050001a5f645400000000049454e44ae426082', 'hex');
   const blob = new Blob([imageBytes], { type: 'image/png' });
-  await must(await creatorA.storage.from('kp-product-media').upload(pathA, blob, { contentType: 'image/png' }), 'creator A uploads own product media');
+  const uploadResult = await creatorA.storage.from('kp-product-media').upload(pathA, blob, { contentType: 'image/png' });
+  if (uploadResult.error) {
+    console.error('Storage upload rejected; evaluating each INSERT policy predicate as creator A.');
+    const sql = `
+      begin;
+      set local role authenticated;
+      select set_config('request.jwt.claims', '{"sub":"${a.user.id}","role":"authenticated"}', true);
+      select set_config('request.jwt.claim.sub', '${a.user.id}', true);
+      select
+        auth.uid() as authenticated_uid,
+        (select id from storage.buckets where id = 'kp-product-media') is not null as bucket_exists,
+        (storage.foldername('${pathA}'))[1] = auth.uid()::text as folder_owner_matches,
+        (storage.foldername('${pathA}'))[2] as parsed_product_folder,
+        exists (
+          select 1 from public.products p
+          where p.id::text = (storage.foldername('${pathA}'))[2]
+        ) as product_folder_matches,
+        exists (
+          select 1 from public.products p
+          where p.id::text = (storage.foldername('${pathA}'))[2]
+            and p.creator_id = auth.uid()
+        ) as product_owner_matches,
+        private.is_active_creator(auth.uid()) as active_creator,
+        exists (
+          select 1 from public.products p
+          where p.id::text = (storage.foldername('${pathA}'))[2]
+            and p.creator_id = auth.uid()
+            and private.is_active_creator(p.creator_id)
+            and p.status in ('draft', 'pending_review')
+        ) as full_product_check_passes;
+      rollback;
+    `;
+    try {
+      const diagnostic = execFileSync('docker', [
+        'exec', 'supabase_db_Kreativepod', 'psql', '-X', '-v', 'ON_ERROR_STOP=1',
+        '-U', 'postgres', '-d', 'postgres', '-P', 'format=unaligned', '-F', ' | ', '-c', sql,
+      ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
+      console.error('CREATOR_A_STORAGE_POLICY_DIAGNOSTICS\\n' + diagnostic);
+    } catch (diagnosticError) {
+      console.error('Could not run authenticated SQL diagnostics:', diagnosticError.stderr?.toString() ?? diagnosticError.message);
+    }
+    throw new Error(`creator A uploads own product media: ${uploadResult.error.message} [${uploadResult.error.code ?? 'no-code'}] ${uploadResult.error.details ?? ''} ${uploadResult.error.hint ?? ''}`);
+  }
   const signed = await creatorA.storage.from('kp-product-media').createSignedUrl(pathA, 300);
   assert(signed.data?.signedUrl && !signed.error, 'creator A can create a short-lived signed preview for own private media');
 
