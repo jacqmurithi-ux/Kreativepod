@@ -2,7 +2,7 @@
 
 ## Status and safety boundary
 
-This is a **pre-release runbook template**, not evidence that a backup, restore, rollback, or production deployment has been rehearsed.
+This is a **pre-release runbook template**. A two-stack local Supabase backup/restore rehearsal has passed, but no hosted backup/PITR restore, application rollback, or production deployment has been rehearsed.
 
 - Current release state: **NO-GO**.
 - The feature branch and local Supabase CI are the only approved change/test surfaces for this work.
@@ -60,24 +60,27 @@ No DNS or domain cutover is authorized by this document.
 
 ## Recovery rehearsal record
 
-An automated local PostgreSQL logical-backup/restore rehearsal is implemented in `scripts/test-backup-restore.sh`. It creates a deterministic fixture in the disposable local Supabase database, writes a custom-format `pg_dump`, restores into a fresh `template0` database in the same disposable PostgreSQL container using the container-local superuser, and compares public table count, migration history count, Auth user count, Storage object metadata count, extension count, and deterministic fixture checksum. The exact feature-branch commit `973714012aca954b2bf96401261f04aeec011163` passed both push run #51427757585 and PR run #51427775349; both database and frontend jobs passed, and both restore logs show identical source/target fingerprints. This proves only the local PostgreSQL logical-backup path. It is not a separate Supabase project restore, hosted backup/PITR test, owner/ACL restore, real Auth identity reconciliation, or external Storage object-byte test.
+An automated local PostgreSQL logical-backup/restore rehearsal is implemented in `scripts/test-backup-restore.sh`. It restores a custom-format dump into a fresh `template0` database in the same disposable PostgreSQL container and compares database fingerprints. That prerequisite passed on commit `973714012aca954b2bf96401261f04aeec011163` (push #51427757585 and PR #51427775349).
+
+The expanded two-stack local Supabase recovery rehearsal is implemented in `scripts/test-supabase-recovery.sh` and `scripts/test-supabase-recovery.mjs`. It creates disposable Auth, creator, member, catalogue, inventory, notification and private Storage fixtures; creates a full custom-format PostgreSQL backup; restores it into a second local Supabase CLI project with a separate database and ports; restores a real Storage object through the target local Storage API; and verifies Auth login, relationships, ownership, ACLs, metadata and object SHA-256. It passed on commit `339201f605b48b84cd442a8e423c66e0cba6622b` in push run #51442610792 and PR run #51442625437. Both database logs were inspected. Push database backup SHA-256: `2d9a1a44908a043ba6b89d9dcafa155e1a08aaf8b208e1d80266cfc7beb4062f`; PR database backup SHA-256: `7b334ac550307dc6f1d7952fd8754f8cd8ff158cfe47abef56259c03426e5ddd`; Storage object SHA-256 matched on both: `6af484b8a73288a07fec730818a6de8bebce88aa915b52f66a8769bfb865f434`. This is a separate **local** Supabase stack, not a hosted Supabase project or provider-managed PITR restore.
 
 | Evidence | Status |
 |---|---|
 | Hosted backup/PITR settings inspected | Not verified; owner read-only dashboard review required |
-| Local PostgreSQL logical backup/restore rehearsal | **Passed** — push #51427757585 and PR #51427775349; matching fingerprints on both runs |
-| Auth/data reconciliation | Local Auth user count plus schema/migration and fixture checksum reconcile; per-user identity/foreign-key reconciliation not tested |
-| Storage object reconciliation | Local Storage metadata count only; external object bytes and metadata-to-file checks not verified |
+| Local PostgreSQL logical backup/restore prerequisite | **Passed** — push #51427757585 and PR #51427775349; matching fingerprints on both runs |
+| Full two-stack local Supabase database/Auth/Storage recovery | **Passed** — push #51442610792 and PR #51442625437; actual logs inspected; Auth/data/ACL and Storage object SHA-256 reconcile |
+| Auth/data reconciliation | **Passed locally** — two Auth identities/password login and per-user creator/member/catalogue relationships reconciled in the independent target stack |
+| Storage object reconciliation | **Passed locally** — private bucket and media metadata restored; actual object bytes transferred via local Storage API and SHA-256 verified |
 | Frontend rollback rehearsed | Not run |
 | RPO/RTO approved | Not set |
 | Production recovery approval | Not granted |
 
 
-### Full local Supabase recovery rehearsal (in progress)
+### Full local Supabase recovery rehearsal — passed
 
-The scripts scripts/test-supabase-recovery.sh and scripts/test-supabase-recovery.mjs add a second-stage rehearsal using two independent local Supabase CLI projects in CI. The source fixture includes two Auth identities (including a password-login check), creator membership/profile, draft and published products, variant, inventory, private product-media metadata and object bytes, a member bookmark, and a private notification. The harness creates a full custom-format PostgreSQL backup with ownership and ACLs, starts a separate local Supabase recovery stack on non-overlapping ports, restores the database into that stack, copies the Storage container's actual object files, and verifies the restored records and file SHA-256 through the target Auth, PostgREST and Storage APIs.
+The scripts `scripts/test-supabase-recovery.sh` and `scripts/test-supabase-recovery.mjs` run two independent local Supabase CLI projects in CI. The source fixture includes two Auth identities (including a password-login check), creator membership/profile, draft and published products, variant, inventory, private product-media metadata and object bytes, a member bookmark, and a private notification. The harness creates a full custom-format PostgreSQL backup with ownership and ACLs, restores the database into a separate local Supabase stack on non-overlapping ports, and transfers the Storage object through the source and target local Storage APIs. It verifies the restored records through target Auth, PostgREST and Storage APIs and compares the actual object SHA-256.
 
-This is deliberately a disposable local rehearsal. It does not download or use a hosted backup, and it does not prove Supabase-hosted PITR/retention or a hosted-project restore. Mark this gate passed only after both push and PR CI runs on the exact same head complete successfully and the actual restore/API/object reconciliation logs have been inspected. If local service/container behavior differs from expectations, retain the failure evidence and correct the harness before accepting the gate.
+**Passed:** commit `339201f605b48b84cd442a8e423c66e0cba6622b`; push run #51442610792 and PR run #51442625437. Both runs completed successfully; both database job logs were inspected and show the full restore, target Auth/API checks, object import and final reconciliation pass. This is deliberately a disposable local rehearsal. It does not download or use a hosted backup and does not prove Supabase-hosted PITR/retention, hosted-project restoration, production secrets, email/webhook side effects or deployment.
 
 
 ## Initial platform-admin bootstrap (proposed; owner approval required)
