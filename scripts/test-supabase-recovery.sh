@@ -111,6 +111,8 @@ mv "$TARGET_WORKDIR/supabase/config.toml.tmp" "$TARGET_WORKDIR/supabase/config.t
 
 TARGET_STARTED=1
 supabase start --workdir "$TARGET_WORKDIR"
+echo "Applying the same clean local database reset used by the source CI stack."
+supabase db reset --workdir "$TARGET_WORKDIR"
 
 for container in "$TARGET_DB_CONTAINER" "$TARGET_STORAGE_CONTAINER"; do
   docker container inspect "$container" >/dev/null 2>&1 || {
@@ -145,17 +147,19 @@ docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
 docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
   createdb -h 127.0.0.1 -U supabase_admin --template=template0 postgres
 
-echo "Inspecting the logical-backup restore order for extension-owned GraphQL objects."
-docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
-  pg_restore -l /tmp/kp-full-supabase-recovery.dump | grep -i -E 'extension.*graphql|graphql.*extension|SCHEMA graphql|FUNCTION graphql_public.graphql' || true
+echo "Checking that the reset target has the Supabase GraphQL API wrapper before restoring grants."
+GRAPHQL_WRAPPER="$(docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
+  psql -h 127.0.0.1 -U supabase_admin -d postgres -Atc \
+  "SELECT to_regprocedure('graphql_public.graphql(text,text,jsonb,jsonb)') IS NOT NULL")"
+if [[ "$GRAPHQL_WRAPPER" != "t" ]]; then
+  echo "ERROR: clean target Supabase reset did not initialize graphql_public.graphql." >&2
+  exit 1
+fi
 
-echo "Restoring schema and extension definitions first, then table data, then ACLs and indexes."
-for section in pre-data data post-data; do
-  echo "Restoring PostgreSQL section: $section"
-  docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
-    pg_restore -h 127.0.0.1 -U supabase_admin --exit-on-error --section="$section" \
-    --dbname=postgres /tmp/kp-full-supabase-recovery.dump
-done
+echo "Restoring the full PostgreSQL logical backup, including owners, ACLs and extensions."
+docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
+  pg_restore -h 127.0.0.1 -U supabase_admin --exit-on-error \
+  --dbname=postgres /tmp/kp-full-supabase-recovery.dump
 
 docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
   psql -h 127.0.0.1 -U supabase_admin -d postgres -Atc \
