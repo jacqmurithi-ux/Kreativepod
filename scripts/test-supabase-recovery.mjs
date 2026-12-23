@@ -169,6 +169,30 @@ async function verifyFixture() {
   console.log('PASS: Supabase Auth identities and password login, profile, creator membership/profile, product ownership/status, variant, inventory, media metadata, member bookmark, notification, private bucket and actual object bytes reconcile.');
 }
 
+async function exportObject() {
+  const m = await getManifest();
+  const outputPath = process.argv[4];
+  assert(outputPath, 'An output path for the Storage object backup is required.');
+  const downloaded = must(await admin.storage.from(m.bucketId).download(m.objectPath), 'Download source Storage object');
+  const bytes = Buffer.from(await downloaded.arrayBuffer());
+  assert.equal(hash(bytes), m.objectSha256, 'source Storage object bytes match fixture SHA-256');
+  await writeFile(outputPath, bytes, { mode: 0o600 });
+  console.log('PASS: exported actual Storage object bytes through the source local Storage API; SHA-256 ' + hash(bytes));
+}
+
+async function importObject() {
+  const m = await getManifest();
+  const inputPath = process.argv[4];
+  assert(inputPath, 'An input path for the Storage object backup is required.');
+  const bytes = await readFile(inputPath);
+  assert.equal(hash(bytes), m.objectSha256, 'Storage object backup file matches fixture SHA-256');
+  const uploaded = await admin.storage.from(m.bucketId).upload(m.objectPath, new Blob([bytes], { type: 'image/png' }), {
+    contentType: 'image/png', upsert: true,
+  });
+  if (uploaded.error) throw new Error('Restore Storage object through target local Storage API: ' + uploaded.error.message);
+  console.log('PASS: restored actual Storage object bytes through the target local Storage API; SHA-256 ' + hash(bytes));
+}
+
 async function cleanupFixture() {
   let m;
   try { m = await getManifest(); } catch { return; }
@@ -180,5 +204,7 @@ async function cleanupFixture() {
 
 if (mode === 'create') await createFixture();
 else if (mode === 'verify') await verifyFixture();
+else if (mode === 'export-object') await exportObject();
+else if (mode === 'import-object') await importObject();
 else if (mode === 'cleanup') await cleanupFixture();
-else throw new Error('Mode must be create, verify or cleanup.');
+else throw new Error('Mode must be create, verify, export-object, import-object or cleanup.');
