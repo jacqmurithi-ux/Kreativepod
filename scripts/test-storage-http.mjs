@@ -20,7 +20,7 @@ function client() {
   return createClient(url, anonKey, { auth: { autoRefreshToken: false, persistSession: false } });
 }
 async function must(result, label) {
-  if (result.error) throw new Error(`${label}: ${result.error.message}`);
+  if (result.error) throw new Error(`${label}: ${result.error.message} [${result.error.code ?? 'no-code'}] ${result.error.details ?? ''} ${result.error.hint ?? ''}`);
   return result.data;
 }
 async function createCreator(email) {
@@ -51,6 +51,14 @@ try {
   const creatorB = client();
   await must(await creatorA.auth.signInWithPassword({ email: emailA, password }), 'sign in creator A');
   await must(await creatorB.auth.signInWithPassword({ email: emailB, password }), 'sign in creator B');
+
+  const { data: authA } = await creatorA.auth.getUser();
+  assert.equal(authA.user?.id, a.user.id, 'creator A session matches the provisioned owner');
+  const membershipA = await must(await creatorA.from('creator_memberships').select('user_id,status').eq('user_id', a.user.id).single(), 'creator A membership preflight');
+  assert.equal(membershipA.status, 'active', 'creator A membership is active');
+  const productA = await must(await creatorA.from('products').select('id,creator_id,status').eq('id', a.product.id).single(), 'creator A product preflight');
+  assert.equal(productA.creator_id, a.user.id, 'creator A owns the test product');
+  assert.equal(productA.status, 'draft', 'test product is a draft');
 
   const pathA = `${a.user.id}/${a.product.id}/${randomUUID()}.png`;
   uploadedPaths.push(pathA);
