@@ -14,7 +14,7 @@ if ! docker container inspect "$DB_CONTAINER" >/dev/null 2>&1; then
 fi
 
 pg() {
-  docker exec "$DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres "$@"
+  docker exec -i "$DB_CONTAINER" psql -X -v ON_ERROR_STOP=1 -U postgres "$@"
 }
 
 echo "Preparing deterministic recovery fixture in disposable source database."
