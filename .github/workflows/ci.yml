@@ -34,7 +34,7 @@ jobs:
       - name: Set up Supabase CLI
         uses: supabase/setup-cli@v1
         with:
-          version: latest
+          version: 2.67.1
       - name: Start clean local Supabase stack
         run: supabase start
       - name: Reset database and apply all migrations
