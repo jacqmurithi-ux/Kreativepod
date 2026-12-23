@@ -32,7 +32,8 @@
 | Dependency reproducibility | No `package-lock.json` is committed; CI runs `npm install` | **Blocker** |
 | CI supply chain | GitHub Actions use major-version tags rather than immutable commit SHAs | Harden before release |
 | Deployment/hosting | No deployment workflow or approved hosting target was found in reviewed repository files | Outstanding |
-| Branch protection/review rules | Not established by local CI evidence | Verify repository settings before release |
+| Branch protection/review rules | No repository rulesets were returned; branch-protection details could not be inspected with the available GitHub integration permissions | **Unverified** — owner must confirm required reviews/status checks directly in repository settings |
+| Initial platform-admin bootstrap | Admin authorization is data-driven through `platform_admins`, but a reviewed first-admin provisioning and break-glass recovery procedure is not documented | **Blocker** — document a controlled, audited owner-only bootstrap before hosted use |
 
 ## Product and operational scope limitations
 
@@ -55,10 +56,11 @@ The current implementation is not a complete commerce launch:
 4. Run Supabase database security advisors against the intended schema in an approved disposable environment and review every finding.
 5. Complete a backup restore rehearsal in a separate isolated project and record reconciliation evidence.
 6. Select a non-Vercel static hosting plan and document a reversible artifact rollback; do not configure or deploy it yet.
-7. Complete browser-based signed-in member, creator and platform-admin journeys, accessibility and operational monitoring plans.
-8. Define and approve RPO/RTO, incident contacts, support ownership and recovery decision authority.
-9. Reassess the intended launch scope. Commerce features require their own complete implementation and security gates before any payment or payout activation.
-10. Obtain separate explicit owner approval for production migrations, deployment, domain/DNS changes, checkout, payments or payouts.
+7. Document and review a controlled initial platform-admin bootstrap and break-glass recovery process; no self-service elevation is allowed.
+8. Complete browser-based signed-in member, creator and platform-admin journeys, accessibility and operational monitoring plans.
+9. Define and approve RPO/RTO, incident contacts, support ownership and recovery decision authority.
+10. Reassess the intended launch scope. Commerce features require their own complete implementation and security gates before any payment or payout activation.
+11. Obtain separate explicit owner approval for production migrations, deployment, domain/DNS changes, checkout, payments or payouts.
 
 ## Explicit exclusions
 
