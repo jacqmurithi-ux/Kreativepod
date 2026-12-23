@@ -14,5 +14,7 @@ describe('KREATIVE POD marketplace shell', () => {
     const html = renderToStaticMarkup(<App />);
     expect(html).toContain('creator workspace');
     expect(html).not.toContain('separate storefront website');
+    expect(html).toContain('Creator application');
+    expect(html).toContain('Submit creator application');
   });
 });
