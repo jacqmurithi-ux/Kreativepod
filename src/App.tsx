@@ -1,4 +1,5 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, type FormEvent } from 'react';
+import { supabase } from './lib/supabase';
 
 const categories = ['All work', 'Art & prints', 'Fashion', 'Home & living', 'Digital', 'Accessories'];
 
@@ -6,8 +7,63 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('All work');
   const [cartCount] = useState(0);
-  const hasSupabaseConfig = Boolean(import.meta.env.VITE_SUPABASE_URL && import.meta.env.VITE_SUPABASE_ANON_KEY);
+  const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signup');
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [authenticated, setAuthenticated] = useState(false);
+  const [applicationName, setApplicationName] = useState('');
+  const [handle, setHandle] = useState('');
+  const [about, setAbout] = useState('');
+  const [portfolio, setPortfolio] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const [busy, setBusy] = useState(false);
+  const hasSupabaseConfig = Boolean(supabase);
   const searchLabel = useMemo(() => query.trim() ? `Search results for “${query.trim()}”` : 'Made by creators, found in one place', [query]);
+
+  useEffect(() => {
+    if (!supabase) return;
+    supabase.auth.getSession().then(({ data }) => setAuthenticated(Boolean(data.session)));
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
+      setAuthenticated(Boolean(session));
+    });
+    return () => listener.subscription.unsubscribe();
+  }, []);
+
+  async function handleAuth(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase) { setFeedback('Connect the Supabase project using local environment variables before signing in.'); return; }
+    setBusy(true); setFeedback('');
+    const result = authMode === 'signin'
+      ? await supabase.auth.signInWithPassword({ email, password })
+      : await supabase.auth.signUp({ email, password });
+    setBusy(false);
+    if (result.error) { setFeedback(result.error.message); return; }
+    if (authMode === 'signup' && !result.data.session) {
+      setFeedback('Check your email to confirm your account, then sign in to submit your creator application.');
+    } else {
+      setAuthenticated(Boolean(result.data.session));
+      setFeedback(authMode === 'signup' ? 'Account created. You can now submit your creator application.' : 'You are signed in.');
+    }
+  }
+
+  async function submitApplication(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase) { setFeedback('Connect the Supabase project before submitting an application.'); return; }
+    setBusy(true); setFeedback('');
+    const { data: userData, error: userError } = await supabase.auth.getUser();
+    if (userError || !userData.user) {
+      setBusy(false); setFeedback('Please sign in before submitting your creator application.'); return;
+    }
+    const { error } = await supabase.from('creator_applications').insert({
+      user_id: userData.user.id,
+      display_name: applicationName.trim(),
+      requested_handle: handle.trim().toLowerCase(),
+      about: about.trim(),
+      portfolio_url: portfolio.trim() || null,
+    });
+    setBusy(false);
+    setFeedback(error ? (error.code === '23505' ? 'You already have a pending application.' : error.message) : 'Application submitted. The KREATIVE POD team will review it.');
+  }
 
   return (
     <div className="app-shell">
@@ -15,12 +71,10 @@ export default function App() {
       <header className="site-header">
         <a className="wordmark" href="#top" aria-label="KREATIVE POD home">KREATIVE<span>POD</span></a>
         <nav className="main-nav" aria-label="Main navigation">
-          <a href="#discover">Discover</a>
-          <a href="#creators">Creators</a>
-          <a href="#how-it-works">How it works</a>
+          <a href="#discover">Discover</a><a href="#creators">Creators</a><a href="#how-it-works">How it works</a>
         </nav>
         <div className="header-actions">
-          <a className="sign-in" href="#sign-in">Sign in</a>
+          <a className="sign-in" href="#creator-access">Sign in</a>
           <a className="cart-button" href="#cart" aria-label={`Shopping cart with ${cartCount} items`}>Bag <span>{cartCount}</span></a>
         </div>
       </header>
@@ -37,37 +91,17 @@ export default function App() {
           <div className="hero-art" aria-label="Abstract creative marketplace artwork" role="img">
             <div className="art-card art-card-one"><span>MAKE</span><strong>something<br />meaningful.</strong><small>CREATIVE GOODS / 001</small></div>
             <div className="art-card art-card-two"><span className="sun-shape" /><strong>Made<br />with intent.</strong></div>
-            <div className="art-sticker">FIND YOUR<br />NEXT FAVOURITE</div>
-            <div className="art-orbit" />
+            <div className="art-sticker">FIND YOUR<br />NEXT FAVOURITE</div><div className="art-orbit" />
           </div>
         </section>
 
-        <section className="trust-strip" aria-label="Marketplace benefits">
-          <span>Independent creators</span><i />
-          <span>Physical & digital goods</span><i />
-          <span>One simple checkout</span>
-        </section>
+        <section className="trust-strip" aria-label="Marketplace benefits"><span>Independent creators</span><i /><span>Physical & digital goods</span><i /><span>One simple checkout</span></section>
 
         <section className="discover-section" id="discover">
-          <div className="section-heading">
-            <div><p className="eyebrow">THE MARKETPLACE</p><h2>Find something <em>you love.</em></h2></div>
-            <p>One catalogue, filled with work worth discovering.</p>
-          </div>
-          <label className="search-box">
-            <span aria-hidden="true">⌕</span>
-            <input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products, creators and ideas" aria-label="Search marketplace" />
-            <kbd>SEARCH</kbd>
-          </label>
-          <div className="category-row" aria-label="Filter by category">
-            {categories.map((category) => <button key={category} className={activeCategory === category ? 'category-chip active' : 'category-chip'} onClick={() => setActiveCategory(category)}>{category}</button>)}
-          </div>
-          <div className="catalogue-empty">
-            <div className="empty-mark">✳</div>
-            <p className="eyebrow">A FRESH CANVAS</p>
-            <h3>{searchLabel}</h3>
-            <p>The shared catalogue is being prepared. Creator products will appear here as they are approved and published.</p>
-            <span className="status-note">{activeCategory} · Catalogue setup in progress</span>
-          </div>
+          <div className="section-heading"><div><p className="eyebrow">THE MARKETPLACE</p><h2>Find something <em>you love.</em></h2></div><p>One catalogue, filled with work worth discovering.</p></div>
+          <label className="search-box"><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products, creators and ideas" aria-label="Search marketplace" /><kbd>SEARCH</kbd></label>
+          <div className="category-row" aria-label="Filter by category">{categories.map((category) => <button key={category} className={activeCategory === category ? 'category-chip active' : 'category-chip'} onClick={() => setActiveCategory(category)}>{category}</button>)}</div>
+          <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">A FRESH CANVAS</p><h3>{searchLabel}</h3><p>The shared catalogue is being prepared. Creator products will appear here as they are approved and published.</p><span className="status-note">{activeCategory} · Catalogue setup in progress</span></div>
         </section>
 
         <section className="creator-callout" id="creators">
@@ -75,10 +109,33 @@ export default function App() {
           <div className="creator-callout-copy"><p>Build your presence inside one connected marketplace. Manage your products, orders and performance from your own creator workspace.</p><a href="#creator-application" className="text-link">Become a creator <span>↗</span></a></div>
         </section>
 
-        <section className="how-section" id="how-it-works">
-          <p className="eyebrow">SIMPLE BY DESIGN</p>
-          <div className="how-grid"><div><span>01</span><h3>Discover</h3><p>Explore one shared collection of independent creativity.</p></div><div><span>02</span><h3>Choose</h3><p>Find physical and digital products from creators you love.</p></div><div><span>03</span><h3>Checkout once</h3><p>One cart and one checkout for the whole marketplace.</p></div></div>
+        <section className="creator-access-section" id="creator-access">
+          <div className="section-heading"><div><p className="eyebrow">CREATOR ACCESS</p><h2>Start with <em>your account.</em></h2></div><p>One account gives you access to your creator application and workspace when approved.</p></div>
+          <div className="creator-access-grid">
+            <form className="access-card" onSubmit={handleAuth}>
+              <p className="eyebrow">{authMode === 'signup' ? 'NEW TO KREATIVE POD' : 'WELCOME BACK'}</p>
+              <h3>{authMode === 'signup' ? 'Create your account' : 'Sign in to continue'}</h3>
+              <label>Email address<input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" required /></label>
+              <label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} minLength={8} autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} required /></label>
+              <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Please wait…' : authMode === 'signup' ? 'Create account' : 'Sign in'}</button>
+              <button className="mode-switch" type="button" onClick={() => { setAuthMode(authMode === 'signup' ? 'signin' : 'signup'); setFeedback(''); }}>{authMode === 'signup' ? 'Already registered? Sign in' : 'Need an account? Create one'}</button>
+              <p className="auth-state">{authenticated ? 'Signed in' : 'Secure email and password authentication'}</p>
+            </form>
+
+            <form className="access-card application-card" id="creator-application" onSubmit={submitApplication}>
+              <p className="eyebrow">CREATOR APPLICATION</p><h3>Tell us what you create.</h3>
+              <label>Creator / brand name<input value={applicationName} onChange={e => setApplicationName(e.target.value)} minLength={1} maxLength={80} required /></label>
+              <label>Preferred profile handle<input value={handle} onChange={e => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={60} placeholder="your-creative-name" required /></label>
+              <label>About your work<textarea value={about} onChange={e => setAbout(e.target.value)} minLength={20} maxLength={1200} rows={4} required placeholder="What do you make, and what should customers know?" /></label>
+              <label>Portfolio link <span className="optional">(optional)</span><input type="url" value={portfolio} onChange={e => setPortfolio(e.target.value)} placeholder="https://" /></label>
+              <button className="primary-button" type="submit" disabled={busy || !authenticated}>{busy ? 'Submitting…' : 'Submit creator application'}</button>
+              {!authenticated && <p className="auth-state">Create an account or sign in before submitting.</p>}
+            </form>
+          </div>
+          {feedback && <p className="form-feedback" role="status">{feedback}</p>}
         </section>
+
+        <section className="how-section" id="how-it-works"><p className="eyebrow">SIMPLE BY DESIGN</p><div className="how-grid"><div><span>01</span><h3>Discover</h3><p>Explore one shared collection of independent creativity.</p></div><div><span>02</span><h3>Choose</h3><p>Find physical and digital products from creators you love.</p></div><div><span>03</span><h3>Checkout once</h3><p>One cart and one checkout for the whole marketplace.</p></div></div></section>
       </main>
 
       <footer className="site-footer"><a className="wordmark" href="#top">KREATIVE<span>POD</span></a><p>One marketplace. More ways to create.</p><small>© {new Date().getFullYear()} KREATIVE POD</small></footer>
