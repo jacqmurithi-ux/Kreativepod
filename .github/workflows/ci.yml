@@ -79,3 +79,5 @@ jobs:
           node scripts/test-member-http.mjs
       - name: Run isolated PostgreSQL backup and restore rehearsal
         run: bash scripts/test-backup-restore.sh
+      - name: Run full isolated Supabase recovery rehearsal
+        run: bash scripts/test-supabase-recovery.sh
