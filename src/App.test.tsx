@@ -18,4 +18,12 @@ describe('KREATIVE POD marketplace shell', () => {
     expect(html).toContain('CREATOR APPLICATION');
     expect(html).toContain('Submit creator application');
   });
+
+  it('renders the private portal loading state before account checks finish', () => {
+    const html = renderToStaticMarkup(<CreatorPortal />);
+    expect(html).toContain('Loading your secure workspace');
+    expect(html).not.toContain('Approve creator');
+    expect(html).not.toContain('Reject application');
+  });
+
 });
