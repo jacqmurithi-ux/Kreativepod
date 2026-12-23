@@ -19,8 +19,7 @@
 - GitHub Actions references use full commit SHAs. Both latest push and PR workflows completed successfully, including the new recovery test. The pinned actions still emit non-blocking Node.js 20 deprecation warnings.
 - Browser Supabase client reads only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; service-role credentials are not referenced by browser code.
 - `.env.example` contains only the public URL and blank anon key. `.env` and `.env.*` are ignored except `.env.example`.
-- No deployment workflow is present in the repository tree reviewed.
-- The CI workflow performs local tests/builds only; it does not deploy or write to hosted Supabase.
+- The feature branch workflow reviewed (.github/workflows/ci.yml) performs local tests/builds and isolated recovery only; it does not deploy or write to hosted Supabase. GitHub Pages is a separate GitHub-managed dynamic workflow and is not represented by a repository workflow file.
 
 ## Configuration review
 
@@ -68,3 +67,20 @@ The current implementation is not a complete commerce launch:
 ## Explicit exclusions
 
 No Timau Union FC website, shop, Supabase resources, orders, customers, payments or donations are in scope. No Vercel use. No hosted Supabase mutation, deployment, DNS change, checkout activation or payment/payout activation is authorized by this assessment.
+
+## GitHub Pages deployment finding — 2026-12-24 review
+
+A read-only inspection of GitHub Actions run #44 (run ID 51409255064) found a successful GitHub-managed pages build and deployment event (event: dynamic) from main at commit b91a685d45b46322ce691cab30f1bd2b61509bcf. The deploy job log records actions/deploy-pages@v5, artifact ID 17693674081, a Pages deployment created for that commit, and the evaluated environment URL https://jacqmurithi-ux.github.io/Kreativepod/. This deployment is an observed exception to the project's no-deployment instruction. It is not the current draft PR head and does not prove that the feature branch was deployed.
+
+The current PR #1 head at this review is 4a5e13344ab3730a0c50557b6be235e3f7647fc2; base/main is b91a685d45b46322ce691cab30f1bd2b61509bcf. Keep these evidence scopes separate. No Pages disable, rollback, hosting setting, DNS or repository setting change was made. Owner authorization is required before any remediation. Until the owner decides whether Pages should be disabled or rolled back, treat the Pages deployment as an unresolved release-control incident and keep production NO-GO.
+
+## Current PR verification snapshot — 2026-12-24
+
+PR #1 remains open, draft and unmerged. The frontend test and production-asset build jobs completed successfully on current head 4a5e13344ab3730a0c50557b6be235e3f7647fc2 in push run #51443861371 and PR run #51443872019. In both runs, migrations, pgTAP, Storage HTTP integration, signed-in member HTTP integration, local PostgreSQL backup/restore, and recovery-script validation completed successfully. At the time of this update, the final full isolated Supabase recovery rehearsal was still running in both database jobs. Do not record the current head's complete CI/recovery gate as passed until both runs finish and their actual logs/artifacts are inspected.
+
+## Owner confirmation still required
+
+- Confirm main branch protection/rules, required independent PR reviews, dismissal/stale-review policy, required status checks and bypass permissions. The rulesets API returned an empty list; branch-protection inspection returned HTTP 403 (integration access denied). These results do not establish the absence of protections.
+- Confirm whether the Pages deployment was expected and explicitly authorize any disable/rollback response. No remediation has been performed.
+- Review hosted Auth redirects/providers/SMTP, Storage configuration/policies, network exposure, backup/PITR retention and restore access directly in the owner dashboard. Available connector inspection is read-only and does not expose all these settings.
+- Approve named rollback operator/approver, incident contacts, monitoring and escalation, and measurable RPO/RTO. No values or owners are assumed in this assessment.
