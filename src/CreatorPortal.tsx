@@ -14,7 +14,9 @@ type ProductVariant = { id: string; product_id: string; sku: string | null; name
 type ProductMedia = { id: string; product_id: string; storage_path: string; alt_text: string; sort_order: number; is_primary: boolean; signed_url: string };
 const MEDIA_BUCKET = 'kp-product-media';
 type CreatorSummary = { user_id: string; slug: string; display_name: string; status: 'active' | 'suspended'; approved_at: string };
-type AdminStats = { pending: number; active: number; suspended: number; products: number };
+type AdminStats = { members: number; pending: number; active: number; suspended: number; products: number; draft: number; review: number; published: number };
+type AdminMember = { user_id: string; email: string | null; display_name: string; joined_at: string; creator_status: string | null; creator_slug: string | null; latest_application_status: string | null };
+type UserNotification = { id: number; event_type: string; title: string; body: string; created_at: string; read_at: string | null };
 
 export default function CreatorPortal() {
   const [loading, setLoading] = useState(true);
@@ -27,7 +29,10 @@ export default function CreatorPortal() {
   const [products, setProducts] = useState<Product[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
   const [creators, setCreators] = useState<CreatorSummary[]>([]);
-  const [adminStats, setAdminStats] = useState<AdminStats>({ pending: 0, active: 0, suspended: 0, products: 0 });
+  const [adminStats, setAdminStats] = useState<AdminStats>({ members: 0, pending: 0, active: 0, suspended: 0, products: 0, draft: 0, review: 0, published: 0 });
+  const [adminMembers, setAdminMembers] = useState<AdminMember[]>([]);
+  const [memberSearch, setMemberSearch] = useState('');
+  const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
   const [slugs, setSlugs] = useState<Record<string, string>>({});
   const [displayName, setDisplayName] = useState('');
@@ -107,14 +112,13 @@ export default function CreatorPortal() {
       setProfile(null); setProducts([]); setVariants([]); setMedia([]); setSelectedProductId('');
     }
     if (adminRow) {
-      const [{ data: pending }, { data: memberships }, { data: profiles }, pendingCount, activeCount, suspendedCount, productCount] = await Promise.all([
+      const [{ data: pending }, { data: memberships }, { data: profiles }, { data: stats }, { data: members }, { data: inbox }] = await Promise.all([
         supabase.from('creator_applications').select('id,user_id,display_name,requested_handle,about,portfolio_url,status,submitted_at').eq('status', 'pending').order('submitted_at', { ascending: true }),
         supabase.from('creator_memberships').select('user_id,status,approved_at').order('approved_at', { ascending: false }),
         supabase.from('creator_profiles').select('user_id,slug,display_name'),
-        supabase.from('creator_applications').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
-        supabase.from('creator_memberships').select('user_id', { count: 'exact', head: true }).eq('status', 'active'),
-        supabase.from('creator_memberships').select('user_id', { count: 'exact', head: true }).eq('status', 'suspended'),
-        supabase.from('products').select('id', { count: 'exact', head: true }),
+        supabase.rpc('admin_platform_statistics'),
+        supabase.rpc('admin_list_members', { p_query: null, p_limit: 50, p_offset: 0 }),
+        supabase.from('user_notifications').select('id,event_type,title,body,created_at,read_at').order('created_at', { ascending: false }).limit(8),
       ]);
       setApplications((pending as Application[] | null) ?? []);
       const profileByUser = new Map((profiles ?? []).map(row => [row.user_id, row]));
@@ -122,14 +126,42 @@ export default function CreatorPortal() {
         const creator = profileByUser.get(row.user_id);
         return creator ? [{ user_id: row.user_id, slug: creator.slug, display_name: creator.display_name, status: row.status as 'active' | 'suspended', approved_at: row.approved_at }] : [];
       }));
-      setAdminStats({ pending: pendingCount.count ?? 0, active: activeCount.count ?? 0, suspended: suspendedCount.count ?? 0, products: productCount.count ?? 0 });
+      const totals = (stats ?? {}) as Record<string, number>;
+      setAdminStats({
+        members: totals.members_total ?? 0,
+        pending: totals.applications_pending ?? 0,
+        active: totals.creators_active ?? 0,
+        suspended: totals.creators_suspended ?? 0,
+        products: totals.products_total ?? 0,
+        draft: totals.products_draft ?? 0,
+        review: totals.products_pending_review ?? 0,
+        published: totals.products_published ?? 0,
+      });
+      setAdminMembers((members as AdminMember[] | null) ?? []);
+      setNotifications((inbox as UserNotification[] | null) ?? []);
     } else {
-      setApplications([]); setCreators([]);
+      setApplications([]); setCreators([]); setAdminMembers([]); setNotifications([]);
     }
     setLoading(false);
   }, []);
 
   useEffect(() => { void loadPortal(); }, [loadPortal]);
+
+  async function searchMembers() {
+    if (!supabase || !isAdmin) return;
+    const { data, error } = await supabase.rpc('admin_list_members', {
+      p_query: memberSearch.trim() || null, p_limit: 50, p_offset: 0,
+    });
+    if (error) { setMessage(error.message); return; }
+    setAdminMembers((data as AdminMember[] | null) ?? []);
+  }
+
+  async function markNotificationRead(notification: UserNotification) {
+    if (!supabase || notification.read_at) return;
+    const { error } = await supabase.rpc('mark_notification_read', { notification_id: notification.id });
+    if (error) { setMessage(error.message); return; }
+    setNotifications(rows => rows.map(row => row.id === notification.id ? { ...row, read_at: new Date().toISOString() } : row));
+  }
 
   async function saveProfile(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -311,10 +343,31 @@ export default function CreatorPortal() {
 
     {isAdmin && <>
       <div className="admin-metrics" aria-label="Marketplace administration overview">
+        <article><span>Total members</span><strong>{adminStats.members}</strong></article>
         <article><span>Pending applications</span><strong>{adminStats.pending}</strong></article>
         <article><span>Active creators</span><strong>{adminStats.active}</strong></article>
         <article><span>Suspended creators</span><strong>{adminStats.suspended}</strong></article>
-        <article><span>Catalogue products</span><strong>{adminStats.products}</strong></article>
+        <article><span>Total products</span><strong>{adminStats.products}</strong></article>
+        <article><span>Draft products</span><strong>{adminStats.draft}</strong></article>
+        <article><span>Pending review</span><strong>{adminStats.review}</strong></article>
+        <article><span>Published products</span><strong>{adminStats.published}</strong></article>
+      </div>
+      <div className="admin-panel">
+        <div className="portal-subheading"><div><p className="eyebrow">MEMBER MANAGEMENT</p><h3>Member directory</h3></div><span className="portal-count">{adminMembers.length} shown · latest 50</span></div>
+        <form className="admin-member-search" onSubmit={event => { event.preventDefault(); void searchMembers(); }}>
+          <label>Search by member name or email<input value={memberSearch} onChange={event => setMemberSearch(event.target.value)} maxLength={120} placeholder="Name or email address" /></label>
+          <button className="portal-primary" type="submit">Search members</button>
+        </form>
+        {adminMembers.length === 0 ? <p className="portal-empty">No matching members found.</p> : <div className="portal-table-wrap"><table className="portal-table"><thead><tr><th>Member</th><th>Joined</th><th>Creator access</th><th>Latest application</th></tr></thead><tbody>{adminMembers.map(memberRow => <tr key={memberRow.user_id}><td><strong>{memberRow.display_name}</strong><small>{memberRow.email || 'No email on record'}</small></td><td>{new Date(memberRow.joined_at).toLocaleDateString()}</td><td>{memberRow.creator_status ? <span className={memberRow.creator_status === 'active' ? 'review-status active' : 'review-status'}>{memberRow.creator_status.toUpperCase()}</span> : 'Member'}</td><td>{memberRow.latest_application_status ?? 'None'}</td></tr>)}</tbody></table></div>}
+        <p className="portal-footnote">Member records are returned only by the platform-admin-guarded directory RPC. Member account suspension is not available until a reviewed member-status model is introduced.</p>
+      </div>
+      <div className="admin-panel">
+        <div className="portal-subheading"><div><p className="eyebrow">IN-APP UPDATES</p><h3>Notification inbox</h3></div><span className="portal-count">{notifications.filter(row => !row.read_at).length} unread</span></div>
+        {notifications.length === 0 ? <p className="portal-empty">No in-app notifications yet.</p> : notifications.map(notification => <article className={notification.read_at ? 'admin-notification read' : 'admin-notification'} key={notification.id}>
+          <div><strong>{notification.title}</strong><p>{notification.body}</p><small>{new Date(notification.created_at).toLocaleString()}</small></div>
+          {!notification.read_at && <button className="portal-quiet-button" onClick={() => void markNotificationRead(notification)}>Mark read</button>}
+        </article>)}
+        <p className="portal-footnote">Notifications are private to the signed-in account. Creator approval and access changes create in-app notices from audited events; external delivery is not enabled.</p>
       </div>
       <div className="admin-panel">
         <div className="portal-subheading"><div><p className="eyebrow">PLATFORM ADMINISTRATION</p><h3>Creator application review</h3></div><span className="portal-count">{applications.length} pending</span></div>
