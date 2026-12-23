@@ -54,4 +54,18 @@ jobs:
           export SUPABASE_URL="$API_URL"
           export SUPABASE_ANON_KEY="$ANON_KEY"
           export SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
-          node scripts/test-storage-http.mjs
+          if node scripts/test-storage-http.mjs; then
+            exit 0
+          else
+            echo "::group::Supabase container status"
+            docker ps -a --format 'table {{.Names}}\t{{.Status}}'
+            echo "::endgroup::"
+            for service in supabase_storage_Kreativepod supabase_db_Kreativepod; do
+              if docker container inspect "$service" >/dev/null 2>&1; then
+                echo "::group::Logs: $service"
+                docker logs --tail 250 "$service" 2>&1 || true
+                echo "::endgroup::"
+              fi
+            done
+            exit 1
+          fi
