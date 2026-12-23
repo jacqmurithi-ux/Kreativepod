@@ -61,6 +61,13 @@ try {
   assert.equal(productA.creator_id, a.user.id, 'creator A owns the test product');
   assert.equal(productA.status, 'draft', 'test product is a draft');
 
+  const ownEdit = await creatorA.from('products').update({ name: 'Creator A edited draft' }).eq('id', a.product.id);
+  assert(!ownEdit.error, 'creator A can edit an owned draft product');
+  const crossCreatorEdit = await creatorA.from('products').update({ name: 'Unauthorized cross-creator edit' }).eq('id', b.product.id);
+  assert(!crossCreatorEdit.error, 'cross-creator update is safely filtered by row-level security');
+  const ownerProductAfterAttempt = await must(await creatorB.from('products').select('name').eq('id', b.product.id).single(), 'creator B verifies product ownership');
+  assert.equal(ownerProductAfterAttempt.name, 'Storage test draft', 'creator A cannot alter creator B product');
+
   const pathA = `${a.user.id}/${a.product.id}/${randomUUID()}.png`;
   uploadedPaths.push(pathA);
   const imageBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b49444154789c636000020000050001a5f645400000000049454e44ae426082', 'hex');
@@ -162,6 +169,9 @@ try {
     a.user.id + '/' + a.product.id + '/suspended-' + randomUUID() + '.png', blob, { contentType: 'image/png' },
   );
   assert(suspendedUpload.error, 'a suspended creator cannot upload product media');
+  await creatorA.from('products').update({ name: 'Suspended creator edit' }).eq('id', a.product.id);
+  const suspendedProduct = await must(await admin.from('products').select('name').eq('id', a.product.id).single(), 'verify suspended creator product remains unchanged');
+  assert.equal(suspendedProduct.name, 'Creator A edited draft', 'a suspended creator cannot edit their draft product');
 
   console.log('PASS: Storage HTTP ownership, private previews, foreign replace/delete denial, media metadata, variants, inventory and suspended-creator isolation.');
 } finally {
