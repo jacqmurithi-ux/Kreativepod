@@ -3,11 +3,17 @@ import { supabase } from './lib/supabase';
 import CreatorPortal from './CreatorPortal';
 
 const categories = ['All work', 'Art & prints', 'Fashion', 'Home & living', 'Digital', 'Accessories'];
+type CatalogueCategory = { id: string; name: string; slug: string };
+type CatalogueProduct = { id: string; creator_id: string; category_id: string | null; name: string; slug: string; description: string; product_type: 'physical' | 'digital'; currency: string; base_price_minor: number };
 
 export default function App() {
   const [query, setQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('All work');
   const [cartCount] = useState(0);
+  const [catalogueProducts, setCatalogueProducts] = useState<CatalogueProduct[]>([]);
+  const [catalogueCategories, setCatalogueCategories] = useState<CatalogueCategory[]>([]);
+  const [creatorNames, setCreatorNames] = useState<Record<string, string>>({});
+  const [catalogueLoading, setCatalogueLoading] = useState(Boolean(supabase));
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signup');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
@@ -20,6 +26,37 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const hasSupabaseConfig = Boolean(supabase);
   const searchLabel = useMemo(() => query.trim() ? `Search results for “${query.trim()}”` : 'Made by creators, found in one place', [query]);
+  const visibleProducts = useMemo(() => catalogueProducts.filter(product => {
+    const creator = creatorNames[product.creator_id] ?? '';
+    const term = query.trim().toLowerCase();
+    const matchesSearch = !term || `${product.name} ${product.description} ${creator}`.toLowerCase().includes(term);
+    const categoryName = catalogueCategories.find(category => category.id === product.category_id)?.name;
+    const matchesCategory = activeCategory === 'All work' || categoryName === activeCategory || (activeCategory === 'Digital' && product.product_type === 'digital');
+    return matchesSearch && matchesCategory;
+  }), [catalogueProducts, creatorNames, catalogueCategories, query, activeCategory]);
+
+  useEffect(() => {
+    if (!supabase) { setCatalogueLoading(false); return; }
+    let cancelled = false;
+    async function loadPublicCatalogue() {
+      const [{ data: products }, { data: categoryRows }] = await Promise.all([
+        supabase!.from('products').select('id,creator_id,category_id,name,slug,description,product_type,currency,base_price_minor').eq('status', 'published').order('published_at', { ascending: false }).limit(60),
+        supabase!.from('categories').select('id,name,slug').eq('is_active', true).order('sort_order', { ascending: true }),
+      ]);
+      if (cancelled) return;
+      const productRows = (products ?? []) as CatalogueProduct[];
+      setCatalogueProducts(productRows);
+      setCatalogueCategories((categoryRows ?? []) as CatalogueCategory[]);
+      const creatorIds = [...new Set(productRows.map(product => product.creator_id))];
+      if (creatorIds.length) {
+        const { data: creators } = await supabase!.from('creator_profiles').select('user_id,display_name').in('user_id', creatorIds);
+        if (!cancelled) setCreatorNames(Object.fromEntries((creators ?? []).map(creator => [creator.user_id, creator.display_name])));
+      }
+      if (!cancelled) setCatalogueLoading(false);
+    }
+    void loadPublicCatalogue();
+    return () => { cancelled = true; };
+  }, []);
 
   useEffect(() => {
     if (!supabase) return;
@@ -102,7 +139,7 @@ export default function App() {
           <div className="section-heading"><div><p className="eyebrow">THE MARKETPLACE</p><h2>Find something <em>you love.</em></h2></div><p>One catalogue, filled with work worth discovering.</p></div>
           <label className="search-box"><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products, creators and ideas" aria-label="Search marketplace" /><kbd>SEARCH</kbd></label>
           <div className="category-row" aria-label="Filter by category">{categories.map((category) => <button key={category} className={activeCategory === category ? 'category-chip active' : 'category-chip'} onClick={() => setActiveCategory(category)}>{category}</button>)}</div>
-          <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">A FRESH CANVAS</p><h3>{searchLabel}</h3><p>The shared catalogue is being prepared. Creator products will appear here as they are approved and published.</p><span className="status-note">{activeCategory} · Catalogue setup in progress</span></div>
+          {catalogueLoading ? <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">THE MARKETPLACE</p><h3>Finding good things…</h3><p>Loading published products from the shared catalogue.</p></div> : visibleProducts.length > 0 ? <div className="marketplace-grid">{visibleProducts.map(product => <article className="marketplace-card" key={product.id}><div className="marketplace-card-art"><span>{product.product_type === 'digital' ? 'DIGITAL FIND' : 'CREATIVE GOODS'}</span><strong>{product.name.slice(0, 1).toUpperCase()}</strong></div><div className="marketplace-card-copy"><p className="marketplace-creator">{creatorNames[product.creator_id] ?? 'Independent creator'}</p><h3>{product.name}</h3><p className="marketplace-description">{product.description || 'Thoughtfully made by an independent creator.'}</p><div className="marketplace-card-foot"><strong>{product.currency} {(product.base_price_minor / 100).toFixed(2)}</strong><span>{product.product_type === 'digital' ? 'Digital' : 'Physical'}</span></div></div></article>)}</div> : <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">A FRESH CANVAS</p><h3>{searchLabel}</h3><p>{catalogueProducts.length ? 'No published products match this search or category yet.' : 'The shared catalogue is ready for approved creators. Products will appear here once they are published.'}</p><span className="status-note">{activeCategory} · {catalogueProducts.length} published products</span></div>}
         </section>
 
         <section className="creator-callout" id="creators">
