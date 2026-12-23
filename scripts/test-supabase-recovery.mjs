@@ -27,8 +27,8 @@ async function createFixture() {
   const createdProductIds = [];
   const createdObjectPaths = [];
   const createdNotificationIds = [];
-  const objectBytes = Buffer.from('KREATIVE-POD-RECOVERY-FIXTURE\nproject=isolated-local\nversion=1\n', 'utf8');
-  const objectFileName = 'kp-recovery-' + suffix + '.txt';
+  const objectBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b49444154789c636000020000050001a5f645400000000049454e44ae426082', 'hex');
+  const objectFileName = 'kp-recovery-' + suffix + '.png';
 
   try {
     const memberResult = await admin.auth.admin.createUser({ email: memberEmail, password, email_confirm: true, user_metadata: { recovery_fixture: true } });
