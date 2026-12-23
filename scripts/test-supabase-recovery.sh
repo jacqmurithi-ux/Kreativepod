@@ -67,6 +67,9 @@ DUMP_SIZE="$(docker exec "$SOURCE_DB_CONTAINER" stat -c '%s' "$DUMP_FILE")"
 echo "Database backup SHA-256: $DUMP_SHA256"
 echo "Database backup size: $DUMP_SIZE bytes"
 
+echo "Inspecting the source Storage container mounts and local storage backend."
+docker inspect "$SOURCE_STORAGE_CONTAINER" --format '{{range .Mounts}}{{println .Source "->" .Destination}}{{end}}'
+docker exec "$SOURCE_STORAGE_CONTAINER" sh -lc 'env | grep -E "^(STORAGE_BACKEND|FILE_STORAGE_BACKEND_PATH|GLOBAL_S3_BUCKET|S3_BUCKET)" || true'
 echo "Checking the source Storage container's actual object-file directory."
 OBJECT_FILE_NAME="$(node -e "process.stdout.write(JSON.parse(require('fs').readFileSync('$MANIFEST','utf8')).objectFileName)")"
 if ! OBJECT_FILE="$(docker exec "$SOURCE_STORAGE_CONTAINER" sh -lc 'find /var/lib/storage -type f -name "$1" -print -quit' sh "$OBJECT_FILE_NAME" 2>&1)"; then
