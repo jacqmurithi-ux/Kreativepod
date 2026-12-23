@@ -13,9 +13,9 @@
 - pgTAP database suite passed (104 assertions).
 - Local Storage HTTP integration passed.
 - Signed-in member HTTP integration passed.
-- Supabase CLI is pinned to 2.67.1 in CI; Node is configured as 22.
+- Supabase CLI is pinned to 2.67.1 in CI; Node is configured as 22. Current pinned actions emit GitHub's Node 20 deprecation warning while being forced to run under Node 24; this is a non-blocking maintenance item to upgrade to action releases declaring Node 24 support after reviewing compatibility.
 - `package-lock.json` is committed (npm lockfile v3); both frontend and database jobs use `npm ci --no-audit --no-fund`. The full clean-install suite passed on commit `8538d38`.
-- GitHub Actions references have been changed from mutable major tags to full commit SHAs verified from the prior successful workflow's resolved-action log. The follow-up CI run for this workflow-only change is in progress.
+- GitHub Actions references have been changed from mutable major tags to full commit SHAs verified from the prior successful workflow's resolved-action log. The follow-up CI run for this workflow-only change passed on branch head `322487c3c47dad2a8eee3eb465b8d8dc60f5be7a` (push run #51423224599 and PR run #51423240041). Both jobs completed successfully in both runs; actual logs were inspected.
 - Browser Supabase client reads only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; service-role credentials are not referenced by browser code.
 - `.env.example` contains only the public URL and blank anon key. `.env` and `.env.*` are ignored except `.env.example`.
 - No deployment workflow is present in the repository tree reviewed.
@@ -32,7 +32,7 @@
 | Auth URLs/providers/SMTP | Local config uses localhost redirects; connector does not expose hosted Auth redirect/provider/SMTP configuration | Outstanding; manual owner read-only review required |
 | Storage | Private product-media bucket and ownership tests exist | Local HTTP tested; hosted bucket/config not exposed by available read-only connector |
 | Dependency reproducibility | Committed npm lockfile v3; both CI jobs use `npm ci` | **Passed on `8538d38`; rerun after action pin change pending** |
-| CI supply chain | `checkout`, `setup-node` and `supabase/setup-cli` now use full commit SHAs with release-tag comments | **Change committed; follow-up CI pending** |
+| CI supply chain | `checkout`, `setup-node` and `supabase/setup-cli` now use full commit SHAs with release-tag comments | **Passed on `322487c`; push #51423224599 and PR #51423240041** |
 | Deployment/hosting | No deployment workflow or approved hosting target was found in reviewed repository files | Outstanding |
 | Branch protection/review rules | No repository rulesets were returned; branch-protection details could not be inspected with the available GitHub integration permissions | **Unverified** — owner must confirm required reviews/status checks directly in repository settings |
 | Initial platform-admin bootstrap | Admin authorization is data-driven through `platform_admins`, but a reviewed first-admin provisioning and break-glass recovery procedure is not documented | **Blocker** — document a controlled, audited owner-only bootstrap before hosted use |
@@ -53,7 +53,7 @@ The current implementation is not a complete commerce launch:
 ## Mandatory release gates
 
 1. ~~Commit a package lockfile and switch CI to `npm ci`; rerun the complete workflow.~~ Passed on commit `8538d38` (push #118 and PR #119); rerun after the workflow action-pin change is still required.
-2. Pin third-party GitHub Actions to reviewed immutable commit SHAs and establish repository branch protection/review requirements. Action SHA pinning is committed; verification is pending. Repository rulesets/required reviews remain unverified and need owner confirmation.
+2. Pin third-party GitHub Actions to reviewed immutable commit SHAs and establish repository branch protection/review requirements. Action SHA pinning is committed and CI-verified on `322487c`. Repository rulesets/required reviews remain unverified and need owner confirmation.
 3. Inspect hosted KREATIVE POD Auth, redirect URLs, email/SMTP, Storage, API exposure, database version, backup/PITR and secret configuration without changing them. Record evidence; no hosted writes.
 4. Run Supabase database security advisors against the intended schema in an approved disposable environment and review every finding.
 5. Complete a backup restore rehearsal in a separate isolated project and record reconciliation evidence.
