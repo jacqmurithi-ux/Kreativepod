@@ -109,7 +109,7 @@ create policy product_variants_read_with_product
   using (exists (
     select 1 from public.products p
     where p.id = product_id
-      and (p.status = 'published' or p.creator_id = (select auth.uid()) or (select private.is_platform_admin()))
+      and ((p.status = 'published' and (select private.is_active_creator(p.creator_id))) or p.creator_id = (select auth.uid()) or (select private.is_platform_admin()))
   ));
 create policy product_variants_creator_insert
   on public.product_variants for insert to authenticated
@@ -123,12 +123,12 @@ create policy product_variants_creator_update
   using (exists (
     select 1 from public.products p
     where p.id = product_id and p.creator_id = (select auth.uid())
-      and (select private.is_active_creator(p.creator_id))
+      and (select private.is_active_creator(p.creator_id)) and p.status in ('draft', 'pending_review')
   ))
   with check (exists (
     select 1 from public.products p
     where p.id = product_id and p.creator_id = (select auth.uid())
-      and (select private.is_active_creator(p.creator_id))
+      and (select private.is_active_creator(p.creator_id)) and p.status in ('draft', 'pending_review')
   ));
 
 create policy inventory_read_with_product
