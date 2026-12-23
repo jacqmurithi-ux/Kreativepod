@@ -1,0 +1,96 @@
+import assert from 'node:assert/strict';
+import { randomUUID } from 'node:crypto';
+import { createClient } from '@supabase/supabase-js';
+
+const url = process.env.SUPABASE_URL || process.env.API_URL;
+const anonKey = process.env.SUPABASE_ANON_KEY || process.env.ANON_KEY;
+const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY || process.env.SERVICE_ROLE_KEY;
+assert(url && anonKey && serviceRoleKey, 'Local Supabase URL, anon key and service-role key are required.');
+
+const admin = createClient(url, serviceRoleKey, { auth: { autoRefreshToken: false, persistSession: false } });
+const password = `KP-test-${randomUUID()}-Aa9!`;
+const suffix = randomUUID().slice(0, 8);
+const emailA = `kp-storage-a-${suffix}@example.test`;
+const emailB = `kp-storage-b-${suffix}@example.test`;
+const createdUsers = [];
+const createdProducts = [];
+const uploadedPaths = [];
+
+function client() {
+  return createClient(url, anonKey, { auth: { autoRefreshToken: false, persistSession: false } });
+}
+async function must(result, label) {
+  if (result.error) throw new Error(`${label}: ${result.error.message}`);
+  return result.data;
+}
+async function createCreator(email) {
+  const { data, error } = await admin.auth.admin.createUser({ email, password, email_confirm: true });
+  if (error || !data.user) throw new Error(`create test user: ${error?.message ?? 'missing user'}`);
+  createdUsers.push(data.user.id);
+  await must(await admin.from('creator_memberships').insert({ user_id: data.user.id, status: 'active' }), 'create membership');
+  await must(await admin.from('creator_profiles').insert({ user_id: data.user.id, slug: `test-${data.user.id.slice(0, 8)}`, display_name: 'Storage test creator', bio: '' }), 'create creator profile');
+  const { data: product, error: productError } = await admin.from('products').insert({
+    creator_id: data.user.id, slug: `draft-${data.user.id.slice(0, 8)}`, name: 'Storage test draft',
+    description: 'Private draft used by the local Storage HTTP integration test.',
+    product_type: 'physical', status: 'draft', currency: 'KES', base_price_minor: 1000,
+  }).select('id').single();
+  if (productError || !product) throw new Error(`create product: ${productError?.message ?? 'missing product'}`);
+  createdProducts.push(product.id);
+  const { data: variant, error: variantError } = await admin.from('product_variants').insert({
+    product_id: product.id, name: 'Default', price_minor: 1000, attributes: {},
+  }).select('id').single();
+  if (variantError || !variant) throw new Error(`create variant: ${variantError?.message ?? 'missing variant'}`);
+  await must(await admin.from('inventory').insert({ variant_id: variant.id, quantity_on_hand: 0 }), 'create inventory');
+  return { user: data.user, product, variant };
+}
+
+try {
+  const a = await createCreator(emailA);
+  const b = await createCreator(emailB);
+  const creatorA = client();
+  const creatorB = client();
+  await must(await creatorA.auth.signInWithPassword({ email: emailA, password }), 'sign in creator A');
+  await must(await creatorB.auth.signInWithPassword({ email: emailB, password }), 'sign in creator B');
+
+  const pathA = `${a.user.id}/${a.product.id}/${randomUUID()}.png`;
+  uploadedPaths.push(pathA);
+  const imageBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b49444154789c636000020000050001a5f645400000000049454e44ae426082', 'hex');
+  const blob = new Blob([imageBytes], { type: 'image/png' });
+  await must(await creatorA.storage.from('kp-product-media').upload(pathA, blob, { contentType: 'image/png' }), 'creator A uploads own product media');
+  const signed = await creatorA.storage.from('kp-product-media').createSignedUrl(pathA, 300);
+  assert(signed.data?.signedUrl && !signed.error, 'creator A can create a short-lived signed preview for own private media');
+
+  const foreignRead = await creatorB.storage.from('kp-product-media').download(pathA);
+  assert(foreignRead.error, 'creator B cannot download creator A private media');
+  const foreignSigned = await creatorB.storage.from('kp-product-media').createSignedUrl(pathA, 300);
+  assert(foreignSigned.error, 'creator B cannot sign creator A private media');
+
+  const foreignPath = `${b.user.id}/${a.product.id}/${randomUUID()}.png`;
+  const foreignUpload = await creatorB.storage.from('kp-product-media').upload(foreignPath, blob, { contentType: 'image/png' });
+  assert(foreignUpload.error, 'creator B cannot upload into creator A product folder');
+
+  const replacement = await creatorA.storage.from('kp-product-media').upload(pathA, blob, { contentType: 'image/png', upsert: true });
+  assert(!replacement.error, `creator A can replace own media when SELECT and UPDATE policies apply: ${replacement.error?.message ?? ''}`);
+
+  const mediaRow = await creatorA.from('product_media').insert({
+    product_id: a.product.id, storage_path: pathA, alt_text: 'Test image', sort_order: 0, is_primary: true,
+  }).select('id').single();
+  await must(mediaRow, 'creator A records own media metadata');
+  const foreignRows = await must(await creatorB.from('product_media').select('id').eq('product_id', a.product.id), 'creator B reads media metadata');
+  assert(foreignRows.length === 0, 'creator B cannot read creator A media metadata');
+
+  const ownVariants = await must(await creatorA.from('product_variants').select('id').eq('product_id', a.product.id), 'creator A reads own variants');
+  assert(ownVariants.length === 1, 'creator A can read own variant');
+  const foreignVariants = await must(await creatorB.from('product_variants').select('id').eq('product_id', a.product.id), 'creator B reads variants');
+  assert(foreignVariants.length === 0, 'creator B cannot read creator A variants');
+
+  await must(await creatorA.from('inventory').update({ quantity_on_hand: 4 }).eq('variant_id', a.variant.id), 'creator A updates on-hand stock');
+  const foreignStock = await must(await creatorB.from('inventory').select('quantity_on_hand').eq('variant_id', a.variant.id), 'creator B reads stock');
+  assert(foreignStock.length === 0, 'creator B cannot read another creator draft inventory');
+
+  console.log('PASS: local Storage HTTP ownership, private previews, upsert, media metadata, variants and inventory isolation.');
+} finally {
+  for (const path of uploadedPaths) await admin.storage.from('kp-product-media').remove([path]);
+  if (createdProducts.length) await admin.from('products').delete().in('id', createdProducts);
+  for (const id of createdUsers) await admin.auth.admin.deleteUser(id);
+}
