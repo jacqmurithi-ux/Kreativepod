@@ -2,7 +2,7 @@ name: KREATIVE POD CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, feat/creator-product-management]
   pull_request:
     branches: [main]
 
