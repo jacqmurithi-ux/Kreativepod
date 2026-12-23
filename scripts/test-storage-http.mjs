@@ -127,6 +127,12 @@ try {
   const foreignUpload = await creatorB.storage.from('kp-product-media').upload(foreignPath, blob, { contentType: 'image/png' });
   assert(foreignUpload.error, 'creator B cannot upload into creator A product folder');
 
+  const foreignUpsert = await creatorB.storage.from('kp-product-media').upload(pathA, blob, { contentType: 'image/png', upsert: true });
+  assert(foreignUpsert.error, 'creator B cannot replace creator A private media');
+  await creatorB.storage.from('kp-product-media').remove([pathA]);
+  const afterForeignDelete = await creatorA.storage.from('kp-product-media').download(pathA);
+  assert(!afterForeignDelete.error, 'creator B cannot delete creator A private media');
+
   const replacement = await creatorA.storage.from('kp-product-media').upload(pathA, blob, { contentType: 'image/png', upsert: true });
   assert(!replacement.error, `creator A can replace own media when SELECT and UPDATE policies apply: ${replacement.error?.message ?? ''}`);
 
@@ -136,6 +142,9 @@ try {
   await must(mediaRow, 'creator A records own media metadata');
   const foreignRows = await must(await creatorB.from('product_media').select('id').eq('product_id', a.product.id), 'creator B reads media metadata');
   assert(foreignRows.length === 0, 'creator B cannot read creator A media metadata');
+  await creatorB.from('product_media').delete().eq('product_id', a.product.id);
+  const ownerRowsAfterForeignDelete = await must(await creatorA.from('product_media').select('id').eq('product_id', a.product.id), 'creator A verifies media metadata ownership');
+  assert(ownerRowsAfterForeignDelete.length === 1, 'creator B cannot delete creator A media metadata');
 
   const ownVariants = await must(await creatorA.from('product_variants').select('id').eq('product_id', a.product.id), 'creator A reads own variants');
   assert(ownVariants.length === 1, 'creator A can read own variant');
@@ -146,7 +155,15 @@ try {
   const foreignStock = await must(await creatorB.from('inventory').select('quantity_on_hand').eq('variant_id', a.variant.id), 'creator B reads stock');
   assert(foreignStock.length === 0, 'creator B cannot read another creator draft inventory');
 
-  console.log('PASS: local Storage HTTP ownership, private previews, upsert, media metadata, variants and inventory isolation.');
+  await must(await admin.from('creator_memberships').update({ status: 'suspended' }).eq('user_id', a.user.id), 'suspend creator A for boundary test');
+  const suspendedRead = await creatorA.storage.from('kp-product-media').download(pathA);
+  assert(suspendedRead.error, 'a suspended creator cannot read private product media');
+  const suspendedUpload = await creatorA.storage.from('kp-product-media').upload(
+    a.user.id + '/' + a.product.id + '/suspended-' + randomUUID() + '.png', blob, { contentType: 'image/png' },
+  );
+  assert(suspendedUpload.error, 'a suspended creator cannot upload product media');
+
+  console.log('PASS: Storage HTTP ownership, private previews, foreign replace/delete denial, media metadata, variants, inventory and suspended-creator isolation.');
 } finally {
   for (const path of uploadedPaths) await admin.storage.from('kp-product-media').remove([path]);
   if (createdProducts.length) await admin.from('products').delete().in('id', createdProducts);
