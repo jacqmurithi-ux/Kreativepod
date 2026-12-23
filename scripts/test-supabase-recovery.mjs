@@ -73,7 +73,7 @@ async function createFixture() {
 
     const objectPath = creator.id + '/' + draftProduct.id + '/' + objectFileName;
     createdObjectPaths.push(objectPath);
-    const upload = await admin.storage.from('kp-product-media').upload(objectPath, new Blob([objectBytes], { type: 'text/plain' }), { contentType: 'text/plain', upsert: false });
+    const upload = await admin.storage.from('kp-product-media').upload(objectPath, new Blob([objectBytes], { type: 'image/png' }), { contentType: 'image/png', upsert: false });
     if (upload.error) throw new Error('Upload recovery object bytes: ' + upload.error.message);
     const mediaResult = await admin.from('product_media').insert({
       product_id: draftProduct.id, storage_path: objectPath, alt_text: 'Recovery fixture object', sort_order: 0, is_primary: true,
