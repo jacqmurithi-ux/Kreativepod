@@ -15,7 +15,7 @@
 - Signed-in member HTTP integration passed.
 - Supabase CLI is pinned to 2.67.1 in CI; Node is configured as 22.
 - `package-lock.json` is committed (npm lockfile v3); both frontend and database jobs use `npm ci --no-audit --no-fund`. The full clean-install suite passed on commit `8538d38`.
-- GitHub Actions references have been changed from mutable major tags to full commit SHAs verified from the prior successful workflow's resolved-action log. The follow-up CI run for this workflow-only change is pending.
+- GitHub Actions references have been changed from mutable major tags to full commit SHAs verified from the prior successful workflow's resolved-action log. The follow-up CI run for this workflow-only change is in progress.
 - Browser Supabase client reads only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; service-role credentials are not referenced by browser code.
 - `.env.example` contains only the public URL and blank anon key. `.env` and `.env.*` are ignored except `.env.example`.
 - No deployment workflow is present in the repository tree reviewed.
@@ -26,18 +26,18 @@
 | Item | Finding | Release status |
 |---|---|---|
 | Supabase project reference | Example points to the designated isolated KREATIVE POD project `jkrpqmijurfhmdeyjcmm` | Documented; hosted settings not inspected |
-| Database major version | Local config sets PostgreSQL major version 17 | Local CI passed; hosted minor version not re-verified |
+| Database major version | Isolated hosted KREATIVE POD project reports PostgreSQL `17.12.0.012` (major 17); local CI migrations/tests passed | Read-only project metadata inspected; no writes |
 | Browser credentials | Only URL and anon/publishable key are used in browser client | Code reviewed |
 | Service-role key | Used only by local integration scripts via CI environment variables | Confirm repository/environment secret handling before any release |
-| Auth URLs/providers/SMTP | Local config uses localhost redirects; hosted Auth configuration was not inspected | Outstanding |
-| Storage | Private product-media bucket and ownership tests exist | Local HTTP tested; hosted bucket/config not inspected |
+| Auth URLs/providers/SMTP | Local config uses localhost redirects; connector does not expose hosted Auth redirect/provider/SMTP configuration | Outstanding; manual owner read-only review required |
+| Storage | Private product-media bucket and ownership tests exist | Local HTTP tested; hosted bucket/config not exposed by available read-only connector |
 | Dependency reproducibility | Committed npm lockfile v3; both CI jobs use `npm ci` | **Passed on `8538d38`; rerun after action pin change pending** |
 | CI supply chain | `checkout`, `setup-node` and `supabase/setup-cli` now use full commit SHAs with release-tag comments | **Change committed; follow-up CI pending** |
 | Deployment/hosting | No deployment workflow or approved hosting target was found in reviewed repository files | Outstanding |
 | Branch protection/review rules | No repository rulesets were returned; branch-protection details could not be inspected with the available GitHub integration permissions | **Unverified** — owner must confirm required reviews/status checks directly in repository settings |
 | Initial platform-admin bootstrap | Admin authorization is data-driven through `platform_admins`, but a reviewed first-admin provisioning and break-glass recovery procedure is not documented | **Blocker** — document a controlled, audited owner-only bootstrap before hosted use |
 
-## Product and operational scope limitations
+## Read-only isolated-project health review\n\nThe designated isolated KREATIVE POD Supabase project (`jkrpqmijurfhmdeyjcmm`) was inspected read-only. It reports `ACTIVE_HEALTHY`, PostgreSQL `17.12.0.012` (major 17), and region `eu-west-1`. Supabase project issue checks reported security, performance and health checks complete with an empty issue list. This is a point-in-time advisory result, not a penetration test or hosted Auth/Storage/backup configuration audit. No hosted writes were made.\n\nThe available Supabase connector does not expose the hosted Auth redirect/provider/SMTP settings, Storage bucket policy/configuration, backup/PITR configuration, or network restrictions in a read-only form. Those items remain unverified and must be checked by the project owner in the dashboard without changing them.\n\n## Product and operational scope limitations
 
 The current implementation is not a complete commerce launch:
 
@@ -58,7 +58,7 @@ The current implementation is not a complete commerce launch:
 4. Run Supabase database security advisors against the intended schema in an approved disposable environment and review every finding.
 5. Complete a backup restore rehearsal in a separate isolated project and record reconciliation evidence.
 6. Select a non-Vercel static hosting plan and document a reversible artifact rollback; do not configure or deploy it yet.
-7. Document and review a controlled initial platform-admin bootstrap and break-glass recovery process; no self-service elevation is allowed.
+7. Document and review a controlled initial platform-admin bootstrap and break-glass recovery process; no self-service elevation is allowed. A proposed owner-only procedure is recorded in `docs/operations/recovery-runbook.md`; it still requires owner review before any hosted execution.
 8. Complete browser-based signed-in member, creator and platform-admin journeys, accessibility and operational monitoring plans.
 9. Define and approve RPO/RTO, incident contacts, support ownership and recovery decision authority.
 10. Reassess the intended launch scope. Commerce features require their own complete implementation and security gates before any payment or payout activation.
