@@ -7,13 +7,13 @@
 
 ## Verified on the feature branch
 
-- Latest verified recovery-rehearsal commit: `973714012aca954b2bf96401261f04aeec011163` (push run #51427757585 and PR run #51427775349; both inspected, all jobs successful).
+- Latest verified recovery-rehearsal commit: `339201f605b48b84cd442a8e423c66e0cba6622b` (push run #51442610792 and PR run #51442625437; both inspected, frontend and database jobs successful).
 - Frontend tests and production asset build passed.
 - Clean local Supabase database reset and all seven migrations passed.
 - pgTAP database suite passed (104 assertions).
 - Local Storage HTTP integration passed.
 - Signed-in member HTTP integration passed.
-- The isolated PostgreSQL logical backup/restore rehearsal passed in both latest workflows: a custom-format backup was restored into a fresh `template0` database, and public table, migration, Auth, Storage metadata and extension counts plus deterministic fixture checksum matched. Backup sizes were approximately 304 KB; exact SHA-256 values are retained in the CI logs. This is not hosted PITR, separate-project recovery, owner/ACL recovery, Auth identity reconciliation, or external Storage object-byte validation.
+- The full isolated Supabase recovery rehearsal passed in both latest workflows. Two independent local Supabase CLI stacks were used: a custom-format PostgreSQL backup from the source was restored into a separate recovery stack, and a real private Storage object was exported/imported through the two local Storage APIs. Auth identities/password login, profile, creator membership/profile, product ownership/status, variant, inventory, media metadata, member bookmark, notification, private bucket and object bytes were reconciled. The full database restore retained ownership and ACLs; the extension-owned GraphQL wrapper was recreated from the source definition before ACL restoration. Push database backup SHA-256: `2d9a1a44908a043ba6b89d9dcafa155e1a08aaf8b208e1d80266cfc7beb4062f`; PR database backup SHA-256: `7b334ac550307dc6f1d7952fd8754f8cd8ff158cfe47abef56259c03426e5ddd`; Storage object SHA-256 matched on both: `6af484b8a73288a07fec730818a6de8bebce88aa915b52f66a8769bfb865f434`. This is local two-stack recovery evidence, not hosted PITR/retention or a hosted-project restore.
 - Supabase CLI is pinned to 2.67.1 in CI; Node is configured as 22. Current pinned actions emit GitHub's Node 20 deprecation warning while being forced to run under Node 24; this is a non-blocking maintenance item to upgrade to action releases declaring Node 24 support after reviewing compatibility.
 - `package-lock.json` is committed (npm lockfile v3); both frontend and database jobs use `npm ci --no-audit --no-fund`. Clean-install verification passed in the latest runs.
 - GitHub Actions references use full commit SHAs. Both latest push and PR workflows completed successfully, including the new recovery test. The pinned actions still emit non-blocking Node.js 20 deprecation warnings.
@@ -49,7 +49,7 @@ The current implementation is not a complete commerce launch:
 - Checkout, order lifecycle, fulfilment, refunds, commissions, earnings ledger and payouts are not enabled or validated as production workflows.
 - No external email, push or webhook notification delivery is configured.
 - No production monitoring, alerting, incident on-call process or support escalation is evidenced.
-- Accessibility, browser-based end-to-end coverage, performance/load testing, penetration testing and hosted backup restoration remain outstanding.
+- Accessibility, browser-based end-to-end coverage, performance/load testing, independent penetration testing, hosted backup/PITR configuration review and hosted-project restore rehearsal remain outstanding.
 
 ## Mandatory release gates
 
@@ -57,7 +57,7 @@ The current implementation is not a complete commerce launch:
 2. Pin third-party GitHub Actions to reviewed immutable commit SHAs and establish repository branch protection/review requirements. Action SHA pinning is committed and CI-verified on `322487c`. Repository rulesets/required reviews remain unverified and need owner confirmation.
 3. Inspect hosted KREATIVE POD Auth, redirect URLs, email/SMTP, Storage, API exposure, database version, backup/PITR and secret configuration without changing them. Record evidence; no hosted writes.
 4. Run Supabase database security advisors against the intended schema in an approved disposable environment and review every finding.
-5. ~~Complete a local PostgreSQL logical-backup/restore rehearsal in CI and record reconciliation evidence.~~ Passed on `9737140` (push #51427757585 and PR #51427775349). A second-stage, two-stack local Supabase recovery harness is now added in `scripts/test-supabase-recovery.sh` and `scripts/test-supabase-recovery.mjs`; it is **pending CI execution and log inspection**. It tests Auth identity/password login, creator/member/catalogue relationships, ownership/ACL-inclusive database restore, Storage metadata and actual object-byte copy into a separate local Supabase stack. Still required after this local gate: hosted backup/PITR settings review and, if the owner approves and provides a safe disposable hosted recovery project and backup artifact, a hosted-provider restore rehearsal. No hosted backup or project is accessed by the current harness.
+5. ~~Complete a local PostgreSQL logical-backup/restore rehearsal in CI.~~ Passed. ~~Complete a full two-stack local Supabase recovery rehearsal.~~ Passed on `339201f` (push #51442610792 and PR #51442625437; both logs inspected). The two-stack test covers Auth identity/password login, creator/member/catalogue relationships, database ownership/ACL restore, private Storage metadata and actual object bytes. Still required: owner read-only review of hosted backup/PITR settings and, if separately approved with a safe disposable hosted recovery project and backup artifact, a hosted-provider restore rehearsal. No hosted backup or project was accessed by the local harness.
 6. Select a non-Vercel static hosting plan and document a reversible artifact rollback; do not configure or deploy it yet.
 7. Obtain owner review of the documented controlled initial platform-admin bootstrap and break-glass recovery process; no self-service elevation is allowed. Owner approval is still required before any hosted execution.
 8. Complete browser-based signed-in member, creator and platform-admin journeys, accessibility and operational monitoring plans.
