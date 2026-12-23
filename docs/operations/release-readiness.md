@@ -7,15 +7,15 @@
 
 ## Verified on the feature branch
 
-- Latest fully verified implementation CI commit: `8538d38ddbfed67598ed10e94c421b9c7f351623` (push run #118 and PR run #119). A subsequent workflow-only commit pins action references and awaits its own CI verification.
+- Latest verified CI commit before the recovery-rehearsal addition: `cd6635a8f619532c41d32ac7e3556d2bc6d9ff2a` (push run #127 and PR run #128; both inspected, all jobs successful). The newly added backup/restore rehearsal changes CI and must pass its own push and PR runs before being marked verified.
 - Frontend tests and production asset build passed.
 - Clean local Supabase database reset and all seven migrations passed.
 - pgTAP database suite passed (104 assertions).
 - Local Storage HTTP integration passed.
 - Signed-in member HTTP integration passed.
 - Supabase CLI is pinned to 2.67.1 in CI; Node is configured as 22. Current pinned actions emit GitHub's Node 20 deprecation warning while being forced to run under Node 24; this is a non-blocking maintenance item to upgrade to action releases declaring Node 24 support after reviewing compatibility.
-- `package-lock.json` is committed (npm lockfile v3); both frontend and database jobs use `npm ci --no-audit --no-fund`. The full clean-install suite passed on commit `8538d38`.
-- GitHub Actions references have been changed from mutable major tags to full commit SHAs verified from the prior successful workflow's resolved-action log. The follow-up CI run for this workflow-only change passed on branch head `322487c3c47dad2a8eee3eb465b8d8dc60f5be7a` (push run #51423224599 and PR run #51423240041). Both jobs completed successfully in both runs; actual logs were inspected.
+- `package-lock.json` is committed (npm lockfile v3); both frontend and database jobs use `npm ci --no-audit --no-fund`. Clean-install verification passed on commit `cd6635a`.
+- GitHub Actions references use full commit SHAs. Both push run #51423916730 and PR run #51423925432 on `cd6635a` completed successfully; all four job logs were inspected. The pinned actions still emit non-blocking Node.js 20 deprecation warnings.
 - Browser Supabase client reads only `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY`; service-role credentials are not referenced by browser code.
 - `.env.example` contains only the public URL and blank anon key. `.env` and `.env.*` are ignored except `.env.example`.
 - No deployment workflow is present in the repository tree reviewed.
@@ -34,7 +34,7 @@
 | Dependency reproducibility | Committed npm lockfile v3; both CI jobs use `npm ci` | **Passed on `8538d38`; rerun after action pin change pending** |
 | CI supply chain | `checkout`, `setup-node` and `supabase/setup-cli` now use full commit SHAs with release-tag comments | **Passed on `322487c`; push #51423224599 and PR #51423240041** |
 | Deployment/hosting | No deployment workflow or approved hosting target was found in reviewed repository files | Outstanding |
-| Branch protection/review rules | No repository rulesets were returned; branch-protection details could not be inspected with the available GitHub integration permissions | **Unverified** — owner must confirm required reviews/status checks directly in repository settings |
+| Branch protection/review rules | Repository rulesets API returned an empty list. Branch-protection endpoint could not be read through the available GitHub integration | **Unverified** — owner must confirm required reviews/status checks directly in repository settings |
 | Initial platform-admin bootstrap | Admin authorization is data-driven through `platform_admins`, but a reviewed first-admin provisioning and break-glass recovery procedure is not documented | **Blocker** — document a controlled, audited owner-only bootstrap before hosted use |
 
 ## Read-only isolated-project health review\n\nThe designated isolated KREATIVE POD Supabase project (`jkrpqmijurfhmdeyjcmm`) was inspected read-only. It reports `ACTIVE_HEALTHY`, PostgreSQL `17.12.0.012` (major 17), and region `eu-west-1`. Supabase project issue checks reported security, performance and health checks complete with an empty issue list. This is a point-in-time advisory result, not a penetration test or hosted Auth/Storage/backup configuration audit. No hosted writes were made.\n\nThe available Supabase connector does not expose the hosted Auth redirect/provider/SMTP settings, Storage bucket policy/configuration, backup/PITR configuration, or network restrictions in a read-only form. Those items remain unverified and must be checked by the project owner in the dashboard without changing them.\n\n## Product and operational scope limitations
@@ -58,7 +58,7 @@ The current implementation is not a complete commerce launch:
 4. Run Supabase database security advisors against the intended schema in an approved disposable environment and review every finding.
 5. Complete a backup restore rehearsal in a separate isolated project and record reconciliation evidence.
 6. Select a non-Vercel static hosting plan and document a reversible artifact rollback; do not configure or deploy it yet.
-7. Document and review a controlled initial platform-admin bootstrap and break-glass recovery process; no self-service elevation is allowed. A proposed owner-only procedure is recorded in `docs/operations/recovery-runbook.md`; it still requires owner review before any hosted execution.
+7. Review the documented controlled initial platform-admin bootstrap and break-glass recovery process; no self-service elevation is allowed. Owner approval is still required before any hosted execution.
 8. Complete browser-based signed-in member, creator and platform-admin journeys, accessibility and operational monitoring plans.
 9. Define and approve RPO/RTO, incident contacts, support ownership and recovery decision authority.
 10. Reassess the intended launch scope. Commerce features require their own complete implementation and security gates before any payment or payout activation.
