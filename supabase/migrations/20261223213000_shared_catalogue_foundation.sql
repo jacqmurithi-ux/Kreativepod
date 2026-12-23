@@ -180,15 +180,15 @@ revoke all on public.categories, public.products, public.product_variants, publi
 grant select on public.categories, public.products, public.product_variants, public.inventory, public.product_media to anon, authenticated;
 grant insert (creator_id, category_id, slug, name, description, product_type, currency, base_price_minor, compare_at_price_minor)
   on public.products to authenticated;
-grant update (category_id, slug, name, description, product_type, currency, base_price_minor, compare_at_price_minor, status, published_at)
+grant update (category_id, slug, name, description, product_type, currency, base_price_minor, compare_at_price_minor)
   on public.products to authenticated;
 grant insert (product_id, sku, name, price_minor, attributes, is_active)
   on public.product_variants to authenticated;
 grant update (sku, name, price_minor, attributes, is_active)
   on public.product_variants to authenticated;
-grant insert (variant_id, quantity_on_hand, quantity_reserved)
+grant insert (variant_id, quantity_on_hand)
   on public.inventory to authenticated;
-grant update (quantity_on_hand, quantity_reserved)
+grant update (quantity_on_hand)
   on public.inventory to authenticated;
 grant insert (product_id, storage_path, alt_text, sort_order, is_primary)
   on public.product_media to authenticated;
