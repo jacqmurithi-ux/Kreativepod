@@ -60,14 +60,14 @@ No DNS or domain cutover is authorized by this document.
 
 ## Recovery rehearsal record
 
-No rehearsal is recorded yet.
+An automated local PostgreSQL logical-backup/restore rehearsal has been added to CI in `scripts/test-backup-restore.sh`. It creates a deterministic fixture in the disposable local Supabase database, writes a custom-format `pg_dump`, restores into a fresh `template0` database in the same disposable PostgreSQL container, and compares schema/migration/Auth/Storage counts plus fixture checksum. This is useful database-engine recovery evidence only; it is not a separate Supabase project restore, hosted backup/PITR test, owner/ACL restore, or external Storage object-byte test. The gate remains pending until the new CI run passes and its logs are inspected.
 
 | Evidence | Status |
 |---|---|
-| Backup/PITR settings inspected | Not verified |
-| Isolated restore completed | Not run |
-| Auth/data reconciliation | Not run |
-| Storage object reconciliation | Not run |
+| Hosted backup/PITR settings inspected | Not verified; owner read-only dashboard review required |
+| Local PostgreSQL logical backup/restore rehearsal | Automated CI rehearsal added; awaiting run evidence |
+| Auth/data reconciliation | Local row-count check only in rehearsal; real Auth identity reconciliation not run |
+| Storage object reconciliation | Local Storage metadata row-count check only; external object bytes not verified |
 | Frontend rollback rehearsed | Not run |
 | RPO/RTO approved | Not set |
 | Production recovery approval | Not granted |
