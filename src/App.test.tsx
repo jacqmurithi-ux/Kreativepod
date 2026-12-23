@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import App from './App';
+import CreatorPortal from './CreatorPortal';
 
 describe('KREATIVE POD marketplace shell', () => {
   it('presents one unified marketplace and one shared checkout journey', () => {
