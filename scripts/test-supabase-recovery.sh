@@ -145,21 +145,17 @@ docker exec -e PGPASSWORD="$TARGET_DB_PASSWORD" "$TARGET_DB_CONTAINER" \
   pg_restore -h 127.0.0.1 -U supabase_admin --exit-on-error \
   --dbname=postgres /tmp/kp-full-supabase-recovery.dump
 
-echo "Restoring actual Storage object bytes through the target local Storage API."
-eval "$(supabase status --workdir "$TARGET_WORKDIR" -o env)"
-TARGET_API_URL="$API_URL"
-TARGET_ANON_KEY="$ANON_KEY"
-TARGET_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
-SUPABASE_URL="$TARGET_API_URL" SUPABASE_ANON_KEY="$TARGET_ANON_KEY" \
-  SUPABASE_SERVICE_ROLE_KEY="$TARGET_SERVICE_ROLE_KEY" \
-  node scripts/test-supabase-recovery.mjs import-object "$MANIFEST" "$OBJECT_BACKUP"
-
-echo "Restarting the target Supabase services against the restored database and object files."
+echo "Starting the independent target Supabase services against the restored database."
 supabase start --workdir "$TARGET_WORKDIR"
 eval "$(supabase status --workdir "$TARGET_WORKDIR" -o env)"
 TARGET_API_URL="$API_URL"
 TARGET_ANON_KEY="$ANON_KEY"
 TARGET_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+
+echo "Restoring actual Storage object bytes through the target local Storage API."
+SUPABASE_URL="$TARGET_API_URL" SUPABASE_ANON_KEY="$TARGET_ANON_KEY" \
+  SUPABASE_SERVICE_ROLE_KEY="$TARGET_SERVICE_ROLE_KEY" \
+  node scripts/test-supabase-recovery.mjs import-object "$MANIFEST" "$OBJECT_BACKUP"
 
 for attempt in $(seq 1 40); do
   if curl --silent --show-error --fail "$TARGET_API_URL/auth/v1/health" >/dev/null 2>&1; then
