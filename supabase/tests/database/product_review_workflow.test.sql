@@ -18,13 +18,12 @@ select ok(has_function_privilege('authenticated', 'public.admin_review_product(u
   'authenticated sessions can invoke the admin RPC, which enforces platform-admin identity internally');
 select ok(not has_function_privilege('anon', 'public.admin_review_product(uuid,boolean,text)', 'execute'),
   'anonymous visitors cannot invoke the admin review RPC');
-select ok(
-  position('draft' in pg_get_expr(polqual, polrelid)) > 0
-  and position('rejected' in pg_get_expr(polqual, polrelid)) > 0
-  and position('pending_review' in pg_get_expr(polqual, polrelid)) = 0
-  from pg_policy where polrelid='public.products'::regclass and polname='products_creator_update',
-  'creator product updates are restricted to draft and rejected products, not pending review'
-);
+select ok((
+  select position('draft' in pg_get_expr(polqual, polrelid)) > 0
+    and position('rejected' in pg_get_expr(polqual, polrelid)) > 0
+    and position('pending_review' in pg_get_expr(polqual, polrelid)) = 0
+  from pg_policy where polrelid='public.products'::regclass and polname='products_creator_update'
+), 'creator product updates are restricted to draft and rejected products, not pending review');
 
 select * from finish();
 rollback;
