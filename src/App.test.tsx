@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { renderToStaticMarkup } from 'react-dom/server';
 import App from './App';
 import CreatorPortal from './CreatorPortal';
+import ProductCard from './ProductCard';
 
 describe('KREATIVE POD marketplace shell', () => {
   it('presents one unified marketplace without claiming checkout is available', () => {
@@ -13,11 +14,12 @@ describe('KREATIVE POD marketplace shell', () => {
     expect(html).not.toContain('One cart and one checkout for the whole marketplace.');
   });
 
-  it('makes public product cards open accessible product details without enabling checkout', () => {
-    const html = renderToStaticMarkup(<App />);
-    expect(html).toContain('aria-label="View');
+  it('renders an accessible, actionable public product card', () => {
+    const html = renderToStaticMarkup(<ProductCard product={{ id: 'product-1', name: 'Adventure Tee', description: 'The adventure tee for outdoor lovers', product_type: 'physical', currency: 'KES', base_price_minor: 80000 }} creatorName="MJ-TEES" isSaved={false} onOpen={() => undefined} onToggleSaved={() => undefined} />);
+    expect(html).toContain('aria-label="View Adventure Tee"');
     expect(html).toContain('View product');
-    expect(html).toContain('Ordering is not yet available');
+    expect(html).toContain('MJ-TEES');
+    expect(html).toContain('KES 800.00');
   });
 
   it('does not publish local development setup instructions or enable disconnected auth', () => {
