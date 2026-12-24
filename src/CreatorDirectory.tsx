@@ -1,0 +1,41 @@
+import ProductCard, { type MarketplaceProduct } from './ProductCard';
+
+export type PublicCreator = {
+  user_id: string;
+  slug: string;
+  display_name: string;
+  bio: string;
+  avatar_path: string | null;
+};
+
+type DirectoryProps = { creators: PublicCreator[] };
+type ProfileProps = {
+  creator: PublicCreator;
+  products: (MarketplaceProduct & { creator_id: string })[];
+  onBack: () => void;
+  onOpenProduct: (product: MarketplaceProduct & { creator_id: string }) => void;
+};
+
+export default function CreatorDirectory({ creators }: DirectoryProps) {
+  return <div className="creator-directory-inner">
+    <div className="section-heading"><div><p className="eyebrow">THE PEOPLE BEHIND THE WORK</p><h2>Meet the <em>creators.</em></h2></div><p>Discover independent makers and explore everything they have published in one shared marketplace.</p></div>
+    {creators.length ? <div className="creator-directory-grid">{creators.map(creator =>
+      <article className="creator-directory-card" key={creator.user_id}>
+        <div className="creator-avatar" aria-hidden="true">{creator.display_name.slice(0, 1).toUpperCase()}</div>
+        <div><p className="eyebrow">INDEPENDENT CREATOR</p><h3>{creator.display_name}</h3><p>{creator.bio || 'Discover original work from this independent creator.'}</p><a className="text-link" href={`#creator/${creator.slug}`}>View profile <span aria-hidden="true">↗</span></a></div>
+      </article>
+    )}</div> : <div className="catalogue-empty"><p className="eyebrow">CREATOR DIRECTORY</p><h3>New voices are on the way.</h3><p>Approved creators will appear here when their public profiles are available.</p></div>}
+  </div>;
+}
+
+export function CreatorProfilePage({ creator, products, onBack, onOpenProduct }: ProfileProps) {
+  return <div className="creator-profile-page">
+    <a className="creator-back-link" href="#creators" onClick={onBack}>← Back to creators</a>
+    <div className="creator-profile-heading">
+      <div className="creator-avatar creator-avatar-large" aria-hidden="true">{creator.display_name.slice(0, 1).toUpperCase()}</div>
+      <div><p className="eyebrow">CREATOR PROFILE</p><h2>{creator.display_name}</h2><p>{creator.bio || 'An independent creator in the KREATIVE POD marketplace.'}</p></div>
+    </div>
+    <div className="section-heading creator-products-heading"><div><p className="eyebrow">PUBLISHED WORK</p><h3>Made by <em>{creator.display_name}.</em></h3></div><p>{products.length} published {products.length === 1 ? 'product' : 'products'}</p></div>
+    {products.length ? <div className="marketplace-grid">{products.map(product => <ProductCard key={product.id} product={product} creatorName={creator.display_name} isSaved={false} onOpen={() => onOpenProduct(product)} onToggleSaved={() => undefined} />)}</div> : <div className="catalogue-empty"><h3>New work is on the way.</h3><p>This creator has no published products yet.</p></div>}
+  </div>;
+}
