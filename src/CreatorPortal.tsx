@@ -280,9 +280,21 @@ export default function CreatorPortal() {
     if (!supabase) return;
     const quantity = Number(stockDrafts[variant.id]);
     if (!Number.isSafeInteger(quantity) || quantity < variant.quantity_reserved) { setMessage(`Stock must be a whole number and at least ${variant.quantity_reserved} reserved units.`); return; }
-    const { error } = await supabase.from('inventory').upsert({ variant_id: variant.id, quantity_on_hand: quantity }, { onConflict: 'variant_id' });
-    setMessage(error ? error.message : 'On-hand stock updated. Reserved quantities remain server-controlled.');
-    if (!error) await loadPortal();
+    const { data: updated, error } = await supabase.from('inventory')
+      .update({ quantity_on_hand: quantity })
+      .eq('variant_id', variant.id)
+      .select('variant_id')
+      .maybeSingle();
+    if (error) {
+      setMessage(error.message);
+      return;
+    }
+    if (!updated) {
+      setMessage('Stock record was not found. Refresh the workspace and try again.');
+      return;
+    }
+    setMessage('On-hand stock updated. Reserved quantities remain server-controlled.');
+    await loadPortal();
   }
 
   async function uploadMedia(event: FormEvent<HTMLFormElement>) {
