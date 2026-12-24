@@ -83,7 +83,8 @@ create policy kp_product_media_read_own
       (select private.is_platform_admin())
       or exists (
         select 1 from public.products p
-        where p.id::text = (storage.foldername(objects.name))[2]
+        where (storage.foldername(objects.name))[1] = (select auth.uid())::text
+          and p.id::text = (storage.foldername(objects.name))[2]
           and p.creator_id = (select auth.uid())
           and (select private.is_active_creator(p.creator_id))
       )
