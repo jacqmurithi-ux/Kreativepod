@@ -164,7 +164,7 @@ export default function App() {
           </div>
         </section>
 
-        <section className="trust-strip" aria-label="Marketplace benefits"><span>Independent creators</span><i /><span>Physical & digital goods</span><i /><span>One simple checkout</span></section>
+        <section className="trust-strip" aria-label="Marketplace benefits"><span>Independent creators</span><i /><span>Physical & digital goods</span><i /><span>One shared marketplace</span></section>
 
         <section className="discover-section" id="discover">
           <div className="section-heading"><div><p className="eyebrow">THE MARKETPLACE</p><h2>Find something <em>you love.</em></h2></div><p>One catalogue, filled with work worth discovering.</p></div>
@@ -186,9 +186,9 @@ export default function App() {
               <h3>{authMode === 'signup' ? 'Create your account' : 'Sign in to continue'}</h3>
               <label>Email address<input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" required /></label>
               <label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} minLength={8} autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} required /></label>
-              <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Please wait…' : authMode === 'signup' ? 'Create account' : 'Sign in'}</button>
+              <button className="primary-button" type="submit" disabled={busy || !hasSupabaseConfig}>{busy ? 'Please wait…' : authMode === 'signup' ? 'Create account' : 'Sign in'}</button>
               <button className="mode-switch" type="button" onClick={() => { setAuthMode(authMode === 'signup' ? 'signin' : 'signup'); setFeedback(''); }}>{authMode === 'signup' ? 'Already registered? Sign in' : 'Need an account? Create one'}</button>
-              <p className="auth-state">{authenticated ? 'Signed in' : 'Secure email and password authentication'}</p>
+              <p className="auth-state">{authenticated ? 'Signed in' : hasSupabaseConfig ? 'Secure email and password authentication' : 'Account registration and sign-in are not yet available.'}</p>
             </form>
 
             <form className="access-card application-card" id="creator-application" onSubmit={submitApplication}>
@@ -197,7 +197,7 @@ export default function App() {
               <label>Preferred profile handle<input value={handle} onChange={e => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={60} placeholder="your-creative-name" required /></label>
               <label>About your work<textarea value={about} onChange={e => setAbout(e.target.value)} minLength={20} maxLength={1200} rows={4} required placeholder="What do you make, and what should customers know?" /></label>
               <label>Portfolio link <span className="optional">(optional)</span><input type="url" value={portfolio} onChange={e => setPortfolio(e.target.value)} placeholder="https://" /></label>
-              <button className="primary-button" type="submit" disabled={busy || !authenticated}>{busy ? 'Submitting…' : 'Submit creator application'}</button>
+              <button className="primary-button" type="submit" disabled={busy || !authenticated || !hasSupabaseConfig}>{busy ? 'Submitting…' : 'Submit creator application'}</button>
               {!authenticated && <p className="auth-state">Create an account or sign in before submitting.</p>}
             </form>
           </div>
@@ -206,11 +206,11 @@ export default function App() {
 
         {authenticated && <><MemberExperience /><CreatorPortal /></>}
 
-        <section className="how-section" id="how-it-works"><p className="eyebrow">SIMPLE BY DESIGN</p><div className="how-grid"><div><span>01</span><h3>Discover</h3><p>Explore one shared collection of independent creativity.</p></div><div><span>02</span><h3>Choose</h3><p>Find physical and digital products from creators you love.</p></div><div><span>03</span><h3>Checkout once</h3><p>One cart and one checkout for the whole marketplace.</p></div></div></section>
+        <section className="how-section" id="how-it-works"><p className="eyebrow">SIMPLE BY DESIGN</p><div className="how-grid"><div><span>01</span><h3>Discover</h3><p>Explore one shared collection of independent creativity.</p></div><div><span>02</span><h3>Choose</h3><p>Find physical and digital products from creators you love.</p></div><div><span>03</span><h3>Checkout together</h3><p>A single marketplace checkout is planned. Ordering is not yet available.</p></div></div></section>
       </main>
 
       <footer className="site-footer"><a className="wordmark" href="#top">KREATIVE<span>POD</span></a><p>One marketplace. More ways to create.</p><small>© {new Date().getFullYear()} KREATIVE POD</small></footer>
-      {!hasSupabaseConfig && <div className="config-note" role="status">Development setup: add the public Supabase URL and anon key to your local environment to enable connected features.</div>}
+
     </div>
   );
 }
