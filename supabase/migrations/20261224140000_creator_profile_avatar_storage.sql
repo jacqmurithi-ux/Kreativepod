@@ -45,6 +45,3 @@ create policy kp_creator_avatars_delete_own
     and (storage.foldername(objects.name))[1] = (select auth.uid())::text
     and (select private.is_active_creator((select auth.uid())))
   );
-
-comment on table storage.buckets is
-  'KREATIVE POD creator avatars are public profile assets; writes are owner- and active-membership-scoped.';
