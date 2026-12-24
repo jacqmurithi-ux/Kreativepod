@@ -13,6 +13,13 @@ describe('KREATIVE POD marketplace shell', () => {
     expect(html).not.toContain('One cart and one checkout for the whole marketplace.');
   });
 
+  it('makes public product cards open accessible product details without enabling checkout', () => {
+    const html = renderToStaticMarkup(<App />);
+    expect(html).toContain('aria-label="View');
+    expect(html).toContain('View product');
+    expect(html).toContain('Ordering is not yet available');
+  });
+
   it('does not publish local development setup instructions or enable disconnected auth', () => {
     const html = renderToStaticMarkup(<App />);
     expect(html).not.toContain('Development setup:');
