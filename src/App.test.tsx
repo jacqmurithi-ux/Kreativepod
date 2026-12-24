@@ -4,11 +4,20 @@ import App from './App';
 import CreatorPortal from './CreatorPortal';
 
 describe('KREATIVE POD marketplace shell', () => {
-  it('presents one unified marketplace and one shared checkout journey', () => {
+  it('presents one unified marketplace without claiming checkout is available', () => {
     const html = renderToStaticMarkup(<App />);
     expect(html).toContain('ONE MARKETPLACE. MANY CREATIVE VOICES.');
     expect(html).toContain('One catalogue, filled with work worth discovering.');
-    expect(html).toContain('One cart and one checkout for the whole marketplace.');
+    expect(html).toContain('A single marketplace checkout is planned. Ordering is not yet available.');
+    expect(html).not.toContain('One simple checkout');
+    expect(html).not.toContain('One cart and one checkout for the whole marketplace.');
+  });
+
+  it('does not publish local development setup instructions or enable disconnected auth', () => {
+    const html = renderToStaticMarkup(<App />);
+    expect(html).not.toContain('Development setup:');
+    expect(html).toContain('Account registration and sign-in are not yet available.');
+    expect(html).toContain('disabled=""');
   });
 
   it('keeps creator presence inside the shared marketplace', () => {
