@@ -159,8 +159,33 @@ try {
   assert(foreignVariants.length === 0, 'creator B cannot read creator A variants');
 
   await must(await creatorA.from('inventory').update({ quantity_on_hand: 4 }).eq('variant_id', a.variant.id), 'creator A updates on-hand stock');
+  const ownStock = await must(await creatorA.from('inventory').select('quantity_on_hand,quantity_reserved').eq('variant_id', a.variant.id).single(), 'creator A verifies own stock');
+  assert.equal(ownStock.quantity_on_hand, 4, 'creator A stock update persists');
+  assert.equal(ownStock.quantity_reserved, 0, 'creator A cannot alter reserved stock');
+
   const foreignStock = await must(await creatorB.from('inventory').select('quantity_on_hand').eq('variant_id', a.variant.id), 'creator B reads stock');
-  assert(foreignStock.length === 0, 'creator B cannot read another creator draft inventory');
+  assert.equal(foreignStock.length, 0, 'creator B cannot read another creator draft inventory');
+  const foreignStockUpdate = await creatorB.from('inventory').update({ quantity_on_hand: 99 }).eq('variant_id', a.variant.id);
+  assert(!foreignStockUpdate.error, 'foreign stock update is safely filtered by row-level security');
+  const stockAfterForeignUpdate = await must(await creatorA.from('inventory').select('quantity_on_hand').eq('variant_id', a.variant.id).single(), 'creator A verifies stock after foreign update');
+  assert.equal(stockAfterForeignUpdate.quantity_on_hand, 4, 'creator B cannot change creator A on-hand stock');
+
+  const foreignVariantUpdate = await creatorB.from('product_variants').update({ price_minor: 999999 }).eq('id', a.variant.id);
+  assert(!foreignVariantUpdate.error, 'foreign variant update is safely filtered by row-level security');
+  const variantAfterForeignUpdate = await must(await creatorA.from('product_variants').select('price_minor').eq('id', a.variant.id).single(), 'creator A verifies variant after foreign update');
+  assert.equal(variantAfterForeignUpdate.price_minor, 1000, 'creator B cannot change creator A variant price');
+
+  const ownershipTransfer = await creatorA.from('products').update({ creator_id: b.user.id }).eq('id', a.product.id);
+  assert(ownershipTransfer.error, 'creator A cannot reassign product ownership');
+  const productAfterTransfer = await must(await creatorA.from('products').select('creator_id').eq('id', a.product.id).single(), 'verify product ownership remains immutable');
+  assert.equal(productAfterTransfer.creator_id, a.user.id, 'product ownership remains assigned to original creator');
+
+  const forgedProduct = await creatorB.from('products').insert({
+    creator_id: a.user.id, slug: 'foreign-owner-' + suffix, name: 'Forged foreign-owned product',
+    description: 'A creator must not create products under another creator identity.',
+    product_type: 'physical', status: 'draft', currency: 'KES', base_price_minor: 1000,
+  }).select('id');
+  assert(forgedProduct.error, 'creator B cannot insert a product owned by creator A');
 
   await must(await admin.from('creator_memberships').update({ status: 'suspended' }).eq('user_id', a.user.id), 'suspend creator A for boundary test');
   const suspendedRead = await creatorA.storage.from('kp-product-media').download(pathA);
