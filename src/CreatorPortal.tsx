@@ -221,7 +221,7 @@ export default function CreatorPortal() {
   async function submitProduct(product: Product) {
     if (!supabase) return;
     setMessage('Submitting product for review…');
-    const { error } = await supabase.rpc('submit_product_for_review', { product_id: product.id });
+    const { error } = await supabase.rpc('submit_product_for_review', { p_product_id: product.id });
     setMessage(error ? error.message : 'Product submitted. It is now locked while the platform team reviews it.');
     if (!error) await loadPortal();
   }
@@ -235,7 +235,7 @@ export default function CreatorPortal() {
     }
     setMessage(approveProduct ? 'Approving product…' : 'Rejecting product…');
     const { error } = await supabase.rpc('admin_review_product', {
-      product_id: product.id, approve: approveProduct, reason: approveProduct ? null : reason,
+      p_product_id: product.id, approve: approveProduct, reason: approveProduct ? null : reason,
     });
     setMessage(error ? error.message : approveProduct
       ? `Approved ${product.name}. Catalogue information is now public; artwork delivery remains private.`
