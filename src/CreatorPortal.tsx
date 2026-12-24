@@ -39,8 +39,6 @@ export default function CreatorPortal() {
   const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
   const [productReviewReasons, setProductReviewReasons] = useState<Record<string, string>>({});
   const [slugs, setSlugs] = useState<Record<string, string>>({});
-  const [displayName, setDisplayName] = useState('');
-  const [bio, setBio] = useState('');
   const [productName, setProductName] = useState('');
   const [productSlug, setProductSlug] = useState('');
   const [productDescription, setProductDescription] = useState('');
@@ -82,7 +80,7 @@ export default function CreatorPortal() {
         supabase.from('products').select('id,slug,name,description,product_type,status,currency,base_price_minor,created_at').eq('creator_id', user.id).order('created_at', { ascending: false }),
       ]);
       const p = (creatorProfile as CreatorProfile | null) ?? null;
-      setProfile(p); setDisplayName(p?.display_name ?? ''); setBio(p?.bio ?? '');
+      setProfile(p);
       const productRows = (creatorProducts as Product[] | null) ?? [];
       setProducts(productRows);
       if (productRows.length) {
@@ -167,16 +165,6 @@ export default function CreatorPortal() {
     const { error } = await supabase.rpc('mark_notification_read', { notification_id: notification.id });
     if (error) { setMessage(error.message); return; }
     setNotifications(rows => rows.map(row => row.id === notification.id ? { ...row, read_at: new Date().toISOString() } : row));
-  }
-
-  async function saveProfile(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!supabase || !userId || !profile) return;
-    setMessage('Saving profile…');
-    const { error } = await supabase.from('creator_profiles')
-      .update({ display_name: displayName.trim(), bio: bio.trim() }).eq('user_id', userId);
-    setMessage(error ? error.message : 'Creator profile saved.');
-    if (!error) await loadPortal();
   }
 
   async function createProduct(event: FormEvent<HTMLFormElement>) {
