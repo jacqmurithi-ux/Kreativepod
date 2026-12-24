@@ -77,4 +77,19 @@ describe('KREATIVE POD marketplace shell', () => {
     expect(html).not.toContain('Reject application');
   });
 
+
+  it('renders creator-owned profile fields and image upload constraints', () => {
+    const html = renderToStaticMarkup(<CreatorProfileEditor
+      profile={{ user_id: 'creator-1', slug: 'mj', display_name: 'MJ-TEES', bio: 'Original apparel.', avatar_path: null }}
+      onSaved={() => undefined}
+    />);
+    expect(html).toContain('Public creator profile');
+    expect(html).toContain('Display name');
+    expect(html).toContain('About your work');
+    expect(html).toContain('Profile image');
+    expect(html).toContain('accept="image/jpeg,image/png,image/webp,image/avif"');
+    expect(html).toContain('max 2 MB');
+    expect(html).toContain('Save profile');
+  });
+
 });
