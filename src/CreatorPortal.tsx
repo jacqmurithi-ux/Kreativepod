@@ -17,6 +17,7 @@ type CreatorSummary = { user_id: string; slug: string; display_name: string; sta
 type AdminStats = { members: number; pending: number; active: number; suspended: number; products: number; draft: number; review: number; published: number };
 type AdminMember = { user_id: string; email: string | null; display_name: string; joined_at: string; creator_status: string | null; creator_slug: string | null; latest_application_status: string | null };
 type UserNotification = { id: number; event_type: string; title: string; body: string; created_at: string; read_at: string | null };
+type ReviewProduct = { id: string; creator_id: string; name: string; slug: string; description: string; product_type: 'physical' | 'digital'; currency: string; base_price_minor: number; created_at: string };
 
 export default function CreatorPortal() {
   const [loading, setLoading] = useState(true);
@@ -28,12 +29,14 @@ export default function CreatorPortal() {
   const [profile, setProfile] = useState<CreatorProfile | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
   const [applications, setApplications] = useState<Application[]>([]);
+  const [reviewProducts, setReviewProducts] = useState<ReviewProduct[]>([]);
   const [creators, setCreators] = useState<CreatorSummary[]>([]);
   const [adminStats, setAdminStats] = useState<AdminStats>({ members: 0, pending: 0, active: 0, suspended: 0, products: 0, draft: 0, review: 0, published: 0 });
   const [adminMembers, setAdminMembers] = useState<AdminMember[]>([]);
   const [memberSearch, setMemberSearch] = useState('');
   const [notifications, setNotifications] = useState<UserNotification[]>([]);
   const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
+  const [productReviewReasons, setProductReviewReasons] = useState<Record<string, string>>({});
   const [slugs, setSlugs] = useState<Record<string, string>>({});
   const [displayName, setDisplayName] = useState('');
   const [bio, setBio] = useState('');
@@ -112,15 +115,17 @@ export default function CreatorPortal() {
       setProfile(null); setProducts([]); setVariants([]); setMedia([]); setSelectedProductId('');
     }
     if (adminRow) {
-      const [{ data: pending }, { data: memberships }, { data: profiles }, { data: stats }, { data: members }, { data: inbox }] = await Promise.all([
+      const [{ data: pending }, { data: memberships }, { data: profiles }, { data: stats }, { data: members }, { data: inbox }, { data: pendingProducts }] = await Promise.all([
         supabase.from('creator_applications').select('id,user_id,display_name,requested_handle,about,portfolio_url,status,submitted_at').eq('status', 'pending').order('submitted_at', { ascending: true }),
         supabase.from('creator_memberships').select('user_id,status,approved_at').order('approved_at', { ascending: false }),
         supabase.from('creator_profiles').select('user_id,slug,display_name'),
         supabase.rpc('admin_platform_statistics'),
         supabase.rpc('admin_list_members', { p_query: null, p_limit: 50, p_offset: 0 }),
         supabase.from('user_notifications').select('id,event_type,title,body,created_at,read_at').order('created_at', { ascending: false }).limit(8),
+        supabase.from('products').select('id,creator_id,name,slug,description,product_type,currency,base_price_minor,created_at').eq('status', 'pending_review').order('created_at', { ascending: true }),
       ]);
       setApplications((pending as Application[] | null) ?? []);
+      setReviewProducts((pendingProducts as ReviewProduct[] | null) ?? []);
       const profileByUser = new Map((profiles ?? []).map(row => [row.user_id, row]));
       setCreators((memberships ?? []).flatMap(row => {
         const creator = profileByUser.get(row.user_id);
@@ -140,7 +145,7 @@ export default function CreatorPortal() {
       setAdminMembers((members as AdminMember[] | null) ?? []);
       setNotifications((inbox as UserNotification[] | null) ?? []);
     } else {
-      setApplications([]); setCreators([]); setAdminMembers([]); setNotifications([]);
+      setApplications([]); setReviewProducts([]); setCreators([]); setAdminMembers([]); setNotifications([]);
     }
     setLoading(false);
   }, []);
@@ -210,6 +215,31 @@ export default function CreatorPortal() {
     setMessage('Submitting guarded rejection…');
     const { error } = await supabase.rpc('reject_creator_application', { application_id: app.id, reason });
     setMessage(error ? error.message : `Rejected ${app.display_name}. The review reason was recorded.`);
+    if (!error) await loadPortal();
+  }
+
+  async function submitProduct(product: Product) {
+    if (!supabase) return;
+    setMessage('Submitting product for review…');
+    const { error } = await supabase.rpc('submit_product_for_review', { product_id: product.id });
+    setMessage(error ? error.message : 'Product submitted. It is now locked while the platform team reviews it.');
+    if (!error) await loadPortal();
+  }
+
+  async function decideProduct(product: ReviewProduct, approveProduct: boolean) {
+    if (!supabase || !isAdmin) return;
+    const reason = (productReviewReasons[product.id] ?? '').trim();
+    if (!approveProduct && reason.length < 5) {
+      setMessage('Enter a rejection reason of at least 5 characters.');
+      return;
+    }
+    setMessage(approveProduct ? 'Approving product…' : 'Rejecting product…');
+    const { error } = await supabase.rpc('admin_review_product', {
+      product_id: product.id, approve: approveProduct, reason: approveProduct ? null : reason,
+    });
+    setMessage(error ? error.message : approveProduct
+      ? `Approved ${product.name}. Catalogue information is now public; artwork delivery remains private.`
+      : `Rejected ${product.name}. The creator has received your feedback.`);
     if (!error) await loadPortal();
   }
 
@@ -382,6 +412,16 @@ export default function CreatorPortal() {
         <p className="portal-footnote">Notifications are private to the signed-in account. Creator approval and access changes create in-app notices from audited events; external delivery is not enabled.</p>
       </div>
       <div className="admin-panel">
+        <div className="portal-subheading"><div><p className="eyebrow">PRODUCT MODERATION</p><h3>Products awaiting review</h3></div><span className="portal-count">{reviewProducts.length} pending</span></div>
+        {reviewProducts.length === 0 ? <p className="portal-empty">No products awaiting review.</p> : reviewProducts.map(product => <article className="review-card" key={product.id}>
+          <div className="review-card-head"><div><h4>{product.name}</h4><span className="portal-meta">{product.currency} {(product.base_price_minor / 100).toFixed(2)} · {product.product_type} · submitted {new Date(product.created_at).toLocaleDateString()}</span></div><span className="review-status">PENDING REVIEW</span></div>
+          <p>{product.description}</p><p className="portal-meta">Creator ID: {product.creator_id} · /products/{product.slug}</p>
+          <label>Rejection feedback<textarea rows={2} value={productReviewReasons[product.id] ?? ''} onChange={e => setProductReviewReasons(s => ({ ...s, [product.id]: e.target.value }))} maxLength={1000} placeholder="Required only when rejecting (5–1000 characters)" /></label>
+          <div className="review-actions"><button className="portal-primary" type="button" onClick={() => void decideProduct(product, true)}>Approve & publish</button><button className="portal-danger" type="button" onClick={() => void decideProduct(product, false)}>Reject with feedback</button></div>
+        </article>)}
+        <p className="portal-footnote">Approval publishes catalogue metadata only. Product artwork remains in private storage; checkout, payments and fulfilment are not enabled.</p>
+      </div>
+      <div className="admin-panel">
         <div className="portal-subheading"><div><p className="eyebrow">PLATFORM ADMINISTRATION</p><h3>Creator application review</h3></div><span className="portal-count">{applications.length} pending</span></div>
         {applications.length === 0 ? <p className="portal-empty">No pending creator applications.</p> : applications.map(app => <article className="review-card" key={app.id}>
           <div className="review-card-head"><div><h4>{app.display_name}</h4><span className="portal-meta">Requested profile: /{app.requested_handle} · {new Date(app.submitted_at).toLocaleDateString()}</span></div><span className="review-status">PENDING</span></div>
@@ -418,6 +458,7 @@ export default function CreatorPortal() {
             <div className="portal-inline-fields"><label>Type<select value={editType} onChange={e => setEditType(e.target.value as 'physical' | 'digital')}><option value="physical">Physical</option><option value="digital">Digital</option></select></label><label>Base price (KES)<input type="number" min="0" step="0.01" value={editPrice} onChange={e => setEditPrice(e.target.value)} required /></label></div>
             <button className="portal-primary" type="submit">Save product changes</button>
           </form> : <p className="portal-notice">This product is not editable in its current state. Publishing and post-publication edits remain disabled.</p>}
+          {selectedProduct && ['draft', 'rejected'].includes(selectedProduct.status) && <div className="product-subsection"><p className="portal-footnote">Ready for review? Add a primary image, confirm your variant and price, and submit the product to the platform team.</p><button className="portal-primary" type="button" onClick={() => void submitProduct(selectedProduct)}>Submit for review</button></div>}
           <div className="product-subsection"><div className="portal-subheading"><div><p className="eyebrow">OPTIONS & PRICING</p><h4>Variants</h4></div><span className="portal-count">{selectedVariants.length} variants</span></div>
             {selectedVariants.map(variant => <div className="variant-row" key={variant.id}><div><strong>{variant.name}</strong><small>{variant.sku || 'No SKU'} · KES {(variant.price_minor / 100).toFixed(2)}</small></div>{editable && <button className="portal-primary" type="button" onClick={() => void saveVariant(variant)}>Edit variant</button>}</div>)}
             {editable && <form className="variant-add-form" onSubmit={addVariant}><h4>Add variant</h4><div className="portal-inline-fields"><label>Name<input value={variantName} onChange={e => setVariantName(e.target.value)} required /></label><label>SKU<input value={variantSku} onChange={e => setVariantSku(e.target.value)} /></label><label>Price (KES)<input type="number" min="0" step="0.01" value={variantPrice} onChange={e => setVariantPrice(e.target.value)} required /></label></div><button className="portal-primary" type="submit">Add variant</button></form>}
