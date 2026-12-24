@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { supabase } from './lib/supabase';
+import CreatorProfileEditor from './CreatorProfileEditor';
 
 type Application = {
   id: string; user_id: string; display_name: string; requested_handle: string;
   about: string; portfolio_url: string | null; status: string; submitted_at: string;
 };
-type CreatorProfile = { user_id: string; slug: string; display_name: string; bio: string };
+type CreatorProfile = { user_id: string; slug: string; display_name: string; bio: string; avatar_path: string | null };
 type Product = {
   id: string; slug: string; name: string; description: string; product_type: 'physical' | 'digital';
   status: string; currency: string; base_price_minor: number; created_at: string;
@@ -38,8 +39,6 @@ export default function CreatorPortal() {
   const [reviewReasons, setReviewReasons] = useState<Record<string, string>>({});
   const [productReviewReasons, setProductReviewReasons] = useState<Record<string, string>>({});
   const [slugs, setSlugs] = useState<Record<string, string>>({});
-  const [displayName, setDisplayName] = useState('');
-  const [bio, setBio] = useState('');
   const [productName, setProductName] = useState('');
   const [productSlug, setProductSlug] = useState('');
   const [productDescription, setProductDescription] = useState('');
@@ -77,11 +76,11 @@ export default function CreatorPortal() {
     setApplication((ownApplication as Application | null) ?? null);
     if (member?.status === 'active') {
       const [{ data: creatorProfile }, { data: creatorProducts }] = await Promise.all([
-        supabase.from('creator_profiles').select('user_id,slug,display_name,bio').eq('user_id', user.id).maybeSingle(),
+        supabase.from('creator_profiles').select('user_id,slug,display_name,bio,avatar_path').eq('user_id', user.id).maybeSingle(),
         supabase.from('products').select('id,slug,name,description,product_type,status,currency,base_price_minor,created_at').eq('creator_id', user.id).order('created_at', { ascending: false }),
       ]);
       const p = (creatorProfile as CreatorProfile | null) ?? null;
-      setProfile(p); setDisplayName(p?.display_name ?? ''); setBio(p?.bio ?? '');
+      setProfile(p);
       const productRows = (creatorProducts as Product[] | null) ?? [];
       setProducts(productRows);
       if (productRows.length) {
@@ -166,16 +165,6 @@ export default function CreatorPortal() {
     const { error } = await supabase.rpc('mark_notification_read', { notification_id: notification.id });
     if (error) { setMessage(error.message); return; }
     setNotifications(rows => rows.map(row => row.id === notification.id ? { ...row, read_at: new Date().toISOString() } : row));
-  }
-
-  async function saveProfile(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!supabase || !userId || !profile) return;
-    setMessage('Saving profile…');
-    const { error } = await supabase.from('creator_profiles')
-      .update({ display_name: displayName.trim(), bio: bio.trim() }).eq('user_id', userId);
-    setMessage(error ? error.message : 'Creator profile saved.');
-    if (!error) await loadPortal();
   }
 
   async function createProduct(event: FormEvent<HTMLFormElement>) {
@@ -443,7 +432,7 @@ export default function CreatorPortal() {
     {membership === 'active' && profile && <div className="creator-panel">
       <div className="portal-subheading"><div><p className="eyebrow">CREATOR STUDIO</p><h3>Manage your marketplace presence</h3></div><span className="review-status active">ACTIVE CREATOR</span></div>
       <div className="portal-two-col">
-        <form className="portal-form" onSubmit={saveProfile}><h4>Public creator profile</h4><label>Display name<input value={displayName} onChange={e => setDisplayName(e.target.value)} maxLength={80} required /></label><label>About your work<textarea rows={4} value={bio} onChange={e => setBio(e.target.value)} maxLength={1200} /></label><p className="portal-meta">Your page lives inside the shared marketplace: /creators/{profile.slug}</p><button className="portal-primary" type="submit">Save profile</button></form>
+        <CreatorProfileEditor profile={profile} onSaved={() => { void loadPortal(); }} />
         <form className="portal-form" onSubmit={createProduct}><h4>Create a product draft</h4><label>Product name<input value={productName} onChange={e => setProductName(e.target.value)} maxLength={160} required /></label><label>Product handle<input value={productSlug} onChange={e => setProductSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} pattern="[a-z0-9]+(-[a-z0-9]+)*" required /></label><label>Description<textarea rows={3} value={productDescription} onChange={e => setProductDescription(e.target.value)} maxLength={10000} /></label><div className="portal-inline-fields"><label>Type<select value={productType} onChange={e => setProductType(e.target.value as 'physical' | 'digital')}><option value="physical">Physical</option><option value="digital">Digital</option></select></label><label>Price (KES)<input type="number" min="0" step="0.01" value={price} onChange={e => setPrice(e.target.value)} required /></label></div><button className="portal-primary" type="submit">Save draft product</button></form>
       </div>
       <div className="portal-subheading product-list-heading"><div><p className="eyebrow">YOUR CATALOGUE</p><h3>Product management</h3></div><span className="portal-count">{products.length} total</span></div>

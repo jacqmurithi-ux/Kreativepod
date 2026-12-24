@@ -181,3 +181,20 @@
  .main-nav a{font-size:9px}
  .main-nav a:nth-child(3){display:none}
 }
+
+
+/* Creator profile management */
+.creator-avatar{object-fit:cover;overflow:hidden}
+img.creator-avatar{display:block}
+.creator-avatar-editor{display:grid;grid-template-columns:88px minmax(0,1fr);gap:10px 16px;align-items:center;margin:8px 0 18px}
+.creator-avatar-editor>img,.creator-avatar-editor>span{width:80px;height:80px;border-radius:50%;object-fit:cover;display:grid;place-items:center;background:#dce3d4;color:#30332b;font:36px 'Playfair Display',serif}
+.creator-avatar-editor label{font-size:12px}
+.creator-avatar-editor input{display:block;width:100%;margin-top:8px}
+.creator-avatar-editor small{grid-column:2;color:var(--muted);font-size:10px;line-height:1.5}
+.creator-avatar-editor button{grid-column:2;justify-self:start}
+.creator-profile-editor .portal-message{margin:8px 0 0}
+@media(max-width:520px){
+ .creator-avatar-editor{grid-template-columns:64px minmax(0,1fr);gap:10px}
+ .creator-avatar-editor>img,.creator-avatar-editor>span{width:60px;height:60px;font-size:28px}
+ .creator-avatar-editor small,.creator-avatar-editor button{grid-column:1 / -1}
+}

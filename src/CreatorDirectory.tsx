@@ -1,4 +1,5 @@
 import ProductCard, { type MarketplaceProduct } from './ProductCard';
+import { supabase } from './lib/supabase';
 
 export type PublicCreator = {
   user_id: string;
@@ -9,6 +10,17 @@ export type PublicCreator = {
 };
 
 type DirectoryProps = { creators: PublicCreator[] };
+
+function CreatorAvatar({ creator, large = false }: { creator: PublicCreator; large?: boolean }) {
+  const url = creator.avatar_path && supabase
+    ? supabase.storage.from('kp-creator-avatars').getPublicUrl(creator.avatar_path).data.publicUrl
+    : null;
+  const className = large ? 'creator-avatar creator-avatar-large' : 'creator-avatar';
+  return url
+    ? <img className={className} src={url} alt={`${creator.display_name} profile`} loading="lazy" />
+    : <div className={className} aria-hidden="true">{creator.display_name.slice(0, 1).toUpperCase()}</div>;
+}
+
 type ProfileProps = {
   creator: PublicCreator;
   products: (MarketplaceProduct & { creator_id: string })[];
@@ -21,7 +33,7 @@ export default function CreatorDirectory({ creators }: DirectoryProps) {
     <div className="section-heading"><div><p className="eyebrow">THE PEOPLE BEHIND THE WORK</p><h2>Meet the <em>creators.</em></h2></div><p>Discover independent makers and explore everything they have published in one shared marketplace.</p></div>
     {creators.length ? <div className="creator-directory-grid">{creators.map(creator =>
       <article className="creator-directory-card" key={creator.user_id}>
-        <div className="creator-avatar" aria-hidden="true">{creator.display_name.slice(0, 1).toUpperCase()}</div>
+        <CreatorAvatar creator={creator} />
         <div><p className="eyebrow">INDEPENDENT CREATOR</p><h3>{creator.display_name}</h3><p>{creator.bio || 'Discover original work from this independent creator.'}</p><a className="text-link" href={`#creator/${creator.slug}`}>View profile <span aria-hidden="true">↗</span></a></div>
       </article>
     )}</div> : <div className="catalogue-empty"><p className="eyebrow">CREATOR DIRECTORY</p><h3>New voices are on the way.</h3><p>Approved creators will appear here when their public profiles are available.</p></div>}
@@ -32,7 +44,7 @@ export function CreatorProfilePage({ creator, products, onBack, onOpenProduct }:
   return <div className="creator-profile-page">
     <a className="creator-back-link" href="#creators" onClick={onBack}>← Back to creators</a>
     <div className="creator-profile-heading">
-      <div className="creator-avatar creator-avatar-large" aria-hidden="true">{creator.display_name.slice(0, 1).toUpperCase()}</div>
+      <CreatorAvatar creator={creator} large />
       <div><p className="eyebrow">CREATOR PROFILE</p><h2>{creator.display_name}</h2><p>{creator.bio || 'An independent creator in the KREATIVE POD marketplace.'}</p></div>
     </div>
     <div className="section-heading creator-products-heading"><div><p className="eyebrow">PUBLISHED WORK</p><h3>Made by <em>{creator.display_name}.</em></h3></div><p>{products.length} published {products.length === 1 ? 'product' : 'products'}</p></div>
