@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server';
 import App from './App';
 import CreatorPortal from './CreatorPortal';
 import ProductCard from './ProductCard';
+import CreatorDirectory, { CreatorProfilePage } from './CreatorDirectory';
 
 describe('KREATIVE POD marketplace shell', () => {
   it('presents one unified marketplace without claiming checkout is available', () => {
@@ -20,6 +21,37 @@ describe('KREATIVE POD marketplace shell', () => {
     expect(html).toContain('View product');
     expect(html).toContain('MJ-TEES');
     expect(html).toContain('KES 800.00');
+  });
+
+  it('renders a public creators directory link and directory heading', () => {
+    const html = renderToStaticMarkup(<App />);
+    expect(html).toContain('href="#creators"');
+    expect(html).toContain('Meet the');
+    expect(html).toContain('creators.');
+  });
+
+  it('lists approved public creator profiles with profile links', () => {
+    const html = renderToStaticMarkup(<CreatorDirectory creators={[
+      { user_id: 'creator-1', slug: 'mj', display_name: 'MJ-TEES', bio: 'Original apparel and print designs.', avatar_path: null },
+      { user_id: 'creator-2', slug: 'cate', display_name: 'Art and Jewels', bio: 'Handmade accessories.', avatar_path: null },
+    ]} />);
+    expect(html).toContain('MJ-TEES');
+    expect(html).toContain('Art and Jewels');
+    expect(html).toContain('href="#creator/mj"');
+    expect(html).toContain('href="#creator/cate"');
+  });
+
+  it('renders a creator profile and only the supplied published products', () => {
+    const html = renderToStaticMarkup(<CreatorProfilePage
+      creator={{ user_id: 'creator-1', slug: 'mj', display_name: 'MJ-TEES', bio: 'Original apparel.', avatar_path: null }}
+      products={[{ id: 'product-1', creator_id: 'creator-1', name: 'Adventure Tee', description: 'The adventure tee for outdoor lovers', product_type: 'physical', currency: 'KES', base_price_minor: 80000 }]}
+      onBack={() => undefined}
+      onOpenProduct={() => undefined}
+    />);
+    expect(html).toContain('CREATOR PROFILE');
+    expect(html).toContain('Adventure Tee');
+    expect(html).toContain('Back to creators');
+    expect(html).not.toContain('Handmade Beaded Bracelet');
   });
 
   it('does not publish local development setup instructions or enable disconnected auth', () => {
