@@ -10,11 +10,11 @@ select ok(exists (
 
 select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_creator_avatars_public_read' and roles @> array['anon']::name[]), 'anonymous visitors can read public creator avatars');
 
-select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_creator_avatars_insert_own' and with_check like '%auth.uid%' and with_check like '%is_active_creator%'), 'avatar uploads require the signed-in active creator own folder');
+select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_creator_avatars_insert_own' and with_check like '%auth.uid%' and with_check like '%foldername%' and with_check like '%is_active_creator%'), 'avatar uploads require the signed-in active creator own folder');
 
-select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_creator_avatars_update_own' and qual like '%auth.uid%' and qual like '%is_active_creator%' and with_check like '%auth.uid%' and with_check like '%is_active_creator%'), 'avatar replacement is restricted to the active owner');
+select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_creator_avatars_update_own' and qual like '%auth.uid%' and qual like '%foldername%' and qual like '%is_active_creator%' and with_check like '%auth.uid%' and with_check like '%foldername%' and with_check like '%is_active_creator%'), 'avatar replacement is restricted to the active owner');
 
-select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_creator_avatars_delete_own' and qual like '%auth.uid%' and qual like '%is_active_creator%'), 'avatar deletion is restricted to the active owner');
+select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_creator_avatars_delete_own' and qual like '%auth.uid%' and qual like '%foldername%' and qual like '%is_active_creator%'), 'avatar deletion is restricted to the active owner');
 
 select ok(exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'creator_profiles' and policyname = 'creator_profiles_public_read_active'), 'public profile reads remain controlled by active membership');
 
