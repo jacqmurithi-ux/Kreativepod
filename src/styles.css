@@ -138,3 +138,16 @@
 /* Authenticated header sign-out remains visible on desktop and mobile. */
 .sign-out-header{border:0;background:transparent;padding:8px 0;color:var(--ink);font:inherit;font-size:12px;cursor:pointer;text-decoration:underline;text-underline-offset:4px}
 .sign-out-header:focus-visible{outline:2px solid var(--orange);outline-offset:4px}
+
+/* Public product detail interaction */
+.marketplace-card{cursor:pointer;}
+.marketplace-card:focus-visible{outline:3px solid var(--orange);outline-offset:3px;}
+.product-details-link{margin-top:14px;padding:8px 0;border:0;border-top:1px solid var(--line);background:transparent;color:var(--ink);font:11px 'DM Sans',sans-serif;text-align:left;cursor:pointer;width:100%;}
+.product-dialog-backdrop{position:fixed;inset:0;z-index:1000;background:#171814b8;display:grid;place-items:center;padding:20px;}
+.product-dialog{position:relative;width:min(100%,560px);max-height:90vh;overflow:auto;background:var(--paper);padding:38px;border:1px solid var(--line);box-shadow:0 24px 80px #0003;}
+.product-dialog h2{font:clamp(30px,5vw,46px) 'Playfair Display',serif;line-height:1.05;margin:12px 0;}
+.product-dialog>p:not(.eyebrow){font-size:13px;line-height:1.8;color:var(--muted);}
+.product-dialog-close{position:absolute;right:16px;top:12px;border:0;background:transparent;font-size:28px;cursor:pointer;color:var(--ink);}
+.product-dialog-meta{display:flex;justify-content:space-between;gap:16px;border-top:1px solid var(--line);padding-top:18px;margin-top:22px;font-size:12px;}
+.product-dialog-note{padding:12px;background:#eeece4;font-size:11px!important;}
+@media(max-width:520px){.product-dialog{padding:28px 22px;}}
