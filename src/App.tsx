@@ -164,7 +164,7 @@ export default function App() {
           </div>
         </section>
 
-        <section className="trust-strip" aria-label="Marketplace benefits"><span>Independent creators</span><i /><span>Physical & digital goods</span><i /><span>One shared marketplace</section>
+        <section className="trust-strip" aria-label="Marketplace benefits"><span>Independent creators</span><i /><span>Physical & digital goods</span><i /><span>One shared marketplace</span></section>
 
         <section className="discover-section" id="discover">
           <div className="section-heading"><div><p className="eyebrow">THE MARKETPLACE</p><h2>Find something <em>you love.</em></h2></div><p>One catalogue, filled with work worth discovering.</p></div>
