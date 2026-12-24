@@ -12,15 +12,15 @@ if (html.includes('/src/main.tsx') || html.includes('src/main.tsx')) {
   throw new Error('Built HTML still references the TypeScript development entry point.');
 }
 
-const refs = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css)(?:\\?[^"]*)?)"/g)].map(m => m[1]);
+const refs = [...html.matchAll(/(?:src|href)="([^"]+\.(?:js|css))"/g)].map(match => match[1]);
 if (refs.length < 2) throw new Error('Expected compiled JavaScript and CSS references in dist/index.html.');
 
 for (const ref of refs) {
-  if (!ref.startsWith('/Kreativepod/assets/')) {
+  const prefix = '/Kreativepod/';
+  if (!ref.startsWith(prefix + 'assets/')) {
     throw new Error(`Asset URL is not rooted at the GitHub Pages project path: ${ref}`);
   }
-  const relative = ref.replace(/^\\//, '');
-  const full = join(root, relative.replace(/^Kreativepod\\//, ''));
+  const full = join(root, ref.slice(prefix.length));
   if (!statSync(full, { throwIfNoEntry: false })?.isFile()) {
     throw new Error(`Referenced build asset is missing: ${full}`);
   }
