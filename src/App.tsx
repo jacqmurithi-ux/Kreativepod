@@ -82,6 +82,18 @@ export default function App() {
     return () => listener.subscription.unsubscribe();
   }, []);
 
+  async function handleSignOut() {
+    if (!supabase) return;
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      setFeedback(`Could not sign out: ${error.message}`);
+      return;
+    }
+    setAuthenticated(false);
+    setSavedProductIds([]);
+    setFeedback('You have been signed out.');
+  }
+
   async function handleAuth(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase) { setFeedback('Connect the Supabase project using local environment variables before signing in.'); return; }
@@ -143,7 +155,9 @@ export default function App() {
           <a href="#discover">Discover</a><a href="#creators">Creators</a><a href="#how-it-works">How it works</a>
         </nav>
         <div className="header-actions">
-          <a className="sign-in" href="#creator-access">Sign in</a>
+          {authenticated
+            ? <button className="sign-in sign-out-header" type="button" onClick={() => void handleSignOut()}>Sign out</button>
+            : <a className="sign-in" href="#creator-access">Sign in</a>}
           <a className="cart-button" href="#cart" aria-label={`Shopping cart with ${cartCount} items`}>Bag <span>{cartCount}</span></a>
         </div>
       </header>
