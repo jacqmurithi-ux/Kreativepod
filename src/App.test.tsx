@@ -4,6 +4,7 @@ import App from './App';
 import CreatorPortal from './CreatorPortal';
 import ProductCard from './ProductCard';
 import CreatorDirectory, { CreatorProfilePage } from './CreatorDirectory';
+import CreatorProfileEditor from './CreatorProfileEditor';
 
 describe('KREATIVE POD marketplace shell', () => {
   it('presents one unified marketplace without claiming checkout is available', () => {
