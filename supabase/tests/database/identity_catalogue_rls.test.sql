@@ -29,7 +29,7 @@ select ok(not has_table_privilege('anon', 'public.product_variants', 'DELETE'), 
 select ok(not has_table_privilege('anon', 'public.product_media', 'DELETE'), 'anonymous visitors cannot delete product media');
 select ok(has_table_privilege('authenticated', 'public.product_variants', 'DELETE'), 'authenticated creators have policy-scoped variant deletion');
 select ok(has_table_privilege('authenticated', 'public.product_media', 'DELETE'), 'authenticated creators have policy-scoped media deletion');
-select ok((select qual like '%draft%' and qual like '%pending_review%' and with_check like '%draft%' and with_check like '%pending_review%' from pg_policies where schemaname = 'public' and tablename = 'products' and policyname = 'products_creator_update'), 'product editing is restricted by row policy to drafts and pending review');
+select ok((select qual like '%draft%' and qual like '%rejected%' and qual not like '%pending_review%' and with_check like '%draft%' and with_check like '%rejected%' and with_check not like '%pending_review%' from pg_policies where schemaname = 'public' and tablename = 'products' and policyname = 'products_creator_update'), 'product editing is restricted to drafts and rejected products; submitted products are locked during review');
 select ok((select not public from storage.buckets where id = 'kp-product-media' and file_size_limit = 5242880 and allowed_mime_types @> array['image/jpeg','image/png','image/webp','image/avif']), 'private media bucket enforces a 5 MB image-only upload limit');
 
 select ok(not has_table_privilege('anon', 'public.creator_applications', 'INSERT'), 'anonymous visitors cannot submit creator applications');
