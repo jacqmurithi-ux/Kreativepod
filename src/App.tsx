@@ -3,6 +3,7 @@ import { supabase } from './lib/supabase';
 import CreatorPortal from './CreatorPortal';
 import MemberExperience from './MemberExperience';
 import ProductCard from './ProductCard';
+import CreatorDirectory, { CreatorProfilePage, type PublicCreator } from './CreatorDirectory';
 
 const categories = ['All work', 'Art & prints', 'Fashion', 'Home & living', 'Digital', 'Accessories'];
 type CatalogueCategory = { id: string; name: string; slug: string };
@@ -17,6 +18,8 @@ export default function App() {
   const [selectedProduct, setSelectedProduct] = useState<CatalogueProduct | null>(null);
   const [catalogueCategories, setCatalogueCategories] = useState<CatalogueCategory[]>([]);
   const [creatorNames, setCreatorNames] = useState<Record<string, string>>({});
+  const [creatorProfiles, setCreatorProfiles] = useState<PublicCreator[]>([]);
+  const [selectedCreatorSlug, setSelectedCreatorSlug] = useState(() => typeof window !== 'undefined' && window.location.hash.startsWith('#creator/') ? window.location.hash.slice('#creator/'.length) : '');
   const [catalogueLoading, setCatalogueLoading] = useState(Boolean(supabase));
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signup');
   const [email, setEmail] = useState('');
@@ -30,6 +33,8 @@ export default function App() {
   const [busy, setBusy] = useState(false);
   const hasSupabaseConfig = Boolean(supabase);
   const searchLabel = useMemo(() => query.trim() ? `Search results for “${query.trim()}”` : 'Made by creators, found in one place', [query]);
+  const selectedCreator = creatorProfiles.find(creator => creator.slug === selectedCreatorSlug) ?? null;
+  const selectedCreatorProducts = useMemo(() => selectedCreator ? catalogueProducts.filter(product => product.creator_id === selectedCreator.user_id) : [], [catalogueProducts, selectedCreator]);
   const visibleProducts = useMemo(() => catalogueProducts.filter(product => {
     const creator = creatorNames[product.creator_id] ?? '';
     const term = query.trim().toLowerCase();
@@ -40,17 +45,25 @@ export default function App() {
   }), [catalogueProducts, creatorNames, catalogueCategories, query, activeCategory]);
 
   useEffect(() => {
+    const syncCreatorRoute = () => setSelectedCreatorSlug(window.location.hash.startsWith('#creator/') ? window.location.hash.slice('#creator/'.length) : '');
+    window.addEventListener('hashchange', syncCreatorRoute);
+    return () => window.removeEventListener('hashchange', syncCreatorRoute);
+  }, []);
+
+  useEffect(() => {
     if (!supabase) { setCatalogueLoading(false); return; }
     let cancelled = false;
     async function loadPublicCatalogue() {
-      const [{ data: products }, { data: categoryRows }] = await Promise.all([
+      const [{ data: products }, { data: categoryRows }, { data: creatorRows }] = await Promise.all([
         supabase!.from('products').select('id,creator_id,category_id,name,slug,description,product_type,currency,base_price_minor').eq('status', 'published').order('published_at', { ascending: false }).limit(60),
         supabase!.from('categories').select('id,name,slug').eq('is_active', true).order('sort_order', { ascending: true }),
+        supabase!.from('creator_profiles').select('user_id,slug,display_name,bio,avatar_path').order('display_name', { ascending: true }),
       ]);
       if (cancelled) return;
       const productRows = (products ?? []) as CatalogueProduct[];
       setCatalogueProducts(productRows);
       setCatalogueCategories((categoryRows ?? []) as CatalogueCategory[]);
+      setCreatorProfiles((creatorRows ?? []) as PublicCreator[]);
       const creatorIds = [...new Set(productRows.map(product => product.creator_id))];
       if (creatorIds.length) {
         const { data: creators } = await supabase!.from('creator_profiles').select('user_id,display_name').in('user_id', creatorIds);
@@ -191,7 +204,11 @@ export default function App() {
 
         {selectedProduct && <div className="product-dialog-backdrop" onClick={() => setSelectedProduct(null)}><section className="product-dialog" role="dialog" aria-modal="true" aria-labelledby="product-dialog-title" onClick={event => event.stopPropagation()}><button className="product-dialog-close" type="button" aria-label="Close product details" onClick={() => setSelectedProduct(null)}>×</button><p className="eyebrow">CREATIVE GOODS</p><p className="marketplace-creator">{creatorNames[selectedProduct.creator_id] ?? 'Independent creator'}</p><h2 id="product-dialog-title">{selectedProduct.name}</h2><p>{selectedProduct.description || 'Thoughtfully made by an independent creator.'}</p><div className="product-dialog-meta"><strong>{selectedProduct.currency} {(selectedProduct.base_price_minor / 100).toFixed(2)}</strong><span>{selectedProduct.product_type === 'digital' ? 'Digital product' : 'Physical product'}</span></div><p className="product-dialog-note">Ordering is not yet available. Checkout, payments and fulfilment remain disabled.</p><button className="primary-button" type="button" onClick={() => setSelectedProduct(null)}>Back to marketplace</button></section></div>}
 
-        <section className="creator-callout" id="creators">
+        <section className="creator-directory-section" id="creators">
+          {selectedCreator ? <CreatorProfilePage creator={selectedCreator} products={selectedCreatorProducts} onBack={() => { window.location.hash = 'creators'; }} onOpenProduct={setSelectedProduct} /> : <CreatorDirectory creators={creatorProfiles} />}
+        </section>
+
+        <section className="creator-callout" id="creator-invitation">
           <div><p className="eyebrow">YOUR WORK BELONGS HERE</p><h2>Have something<br /><em>to share?</em></h2></div>
           <div className="creator-callout-copy"><p>Build your presence inside one connected marketplace. Manage your products, orders and performance from your own creator workspace.</p><a href="#creator-application" className="text-link">Become a creator <span>↗</span></a></div>
         </section>
