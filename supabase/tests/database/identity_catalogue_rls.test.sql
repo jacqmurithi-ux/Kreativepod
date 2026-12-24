@@ -1,5 +1,5 @@
 begin;
-select plan(39);
+select plan(54);
 
 select has_table('public', 'profiles', 'profiles table exists');
 select has_table('public', 'platform_admins', 'platform admin registry exists');
@@ -16,6 +16,21 @@ select ok((select relrowsecurity from pg_class where oid = 'public.creator_appli
 select ok((select relrowsecurity from pg_class where oid = 'public.creator_memberships'::regclass), 'creator memberships enforce row-level security');
 select ok((select relrowsecurity from pg_class where oid = 'public.products'::regclass), 'shared catalogue enforces row-level security');
 select ok((select relrowsecurity from pg_class where oid = 'public.inventory'::regclass), 'inventory enforces row-level security');
+select ok((select relrowsecurity from pg_class where oid = 'public.product_variants'::regclass), 'product variants enforce row-level security');
+select ok((select relrowsecurity from pg_class where oid = 'public.product_media'::regclass), 'product media metadata enforces row-level security');
+select ok(exists (select 1 from storage.buckets where id = 'kp-product-media' and public = false), 'product artwork is stored in a private bucket');
+select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_product_media_upload_own'), 'storage uploads require creator and product ownership');
+select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_product_media_read_own'), 'storage reads are restricted to creator-owned media or platform admins');
+select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_product_media_update_own'), 'storage updates are ownership scoped');
+select ok(exists (select 1 from pg_policies where schemaname = 'storage' and tablename = 'objects' and policyname = 'kp_product_media_delete_own'), 'storage deletes are ownership scoped');
+select ok(exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'product_variants' and policyname = 'product_variants_creator_delete'), 'creators may remove variants only on editable products');
+select ok(exists (select 1 from pg_policies where schemaname = 'public' and tablename = 'product_media' and policyname = 'product_media_creator_delete'), 'creators may remove media rows only on editable products');
+select ok(not has_table_privilege('anon', 'public.product_variants', 'DELETE'), 'anonymous visitors cannot delete product variants');
+select ok(not has_table_privilege('anon', 'public.product_media', 'DELETE'), 'anonymous visitors cannot delete product media');
+select ok(has_table_privilege('authenticated', 'public.product_variants', 'DELETE'), 'authenticated creators have policy-scoped variant deletion');
+select ok(has_table_privilege('authenticated', 'public.product_media', 'DELETE'), 'authenticated creators have policy-scoped media deletion');
+select ok((select qual like '%draft%' and qual like '%pending_review%' and with_check like '%draft%' and with_check like '%pending_review%' from pg_policies where schemaname = 'public' and tablename = 'products' and policyname = 'products_creator_update'), 'product editing is restricted by row policy to drafts and pending review');
+select ok((select not public from storage.buckets where id = 'kp-product-media' and file_size_limit = 5242880 and allowed_mime_types @> array['image/jpeg','image/png','image/webp','image/avif']), 'private media bucket enforces a 5 MB image-only upload limit');
 
 select ok(not has_table_privilege('anon', 'public.creator_applications', 'INSERT'), 'anonymous visitors cannot submit creator applications');
 select ok(not has_table_privilege('authenticated', 'public.creator_memberships', 'INSERT'), 'authenticated users cannot approve creator memberships');
@@ -41,6 +56,8 @@ select ok(has_function_privilege('authenticated', 'public.reactivate_creator_mem
 select ok(not has_function_privilege('anon', 'public.suspend_creator_membership(uuid)', 'EXECUTE'), 'anonymous visitors cannot suspend creators');
 select ok(not has_function_privilege('anon', 'public.reactivate_creator_membership(uuid)', 'EXECUTE'), 'anonymous visitors cannot reactivate creators');
 
+select set_config('request.jwt.claim.sub', '00000000-0000-0000-0000-000000000099', true);
+select set_config('request.jwt.claims', '{"sub":"00000000-0000-0000-0000-000000000099","role":"authenticated"}', true);
 set local role authenticated;
 select throws_ok(
   $query$select public.approve_creator_application('00000000-0000-0000-0000-000000000001', 'not-admin')$query$,
@@ -63,6 +80,8 @@ select throws_ok(
   'non-admin authenticated users cannot reactivate creators'
 );
 reset role;
+select set_config('request.jwt.claim.sub', '', true);
+select set_config('request.jwt.claims', '', true);
 
 select * from finish();
 rollback;

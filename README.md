@@ -103,6 +103,19 @@ docs/
 9. Clean-install, integration, authorization, concurrency, and security testing.
 10. Production-readiness review, rollback plan, and separate owner approval for deployment.
 
-## Current status
+## Current implementation status
 
-This repository was initially empty. This README records the agreed product architecture only. No Supabase tables or migrations have been applied, no payment or payout services are active, and no deployment has been made.
+The current feature branch contains the identity and creator foundation, shared catalogue schema, creator application review, creator membership controls, creator product management, restricted platform-admin backend/dashboard, and member profile/saved-product/notification experience.
+
+The verified local CI scope includes frontend tests/build, a clean local Supabase migration reset, pgTAP authorization tests, Storage HTTP ownership tests, and signed-in member HTTP integration. See the [release-readiness assessment](docs/operations/release-readiness.md) for the verified commit and remaining gates.
+
+**This is not a complete commerce launch.** Cart and checkout, orders, fulfilment, refunds, commissions, earnings ledger, payouts, external notification delivery, production hosting, monitoring and recovery rehearsal are not approved or validated for production. Saved products are bookmarks, not orders or cart entries.
+
+No production deployment, hosted Supabase migration/write, DNS change, live payment, checkout or payout activation is authorized. PR #1 remains draft and unmerged pending review and separate approval.
+
+## Release and recovery documentation
+
+- [Architecture decisions](docs/architecture/decisions.md)
+- [Implementation and release gates](docs/architecture/release-gates.md)
+- [Release-readiness assessment](docs/operations/release-readiness.md)
+- [Recovery and rollback runbook](docs/operations/recovery-runbook.md)
