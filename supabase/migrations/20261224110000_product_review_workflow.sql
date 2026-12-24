@@ -1,4 +1,156 @@
 -- Controlled creator product submission and platform-admin review.
+-- Freeze product data and artwork as soon as a submission enters the review queue.
+drop policy products_creator_update on public.products;
+create policy products_creator_update
+  on public.products for update to authenticated
+  using ((select auth.uid()) = creator_id
+    and (select private.is_active_creator(creator_id))
+    and status in ('draft', 'rejected'))
+  with check ((select auth.uid()) = creator_id
+    and (select private.is_active_creator(creator_id))
+    and status in ('draft', 'rejected')
+    and is_featured = false);
+
+drop policy product_variants_creator_insert on public.product_variants;
+create policy product_variants_creator_insert
+  on public.product_variants for insert to authenticated
+  with check (exists (
+    select 1 from public.products p where p.id = product_id
+      and p.creator_id = (select auth.uid())
+      and (select private.is_active_creator(p.creator_id))
+      and p.status in ('draft', 'rejected')
+  ));
+drop policy product_variants_creator_update on public.product_variants;
+create policy product_variants_creator_update
+  on public.product_variants for update to authenticated
+  using (exists (
+    select 1 from public.products p where p.id = product_id
+      and p.creator_id = (select auth.uid())
+      and (select private.is_active_creator(p.creator_id))
+      and p.status in ('draft', 'rejected')
+  ))
+  with check (exists (
+    select 1 from public.products p where p.id = product_id
+      and p.creator_id = (select auth.uid())
+      and (select private.is_active_creator(p.creator_id))
+      and p.status in ('draft', 'rejected')
+  ));
+drop policy product_variants_creator_delete on public.product_variants;
+create policy product_variants_creator_delete
+  on public.product_variants for delete to authenticated
+  using (exists (
+    select 1 from public.products p where p.id = product_id
+      and p.creator_id = (select auth.uid())
+      and (select private.is_active_creator(p.creator_id))
+      and p.status in ('draft', 'rejected')
+  ));
+
+drop policy inventory_creator_manage on public.inventory;
+create policy inventory_creator_manage
+  on public.inventory for all to authenticated
+  using (exists (
+    select 1 from public.product_variants v join public.products p on p.id = v.product_id
+    where v.id = variant_id and p.creator_id = (select auth.uid())
+      and (select private.is_active_creator(p.creator_id))
+      and p.status in ('draft', 'rejected')
+  ))
+  with check (exists (
+    select 1 from public.product_variants v join public.products p on p.id = v.product_id
+    where v.id = variant_id and p.creator_id = (select auth.uid())
+      and (select private.is_active_creator(p.creator_id))
+      and p.status in ('draft', 'rejected')
+  ));
+
+drop policy product_media_creator_insert on public.product_media;
+create policy product_media_creator_insert
+  on public.product_media for insert to authenticated
+  with check (exists (
+    select 1 from public.products p where p.id = product_id
+      and p.creator_id = (select auth.uid())
+      and (select private.is_active_creator(p.creator_id))
+      and p.status in ('draft', 'rejected')
+  ));
+drop policy product_media_creator_update on public.product_media;
+create policy product_media_creator_update
+  on public.product_media for update to authenticated
+  using (exists (
+    select 1 from public.products p where p.id = product_id
+      and p.creator_id = (select auth.uid())
+      and (select private.is_active_creator(p.creator_id))
+      and p.status in ('draft', 'rejected')
+  ))
+  with check (exists (
+    select 1 from public.products p where p.id = product_id
+      and p.creator_id = (select auth.uid())
+      and (select private.is_active_creator(p.creator_id))
+      and p.status in ('draft', 'rejected')
+  ));
+drop policy product_media_creator_delete on public.product_media;
+create policy product_media_creator_delete
+  on public.product_media for delete to authenticated
+  using (exists (
+    select 1 from public.products p where p.id = product_id
+      and p.creator_id = (select auth.uid())
+      and (select private.is_active_creator(p.creator_id))
+      and p.status in ('draft', 'rejected')
+  ));
+
+-- Storage object writes are also frozen while review is pending or after publication.
+drop policy kp_product_media_upload_own on storage.objects;
+create policy kp_product_media_upload_own
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id = 'kp-product-media'
+    and (storage.foldername(objects.name))[1] = (select auth.uid())::text
+    and exists (
+      select 1 from public.products p
+      where p.id::text = (storage.foldername(objects.name))[2]
+        and p.creator_id = (select auth.uid())
+        and (select private.is_active_creator(p.creator_id))
+        and p.status in ('draft', 'rejected')
+    )
+  );
+drop policy kp_product_media_update_own on storage.objects;
+create policy kp_product_media_update_own
+  on storage.objects for update to authenticated
+  using (
+    bucket_id = 'kp-product-media'
+    and (storage.foldername(objects.name))[1] = (select auth.uid())::text
+    and exists (
+      select 1 from public.products p
+      where p.id::text = (storage.foldername(objects.name))[2]
+        and p.creator_id = (select auth.uid())
+        and (select private.is_active_creator(p.creator_id))
+        and p.status in ('draft', 'rejected')
+    )
+  )
+  with check (
+    bucket_id = 'kp-product-media'
+    and (storage.foldername(objects.name))[1] = (select auth.uid())::text
+    and exists (
+      select 1 from public.products p
+      where p.id::text = (storage.foldername(objects.name))[2]
+        and p.creator_id = (select auth.uid())
+        and (select private.is_active_creator(p.creator_id))
+        and p.status in ('draft', 'rejected')
+    )
+  );
+drop policy kp_product_media_delete_own on storage.objects;
+create policy kp_product_media_delete_own
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id = 'kp-product-media'
+    and (storage.foldername(objects.name))[1] = (select auth.uid())::text
+    and exists (
+      select 1 from public.products p
+      where p.id::text = (storage.foldername(objects.name))[2]
+        and p.creator_id = (select auth.uid())
+        and (select private.is_active_creator(p.creator_id))
+        and p.status in ('draft', 'rejected')
+    )
+  );
+
+
 -- Approval makes catalogue metadata visible; private media delivery and commerce stay disabled.
 
 create table public.product_review_events (
