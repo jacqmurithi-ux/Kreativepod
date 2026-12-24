@@ -28,6 +28,9 @@ jobs:
       - name: Run frontend tests
         run: npm test
       - name: Build production site
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
         run: npm run build
       - name: Verify Pages asset paths
         run: node scripts/verify-pages-build.mjs
