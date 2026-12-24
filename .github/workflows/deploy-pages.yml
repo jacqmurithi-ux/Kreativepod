@@ -27,6 +27,22 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Run frontend tests
         run: npm test
+      - name: Verify isolated Supabase build configuration
+        env:
+          VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
+          VITE_SUPABASE_ANON_KEY: ${{ vars.VITE_SUPABASE_ANON_KEY }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "${VITE_SUPABASE_URL:-}" != "https://jkrpqmijurfhmdeyjcmm.supabase.co" ]]; then
+            echo "::error::VITE_SUPABASE_URL must point to the approved isolated KREATIVE POD project."
+            exit 1
+          fi
+          if [[ -z "${VITE_SUPABASE_ANON_KEY:-}" ]]; then
+            echo "::error::VITE_SUPABASE_ANON_KEY is missing from repository Actions variables."
+            exit 1
+          fi
+          echo "PASS: isolated Supabase URL and public client key are configured."
       - name: Build production site
         env:
           VITE_SUPABASE_URL: ${{ vars.VITE_SUPABASE_URL }}
