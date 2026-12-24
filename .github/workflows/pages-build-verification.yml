@@ -1,0 +1,36 @@
+name: KREATIVE POD Pages build verification
+
+on:
+  push:
+    branches: [feat/creator-product-management]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pages-build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out feature branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - name: Set up Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci --no-audit --no-fund
+      - name: Run frontend tests
+        run: npm test
+      - name: Build static production site
+        run: npm run build
+      - name: Verify GitHub Pages output and asset paths
+        run: node scripts/verify-pages-build.mjs
+      - name: Confirm generated site is a build artifact only
+        run: |
+          test -s dist/index.html
+          find dist -maxdepth 2 -type f -print
+          echo "Verification only: this workflow does not publish or deploy GitHub Pages."
