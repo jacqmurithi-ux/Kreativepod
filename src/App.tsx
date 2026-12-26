@@ -93,7 +93,7 @@ export default function App() {
     if (!supabase) return;
     supabase.auth.getSession().then(({ data }) => setAuthenticated(Boolean(data.session)));
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
-      setAuthenticated(Boolean(session));
+      setAuthenticated(Boolean(session));\n      window.dispatchEvent(new Event('kp-cart-updated'));
     });
     return () => listener.subscription.unsubscribe();
   }, []);
