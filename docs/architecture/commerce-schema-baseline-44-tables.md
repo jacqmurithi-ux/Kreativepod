@@ -198,7 +198,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 
 ### 25. `kp_creator_financial_accounts`
 - Columns: `id uuid PK`, `creator_id uuid FK creator_memberships RESTRICT`, `currency char(3) default 'KES'`, `status text` (inactive, active, suspended, closed), `opened_at`, `closed_at null`, `created_at`, `updated_at`.
-- Unique (creator_id, currency); index (status, creator_id).
+- Unique (creator_id, currency) and supporting UNIQUE `(id,creator_id)` for tenant-consistent child FKs; index (status, creator_id).
 - RLS creator reads own summary; finance/admin controls status; no client writes.
 - Account is a financial identity, not the balance authority; balances reconcile to immutable ledger/earning entries.
 
@@ -245,8 +245,8 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - Changes version or retire services; existing jobs retain service snapshot.
 
 ### 33. `kp_product_fulfilment_options`
-- Columns: `id uuid PK`, `product_id uuid FK products RESTRICT`, `creator_id uuid FK creator_memberships RESTRICT`, `fulfilment_mode text` (creator_stock, provider_stock, made_to_order, digital, pickup, delivery), `provider_service_id uuid null FK kp_provider_services RESTRICT`, `location_id uuid null FK kp_fulfilment_locations RESTRICT`, `is_default boolean`, `status text`, `created_at`, `updated_at`.
-- Index (product_id, status), (creator_id, status); one active default per product. Validate product belongs to creator; digital mode only for digital product; physical options only for physical.
+- Columns: `id uuid PK`, `product_id uuid`, `creator_id uuid FK creator_memberships RESTRICT`, `fulfilment_mode text` (creator_stock, provider_stock, made_to_order, digital, pickup, delivery), `provider_service_id uuid null FK kp_provider_services RESTRICT`, `location_id uuid null FK kp_fulfilment_locations RESTRICT`, `is_default boolean`, `status text`, `created_at`, `updated_at`.
+- Composite FK `(product_id,creator_id)` -> `public.products(id,creator_id) ON DELETE RESTRICT`; requires candidate UNIQUE `(id,creator_id)` on products. Index (product_id, status), (creator_id, status); one active default per product. Validate product belongs to creator; digital mode only for digital product; physical options only for physical.
 - RLS creator read/manage own options subject to product lifecycle; provider staff read assigned jobs only; admin controls provider linkage.
 - Option snapshot copied to fulfilment at order time.
 
@@ -335,7 +335,7 @@ The following six definitions are now incorporated into this file. This file is 
 **Keys and indexes**
 - Unique `(order_item_id, digital_asset_id)` to make grant creation idempotent.
 - Index `(customer_user_id, status, created_at desc)`; index `(creator_id, status)`; index `(expires_at)` for expiry processing.
-- Require exactly one valid customer identity mode: signed-in customer ID, or guest secret hash associated with the verified guest-order access flow. Never store raw guest credentials.
+- Require exactly one valid customer identity mode with CHECK `((customer_user_id IS NOT NULL AND guest_access_secret_hash IS NULL) OR (customer_user_id IS NULL AND guest_access_secret_hash IS NOT NULL))`: signed-in customer ID, or guest secret hash associated with the verified guest-order access flow. Never store raw guest credentials. Any account-linking transition is a separate audited operation that changes identity mode atomically.
 - Order item, creator and asset ownership consistency must be validated in the privileged grant function; composite FK constraints should be added where the final parent key design supports them.
 
 **RLS and access**
@@ -457,9 +457,10 @@ The following six definitions are now incorporated into this file. This file is 
 
 **Columns**
 - `id uuid primary key default gen_random_uuid()`
-- `order_item_id uuid not null references kp_order_items(id) on delete restrict`
+- `order_item_id uuid not null`
 - `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
-- `creator_financial_account_id uuid not null references kp_creator_financial_accounts(id) on delete restrict`
+- `creator_financial_account_id uuid not null`
+- Required composite FKs: `(order_item_id,creator_id)` to `kp_order_items(id,creator_id) ON DELETE RESTRICT`; `(creator_financial_account_id,creator_id)` to `kp_creator_financial_accounts(id,creator_id) ON DELETE RESTRICT`.
 - `policy_id uuid not null references kp_platform_fee_policies(id) on delete restrict`
 - `currency char(3) not null check (currency = 'KES')`
 - `creator_sales_minor bigint not null check (creator_sales_minor >= 0)` (must equal the order item's discounted paid merchandise total), `approved_pod_cost_minor bigint not null check (approved_pod_cost_minor >= 0)`, `fee_base_minor bigint not null check (fee_base_minor >= 0)`
