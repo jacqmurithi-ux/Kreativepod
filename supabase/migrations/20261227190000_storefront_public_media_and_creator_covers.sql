@@ -55,6 +55,8 @@ create trigger products_require_public_image_before_publish
   before update of status on public.products
   for each row execute function private.require_public_product_image_before_publish();
 
+update storage.buckets set file_size_limit = 5242880 where id = 'kp-creator-avatars';
+
 alter table public.creator_profiles
   add column if not exists cover_path text;
 
