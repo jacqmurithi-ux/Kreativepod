@@ -1,4 +1,4 @@
-import type { KeyboardEvent } from 'react';
+import { useState, type KeyboardEvent } from 'react';
 
 export type MarketplaceProduct = {
   id: string;
@@ -20,6 +20,7 @@ type ProductCardProps = {
 };
 
 export default function ProductCard({ product, creatorName, creatorSlug, isSaved, onOpen, onToggleSaved }: ProductCardProps) {
+  const [imageFailed, setImageFailed] = useState(false);
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault();
@@ -29,9 +30,9 @@ export default function ProductCard({ product, creatorName, creatorSlug, isSaved
 
   return <article className="marketplace-card" role="button" tabIndex={0} aria-label={`View ${product.name}`} onClick={onOpen} onKeyDown={handleKeyDown}>
     <div className="marketplace-card-art">
-      {product.image_url
-        ? <img src={product.image_url} alt={product.name} loading="lazy" />
-        : <div className="product-image-unavailable" aria-label="Product photo unavailable">Photo coming soon</div>}
+      {product.image_url && !imageFailed
+        ? <img src={product.image_url} alt={product.name} loading="lazy" onError={() => setImageFailed(true)} />
+        : <div className="product-image-unavailable" role="img" aria-label="Product photo unavailable">Photo temporarily unavailable</div>}
       <span className="product-type-tag">{product.product_type === 'digital' ? 'Digital' : 'Physical'}</span>
     </div>
     <div className="marketplace-card-copy">

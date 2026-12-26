@@ -31,6 +31,7 @@ describe('KREATIVE POD marketplace shell', () => {
     expect(html).toContain('View product');
     expect(html).toContain('MJ-TEES');
     expect(html).toContain('KES 800.00');
+    expect(html).toContain('Photo temporarily unavailable');
   });
 
   it('renders a public creators directory link and directory heading', () => {
