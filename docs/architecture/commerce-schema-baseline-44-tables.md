@@ -203,10 +203,10 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - Account is a financial identity, not the balance authority; balances reconcile to immutable ledger/earning entries.
 
 ### 26. `kp_creator_earning_entries`
-- Columns: `id uuid PK`, `creator_financial_account_id uuid FK kp_creator_financial_accounts RESTRICT`, `creator_id uuid FK creator_memberships RESTRICT`, `order_item_id uuid null FK kp_order_items RESTRICT`, `source_ledger_transaction_id uuid FK kp_ledger_transactions RESTRICT`, `entry_type text`, `source_type text`, `source_id uuid`, `source_version integer default 1`, `reversal_of_entry_id uuid null FK kp_creator_earning_entries RESTRICT`, `currency char(3)`, `gross_merchandise_minor bigint`, `discount_minor bigint`, `approved_pod_cost_minor bigint default 0`, `creator_entitlement_minor bigint`, `status text` (pending, held, available, paid, reversed), `eligible_at null`, `created_at`.
+- Columns: `id uuid PK`, `creator_financial_account_id uuid FK kp_creator_financial_accounts RESTRICT`, `creator_id uuid FK creator_memberships RESTRICT`, `order_item_id uuid null FK kp_order_items RESTRICT`, `source_ledger_transaction_id uuid FK kp_ledger_transactions RESTRICT`, `entry_type text`, `source_type text`, `source_id uuid`, `source_version integer default 1`, `reversal_of_entry_id uuid null FK kp_creator_earning_entries RESTRICT`, `currency char(3)`, `gross_merchandise_minor bigint`, `discount_minor bigint`, `approved_pod_cost_minor bigint default 0`, `platform_fee_minor bigint`, `payment_provider_charge_minor bigint`, `creator_entitlement_minor bigint`, `status text` (pending, held, available, paid, reversed), `eligible_at null`, `created_at`.
 - UNIQUE(source_type,source_id,source_version,entry_type); indexes (creator_financial_account_id,created_at), (creator_id,status,created_at), (order_item_id). Reversal is a new entry linked by reversal_of_entry_id; original entry remains immutable.
 - RLS creator reads own entries; no direct writes; finance/admin read. Immutable; adjustments/reversals are separate linked entries.
-- Attribution after verified payment; deduct only the relevant approved POD production cost before determining creator entitlement. The 5% platform service charge is deducted here at the order-item level after approved POD cost, not at payout. Creator entitlement also reflects separately allocated payment-provider charges. If a POD quote or actual provider charge is not finalized, keep the earning pending and finalize through an append-only adjustment; never rewrite a posted entry. Posting remains disabled until ledger and policy gates are approved.
+- Attribution after verified payment; calculate creator entitlement as discounted paid merchandise less approved item-level POD cost, the 5% platform fee on that post-POD base, and the separately allocated payment-provider charge. Pending cost data is finalized through append-only adjustment; never assess the 5% fee again at payout. If a POD quote or actual provider charge is not finalized, keep the earning pending and finalize through an append-only adjustment; never rewrite a posted entry. Posting remains disabled until ledger and policy gates are approved.
 
 ### 27. `kp_creator_balance_snapshots`
 - Columns: `id uuid PK`, `creator_financial_account_id uuid FK kp_creator_financial_accounts RESTRICT`, `as_of timestamptz`, `pending_minor bigint`, `available_minor bigint`, `held_minor bigint`, `paid_minor bigint`, `currency char(3)`, `source_watermark jsonb`, `created_at`.
@@ -440,13 +440,13 @@ The following six definitions are now incorporated into this file. This file is 
 
 **RLS and access**
 - RLS enabled. Marketplace admins can read policy history; only a designated financial-policy administrator can draft/approve versions through privileged functions.
-- Creators can read the policy summary that applies to their payout, not draft policies or internal approval metadata.
-- No client-side writes. The server snapshots the exact policy row onto each payout fee entry.
+- Creators can read the applicable creator-sales fee policy summary, not draft policies or internal approval metadata.
+- No client-side writes. The server snapshots the exact policy row onto each order-item platform-fee entry.
 
 **Lifecycle**
 - `draft -> approved -> retired`. A rate change creates a new version and effective interval.
-- Never update a historical rate or recalculate a completed payout using a later policy.
-- If no approved effective policy exists, payout calculation is blocked for review; it must not silently fall back to a hard-coded 5%.
+- Never update a historical rate or recalculate a completed order-item fee using a later policy.
+- If no approved effective policy exists, sales-fee calculation is blocked for review; it must not silently fall back to a hard-coded 5%.
 
 ### 43. `kp_platform_fee_entries`
 
@@ -462,7 +462,6 @@ The following six definitions are now incorporated into this file. This file is 
 - `creator_sales_minor bigint not null check (creator_sales_minor >= 0)`, `approved_pod_cost_minor bigint not null check (approved_pod_cost_minor >= 0)`, `fee_base_minor bigint not null check (fee_base_minor >= 0)`
 - `fee_basis_points integer not null check (fee_basis_points between 0 and 10000)` (snapshot)
 - `fee_minor bigint not null check (fee_minor >= 0)`
-- - `creator_net_minor bigint not null check (creator_net_minor >= 0)`
 - `ledger_transaction_id uuid not null references kp_ledger_transactions(id) on delete restrict`
 - `created_at timestamptz not null default now()`
 
