@@ -27,7 +27,7 @@ select ok(exists(select 1 from pg_constraint where conrelid='public.kp_orders'::
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_cart_items'::regclass and conname='kp_cart_items_cart_variant_uq'),'cart cannot contain duplicate variant rows');
 
 select ok(not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname ilike '%checkout%'),'this wave does not expose checkout functions');
-select ok(not exists(select 1 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname in ('kp_payment_attempts','kp_ledger_transactions','kp_payout_batches')),'payment, ledger and payout tables remain outside this wave');
+select ok((select count(*) = 3 from pg_class c join pg_namespace n on n.oid=c.relnamespace where n.nspname='public' and c.relname in ('kp_payment_attempts','kp_ledger_transactions','kp_payout_batches')),'payment, ledger and payout tables are defined in their later migration slices');
 
 select * from finish();
 rollback;
