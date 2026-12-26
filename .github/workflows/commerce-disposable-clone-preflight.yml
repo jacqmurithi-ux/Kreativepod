@@ -1,0 +1,55 @@
+name: KREATIVE POD disposable-clone compatibility preflight
+
+on:
+  workflow_dispatch:
+    inputs:
+      clone_confirmation:
+        description: "Type I_CONFIRM_DISPOSABLE_CLONE only after provisioning a disposable clone (never production)."
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  compatibility-preflight:
+    if: ${{ inputs.clone_confirmation == 'I_CONFIRM_DISPOSABLE_CLONE' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: commerce-preflight-clone
+    steps:
+      - name: Check out PR branch
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: feat/commerce-44-table-build
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+      - name: Reject known production project endpoints
+        env:
+          PREFLIGHT_URL: ${{ secrets.KP_PREFLIGHT_DATABASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${PREFLIGHT_URL:-}" || { echo "Missing clone-only KP_PREFLIGHT_DATABASE_URL secret"; exit 1; }
+          case "$PREFLIGHT_URL" in
+            *jkrpqmijurfhmdeyjcmm*|*owvvimydkjsjlrmnzvdi*)
+              echo "::error::A known production project endpoint is forbidden."
+              exit 1
+              ;;
+          esac
+          case "$PREFLIGHT_URL" in
+            postgres://*|postgresql://*) ;;
+            *) echo "::error::Expected a PostgreSQL connection URL."; exit 1 ;;
+          esac
+      - name: Run read-only catalogue and data compatibility checks
+        env:
+          PGCONNECT_TIMEOUT: "10"
+          PGSSLMODE: require
+          KP_PREFLIGHT_DATABASE_URL: ${{ secrets.KP_PREFLIGHT_DATABASE_URL }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql "$KP_PREFLIGHT_DATABASE_URL" -X --no-psqlrc \
+            --set=ON_ERROR_STOP=1 --file=scripts/preflight-commerce-starter-schema.sql
