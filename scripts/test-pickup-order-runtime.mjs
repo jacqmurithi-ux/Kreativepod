@@ -51,6 +51,13 @@ try {
   ids.variants.push(variant.id);
   await must(await admin.from('inventory').insert({ variant_id: variant.id, quantity_on_hand: 1, quantity_reserved: 0 }), 'create one-unit inventory fixture');
 
+  const { data: emptyVariant, error: emptyVariantError } = await admin.from('product_variants').insert({
+    product_id: product.id, sku: 'EMPTY-' + suffix, name: 'Out-of-stock line', price_minor: 15000, is_active: true,
+  }).select('id').single();
+  if (emptyVariantError || !emptyVariant) throw new Error('create out-of-stock variant: ' + (emptyVariantError?.message ?? 'missing variant'));
+  ids.variants.push(emptyVariant.id);
+  await must(await admin.from('inventory').insert({ variant_id: emptyVariant.id, quantity_on_hand: 0, quantity_reserved: 0 }), 'create zero-stock inventory fixture');
+
   const memberA = await createMember('kp-order-member-a');
   const memberB = await createMember('kp-order-member-b');
   const cartA = await must(await memberA.client.rpc('kp_cart_add_item', {
@@ -111,7 +118,34 @@ try {
   assert.equal(expiredOrder.status, 'expired', 'order expires after its final live reservation is released');
   assert.equal(expiredOrder.payment_status, 'unpaid', 'expiry does not imply payment');
 
-  console.log('PASS: concurrent last-unit reservation, single-winner stock guard, idempotent replay, and service-role expiry/release runtime journey.');
+  // A multi-line order must roll back its earlier successful reservation when a later line is out of stock.
+  const memberC = await createMember('kp-order-member-c');
+  const firstLine = await must(await memberC.client.rpc('kp_cart_add_item', {
+    p_product_id: product.id, p_variant_id: variant.id, p_quantity: 1,
+  }), 'add available first line to atomic rollback cart');
+  const secondLine = await must(await memberC.client.rpc('kp_cart_add_item', {
+    p_product_id: product.id, p_variant_id: emptyVariant.id, p_quantity: 1,
+  }), 'add unavailable second line to atomic rollback cart');
+  assert.equal(firstLine[0].cart_id, secondLine[0].cart_id, 'both lines belong to one active cart');
+  ids.carts.push(firstLine[0].cart_id);
+  const rollbackAttempt = await memberC.client.rpc('kp_order_create_pickup', {
+    p_idempotency_key: 'pickup-atomic-rollback-' + randomUUID(),
+  });
+  assert(rollbackAttempt.error, 'multi-line order fails when its later line has no stock');
+  const rollbackStock = await must(await admin.from('inventory').select('variant_id,quantity_reserved')
+    .in('variant_id', [variant.id, emptyVariant.id]), 'verify atomic stock rollback');
+  assert.equal(rollbackStock.find(x => x.variant_id === variant.id).quantity_reserved, 0,
+    'earlier line reservation rolls back when a later line fails');
+  assert.equal(rollbackStock.find(x => x.variant_id === emptyVariant.id).quantity_reserved, 0,
+    'unavailable line never increments reserved stock');
+  const rollbackCart = await must(await admin.from('kp_carts').select('status')
+    .eq('id', firstLine[0].cart_id).single(), 'verify failed order leaves cart active');
+  assert.equal(rollbackCart.status, 'active', 'failed multi-line order does not convert the cart');
+  const rollbackOrders = await must(await admin.from('kp_orders').select('id')
+    .eq('customer_user_id', memberC.user.id), 'verify failed order leaves no order');
+  assert.equal(rollbackOrders.length, 0, 'failed multi-line order leaves no partial order');
+
+  console.log('PASS: last-unit concurrency, idempotent replay, expiry/release, and multi-line atomic rollback runtime journeys.');
 } finally {
   if (ids.orders.length) {
     await admin.from('kp_inventory_reservations').delete().in('order_id', ids.orders);
