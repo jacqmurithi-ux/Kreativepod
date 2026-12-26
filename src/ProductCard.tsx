@@ -13,12 +13,13 @@ export type MarketplaceProduct = {
 type ProductCardProps = {
   product: MarketplaceProduct;
   creatorName: string;
+  creatorSlug?: string;
   isSaved: boolean;
   onOpen: () => void;
   onToggleSaved: () => void;
 };
 
-export default function ProductCard({ product, creatorName, isSaved, onOpen, onToggleSaved }: ProductCardProps) {
+export default function ProductCard({ product, creatorName, creatorSlug, isSaved, onOpen, onToggleSaved }: ProductCardProps) {
   function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
     if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
       event.preventDefault();
@@ -41,7 +42,7 @@ export default function ProductCard({ product, creatorName, isSaved, onOpen, onT
         <strong>{product.currency} {(product.base_price_minor / 100).toFixed(2)}</strong>
         <button className="save-product-button" type="button" aria-pressed={isSaved} onClick={event => { event.stopPropagation(); onToggleSaved(); }}>{isSaved ? 'Saved ♥' : '♡ Save'}</button>
       </div>
-      <button className="product-details-link" type="button" onClick={event => { event.stopPropagation(); onOpen(); }}>View product ↗</button>
+      <div className="product-card-links"><button className="product-details-link" type="button" onClick={event => { event.stopPropagation(); onOpen(); }}>View product ↗</button>{creatorSlug && <a className="ask-creator-link" href={`#creator/${creatorSlug}`} onClick={event => event.stopPropagation()}>Ask the creator</a>}</div>
     </div>
   </article>;
 }
