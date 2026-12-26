@@ -26,6 +26,7 @@ async function createFixture() {
   const createdUserIds = [];
   const createdProductIds = [];
   const createdObjectPaths = [];
+  const createdPublicObjectPaths = [];
   const createdNotificationIds = [];
   const objectBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b49444154789c636000020000050001a5f645400000000049454e44ae426082', 'hex');
   const objectFileName = 'kp-recovery-' + suffix + '.png';
@@ -123,7 +124,7 @@ async function createFixture() {
       createdNotificationIds,
     };
     await writeFile(manifestPath, JSON.stringify(manifest, null, 2), { mode: 0o600 });
-    console.log('Created recovery fixtures: 2 Auth users, creator membership/profile, 2 products, variant, inventory, media metadata, saved product, notification and 1 private Storage object.');
+    console.log('Created recovery fixtures: 2 Auth users, creator membership/profile, 2 products, variant, inventory, private and public media metadata/objects, saved product and notification.');
   } catch (error) {
     for (const path of createdObjectPaths) await admin.storage.from('kp-product-media').remove([path]).catch(() => {});
     for (const path of createdPublicObjectPaths) await admin.storage.from('kp-product-media-public').remove([path]).catch(() => {});
