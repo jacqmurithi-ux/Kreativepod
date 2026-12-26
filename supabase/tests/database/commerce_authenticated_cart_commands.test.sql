@@ -9,7 +9,7 @@ select ok(has_function_privilege('authenticated','public.kp_cart_add_item(uuid,u
 select ok(has_function_privilege('authenticated','public.kp_cart_set_quantity(uuid,integer)','EXECUTE'),'authenticated users can change their own cart quantity');
 select ok(has_function_privilege('authenticated','public.kp_cart_remove_item(uuid)','EXECUTE'),'authenticated users can remove their own cart item');
 select ok(not has_function_privilege('anon','public.kp_cart_add_item(uuid,uuid,integer)','EXECUTE'),'anonymous users cannot add cart items');
-select ok(not has_function_privilege('public','public.kp_cart_add_item(uuid,uuid,integer)','EXECUTE'),'PUBLIC cannot execute add-to-cart');
+select ok(not exists (select 1 from pg_proc p cross join lateral aclexplode(coalesce(p.proacl, acldefault('f', p.proowner))) a where p.oid='public.kp_cart_add_item(uuid,uuid,integer)'::regprocedure and a.grantee=0 and a.privilege_type='EXECUTE'),'PUBLIC cannot execute add-to-cart');
 
 select ok((select prosecdef from pg_proc where oid='public.kp_cart_add_item(uuid,uuid,integer)'::regprocedure),'add-to-cart is a controlled security-definer function');
 select ok((select prosecdef from pg_proc where oid='public.kp_cart_set_quantity(uuid,integer)'::regprocedure),'quantity change is a controlled security-definer function');
