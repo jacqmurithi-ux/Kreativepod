@@ -263,9 +263,44 @@ This matrix is the table-creation and constraint-order checklist derived from th
 - `kp_order_items.discount_policy_id` points forward to Wave 8. Its FK must be added only after `kp_creator_discount_policies` exists; do not omit the FK or create a fake placeholder table in Wave 2.
 - The accepted quote cycle is exact and ordered: UNIQUE `kp_production_quotes(production_job_id,id)`, then FK `kp_production_jobs(id,accepted_quote_id)` → `kp_production_quotes(production_job_id,id)`.
 - Required parent candidate keys are: existing `products(id,creator_id)`, `product_variants(id,product_id)`; new `kp_order_items(id,creator_id)`, `kp_creator_financial_accounts(id,creator_id)`, `kp_payment_attempts(id,order_id)`, and `kp_production_quotes(production_job_id,id)`. The exact child tuple and null semantics must be reviewed before implementation.
-- Baseline table 44 describes an `order_id` allocation snapshot and composite `(payment_attempt_id,order_id)` FK but omits `order_id` from its column list. This is a baseline defect, not something a migration author may silently repair. Correct the baseline and re-review it before SQL is drafted.
+- Baseline table 44 describes an `order_id` allocation snapshot and composite `(payment_attempt_id,order_id)` FK but omits `order_id` from its column list. This is a baseline defect, not something a migration author may silently repair. The payment-attempt supporting key `UNIQUE(id,order_id)` is already specified in table 5; the table 44 child column omission still requires a baseline correction and independent review before SQL is drafted.
 - Several definitions name auth actor FKs without specifying ON DELETE behavior. The matrix marks these unresolved rather than inventing actions. Resolve every marked action in the baseline before migration authoring.
 - A table/constraint inventory generated from the approved baseline must be compared against this matrix in CI; any unlisted or extra FK is a hard failure.
+
+## 4.3 Read-only hosted catalogue preflight — evidence and outcome
+
+A read-only query was run against isolated project `jkrpqmijurfhmdeyjcmm` only, using PostgreSQL 17.12. No DDL, DML, grants, policy changes, migrations or writes were issued. The legacy Timau Union FC project was not queried.
+
+Observed results:
+
+| Check | Observed result | Gate interpretation |
+|---|---|---|
+| Server identity | PostgreSQL 17.12; database `postgres`; role `postgres` | Version compatible with PG17 design target; hosted project is not a disposable test DB |
+| Required existing relations | `products`, `product_variants`, `creator_memberships`, `inventory` present | Catalogue prerequisite tables exist |
+| Row counts | 2 products, 2 variants, 2 creator memberships | Counts are snapshot evidence only |
+| Duplicate candidate pairs | 0 duplicate `products(id,creator_id)`; 0 duplicate `product_variants(id,product_id)` | Data currently permits those candidate keys |
+| Orphan/null ownership | 0 null product creator IDs; 0 product creator IDs without membership; 0 null variant product IDs; 0 variants without product | Existing ownership references are clean in this snapshot |
+| Existing unique keys | Products PK `(id)`, UNIQUE `(creator_id,slug)`; variants PK `(id)`, UNIQUE `(product_id,sku)` | Neither required composite key exists yet |
+| Existing referencing FKs | `product_variants.product_id` → products CASCADE; `inventory.variant_id` → variants CASCADE; `product_media.product_id`, `product_review_events.product_id`, `member_saved_products.product_id` → products CASCADE | Preserve all dependencies; no constraint drops or delete-action changes |
+| Existing RLS | RLS enabled on memberships, products, variants and inventory; FORCE RLS false | Preserve current policies and grants |
+| Existing commerce objects | No `kp_*` tables, views, routines or types found in public | No public namespace collision found at query time |
+| Existing inventory invariants | PK on variant; CHECK on on-hand >= 0 and 0 <= reserved <= on-hand | Preserve exact stock constraints and existing policies |
+| Migration history | `supabase_migrations.schema_migrations` exists | Capture version/name/checksum in disposable test evidence before implementation |
+
+The candidate pair checks are **PASS for current data only**, not authorization to add keys. The hosted isolated project is not disposable and must not be used for migration execution or destructive testing. Repeat the preflight against a disposable clone immediately before any separately approved migration, including FK dependencies, key validity, exact types, RLS policies, grants and migration checksums.
+
+### 4.4 Baseline defects and unresolved schema-freeze blockers discovered during reconciliation
+
+1. **Table 44 missing `order_id`:** its FK design requires `(payment_attempt_id,order_id)` and the order snapshot, but the column list omits `order_id`. Add the column and explicit order FK to the baseline; then re-check allocation uniqueness and consistency.
+2. **Table 37 missing its referenced unique key:** job table 34 requires quote key `(production_job_id,id)`, but table 37 currently states only `UNIQUE(production_job_id,quote_version)`. Add the exact composite unique key to the baseline. The deferred job FK must target that exact ordered key.
+3. **Digital asset composite ownership:** table 38 has independent product, variant and creator FKs in its column list, while the dependency matrix calls for composite product/creator and variant/product ownership. Add matching candidate parent keys and exact child tuples to the baseline; do not leave composite ownership only in prose.
+4. **Entitlement composite ownership:** table 39 requires order-item/creator and digital-asset/creator consistency, but the digital asset definition must expose a matching `(id,creator_id)` key and order item must have `(id,creator_id)`. State nullable customer identity FK action and XOR semantics explicitly.
+5. **Payout/fee/earning account consistency:** confirm `kp_creator_financial_accounts(id,creator_id)` is a required parent key and each child uses the same ordered columns; table 26's nullable `order_item_id` requires an explicit MATCH SIMPLE/nullability rule.
+6. **FK delete actions are incomplete:** several auth actor references and some commerce FKs are described without ON DELETE behavior. Resolve every one in the baseline. Do not infer SET NULL or RESTRICT during implementation.
+7. **Provider-charge allocation consistency:** table 44 must include `order_id` and reconcile it to the payment attempt's order through the composite FK; do not permit a separate order FK that can point to a different order.
+8. **Wave graph correction:** fulfilments precede fulfilment items, which precede handoffs. The revised wave ordering now reflects these parents.
+
+Until these schema defects/ambiguities are fixed in the authoritative baseline and independently reviewed, PR #16 remains a plan proposal, not an approval to draft SQL. Catalogue preflight data cleanliness does not waive these blockers.
 
 ## 5. Cross-migration implementation rules
 
