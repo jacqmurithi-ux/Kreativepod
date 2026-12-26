@@ -4,6 +4,7 @@ import CreatorPortal from './CreatorPortal';
 import MemberExperience from './MemberExperience';
 import ProductCard from './ProductCard';
 import CreatorDirectory, { CreatorProfilePage, type PublicCreator } from './CreatorDirectory';
+import CartPanel, { AddToCartButton } from './CommerceCart';
 
 const categories = ['All work', 'Art & prints', 'Fashion', 'Home & living', 'Digital', 'Accessories'];
 type CatalogueCategory = { id: string; name: string; slug: string };
@@ -12,7 +13,7 @@ type CatalogueProduct = { id: string; creator_id: string; category_id: string | 
 export default function App() {
   const [query, setQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('All work');
-  const [cartCount] = useState(0);
+  const [cartCount, setCartCount] = useState(0);
   const [savedProductIds, setSavedProductIds] = useState<string[]>([]);
   const [catalogueProducts, setCatalogueProducts] = useState<CatalogueProduct[]>([]);
   const [selectedProduct, setSelectedProduct] = useState<CatalogueProduct | null>(null);
@@ -202,7 +203,8 @@ export default function App() {
           {catalogueLoading ? <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">THE MARKETPLACE</p><h3>Finding good things…</h3><p>Loading published products from the shared catalogue.</p></div> : visibleProducts.length > 0 ? <div className="marketplace-grid">{visibleProducts.map(product => <ProductCard key={product.id} product={product} creatorName={creatorNames[product.creator_id] ?? 'Independent creator'} isSaved={savedProductIds.includes(product.id)} onOpen={() => setSelectedProduct(product)} onToggleSaved={() => void toggleSavedProduct(product.id)} />)}</div> : <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">A FRESH CANVAS</p><h3>{searchLabel}</h3><p>{catalogueProducts.length ? 'No published products match this search or category yet.' : 'The shared catalogue is ready for approved creators. Products will appear here once they are published.'}</p><span className="status-note">{activeCategory} · {catalogueProducts.length} published products</span></div>}
         </section>
 
-        {selectedProduct && <div className="product-dialog-backdrop" onClick={() => setSelectedProduct(null)}><section className="product-dialog" role="dialog" aria-modal="true" aria-labelledby="product-dialog-title" onClick={event => event.stopPropagation()}><button className="product-dialog-close" type="button" aria-label="Close product details" onClick={() => setSelectedProduct(null)}>×</button><p className="eyebrow">CREATIVE GOODS</p><p className="marketplace-creator">{creatorNames[selectedProduct.creator_id] ?? 'Independent creator'}</p><h2 id="product-dialog-title">{selectedProduct.name}</h2><p>{selectedProduct.description || 'Thoughtfully made by an independent creator.'}</p><div className="product-dialog-meta"><strong>{selectedProduct.currency} {(selectedProduct.base_price_minor / 100).toFixed(2)}</strong><span>{selectedProduct.product_type === 'digital' ? 'Digital product' : 'Physical product'}</span></div><p className="product-dialog-note">Ordering is not yet available. Checkout, payments and fulfilment remain disabled.</p><button className="primary-button" type="button" onClick={() => setSelectedProduct(null)}>Back to marketplace</button></section></div>}
+        {selectedProduct && <div className="product-dialog-backdrop" onClick={() => setSelectedProduct(null)}><section className="product-dialog" role="dialog" aria-modal="true" aria-labelledby="product-dialog-title" onClick={event => event.stopPropagation()}><button className="product-dialog-close" type="button" aria-label="Close product details" onClick={() => setSelectedProduct(null)}>×</button><p className="eyebrow">CREATIVE GOODS</p><p className="marketplace-creator">{creatorNames[selectedProduct.creator_id] ?? 'Independent creator'}</p><h2 id="product-dialog-title">{selectedProduct.name}</h2><p>{selectedProduct.description || 'Thoughtfully made by an independent creator.'}</p><div className="product-dialog-meta"><strong>{selectedProduct.currency} {(selectedProduct.base_price_minor / 100).toFixed(2)}</strong><span>{selectedProduct.product_type === 'digital' ? 'Digital product' : 'Physical product'}</span></div><AddToCartButton productId={selectedProduct.id} />
+          <p className="product-dialog-note">Adding to your bag is available for signed-in members. Checkout, payments and fulfilment remain disabled.</p><button className="primary-button" type="button" onClick={() => setSelectedProduct(null)}>Back to marketplace</button></section></div>}
 
         <section className="creator-directory-section" id="creators">
           {selectedCreator ? <CreatorProfilePage creator={selectedCreator} products={selectedCreatorProducts} onBack={() => { window.location.hash = 'creators'; }} onOpenProduct={(product) => setSelectedProduct(catalogueProducts.find(row => row.id === product.id) ?? null)} /> : <CreatorDirectory creators={creatorProfiles} />}
@@ -240,6 +242,8 @@ export default function App() {
         </section>
 
         {authenticated && <><MemberExperience /><CreatorPortal /></>}
+
+        <CartPanel onCountChange={setCartCount} />
 
         <section className="how-section" id="how-it-works"><p className="eyebrow">SIMPLE BY DESIGN</p><div className="how-grid"><div><span>01</span><h3>Discover</h3><p>Explore one shared collection of independent creativity.</p></div><div><span>02</span><h3>Choose</h3><p>Find physical and digital products from creators you love.</p></div><div><span>03</span><h3>Checkout together</h3><p>A single marketplace checkout is planned. Ordering is not yet available.</p></div></div></section>
       </main>
