@@ -208,12 +208,12 @@ No blanket grant to `authenticated` or `service_role` should be used as a shortc
 
 ## 4.1 Mechanically reconciled FK dependency matrix
 
-This matrix is the table-creation and constraint-order checklist derived from the 44-table definitions at the baseline commit. “External” means an existing Supabase/catalogue/auth table, not a commerce table. All delete actions below follow the baseline's explicit actions; where a definition says only “FK” without spelling out an action, the action is a freeze blocker and must be made explicit in the final schema before SQL is written. Create base tables in the listed wave; add only the specifically identified cross-wave/cyclic FKs in the deferred constraint pass. The matrix is not authorization to implement.
+This matrix is the table-creation and constraint-order checklist derived from the 44-table definitions at the baseline commit. “External” means an existing Supabase/catalogue/auth table, not a commerce table. All required parent references use ON DELETE RESTRICT; nullable audit actor references use ON DELETE SET NULL, as specified in baseline section 6.10. Create base tables in the listed wave; add only the specifically identified cross-wave/cyclic FKs in the deferred constraint pass. The matrix is not authorization to implement.
 
 | Child table | Referenced parent(s) and key | Delete action / required supporting key | Create wave | FK timing |
 |---|---|---|---:|---|
 | 1 `kp_carts` | `auth.users(id)` | SET NULL; PK | 2 | Inline |
-| 2 `kp_cart_items` | `kp_carts(id)`, `public.products(id)`, `public.product_variants(id)` | CASCADE to cart; RESTRICT to catalogue; variant/product ownership must be checked (composite product key prerequisite if enforced declaratively) | 2 | Inline base FKs; composite ownership after Wave 0 |
+| 2 `kp_cart_items` | `kp_carts(id)`, `public.products(id)`, `public.product_variants(id)` | CASCADE to cart; RESTRICT to catalogue; composite (variant_id,product_id) proves variant belongs to product | 2 | Inline base FKs; composite ownership after Wave 0 |
 | 3 `kp_orders` | `auth.users(id)` | SET NULL; PK | 2 | Inline |
 | 4 `kp_order_items` | `kp_orders(id)`, `creator_memberships(user_id)`, `public.products(id,creator_id)`, `public.product_variants(id,product_id)`, `kp_creator_discount_policies(id)` | RESTRICT for order/catalogue/creator/policy; candidate UNIQUE `products(id,creator_id)`, `product_variants(id,product_id)`; child UNIQUE `(id,creator_id)` | 2 | Base FKs inline; discount-policy FK deferred to Wave 8; composite FKs after Wave 0 |
 | 5 `kp_payment_attempts` | `kp_orders(id)` | RESTRICT; UNIQUE `(id,order_id)` for dependent composite FK | 2 | Inline |
@@ -221,15 +221,15 @@ This matrix is the table-creation and constraint-order checklist derived from th
 | 7 `kp_inventory_reservations` | `kp_orders(id)`, `kp_order_items(id)`, `public.product_variants(id)` | RESTRICT | 4 | Inline after Wave 2 |
 | 8 `kp_fulfilments` | `kp_orders(id)`, `creator_memberships(user_id)`, `kp_fulfilment_providers(id)`, `kp_fulfilment_locations(id)` | RESTRICT | 3 | Inline after Wave 1/2 |
 | 9 `kp_fulfilment_items` | `kp_fulfilments(id)`, `kp_order_items(id)` | RESTRICT; UNIQUE `(fulfilment_id,order_item_id)` | 3 | Inline after fulfilments and Wave 2 |
-| 10 `kp_refunds` | `kp_orders(id)`, `kp_payment_attempts(id)`, `auth.users(id)` requester/approver | RESTRICT to order/payment; actor action must be explicit in final FK DDL | 4 | Inline after Wave 2 |
+| 10 `kp_refunds` | `kp_orders(id)`, `kp_payment_attempts(id)`, `auth.users(id)` requester/approver | RESTRICT to order/payment; RESTRICT including requester/approver; composite payment/order key | 4 | Inline after Wave 2 |
 | 11 `kp_refund_items` | `kp_refunds(id)`, `kp_order_items(id)` | RESTRICT; UNIQUE `(refund_id,order_item_id)` | 4 | Inline |
 | 12 `kp_ledger_accounts` | `creator_memberships(user_id)` owner | RESTRICT; NULL-safe system-account uniqueness strategy | 1 | Inline |
-| 13 `kp_ledger_transactions` | Self `kp_ledger_transactions(id)`; `auth.users(id)` creator | RESTRICT for reversal; actor action explicit before SQL | 5 | Inline self-FK |
+| 13 `kp_ledger_transactions` | Self `kp_ledger_transactions(id)`; `auth.users(id)` creator | RESTRICT for reversal; SET NULL for nullable created_by | 5 | Inline self-FK |
 | 14 `kp_ledger_entries` | `kp_ledger_transactions(id)`, `kp_ledger_accounts(id)`, `creator_memberships(user_id)` | RESTRICT | 5 | Inline |
 | 15 `kp_commission_policies` | `auth.users(id)` created/approved by | RESTRICT | 1 | Inline; dormant |
 | 16 `kp_commission_entries` | `kp_order_items(id)`, `creator_memberships(user_id)`, `kp_commission_policies(id)`, `kp_ledger_transactions(id)` | RESTRICT | 5 | Inline; dormant |
 | 17 `kp_payout_destinations` | `kp_creator_financial_accounts(id)` | RESTRICT | 6 | Inline after Wave 5 |
-| 18 `kp_payout_batches` | `auth.users(id)` created/approved by | Actor delete action must be explicit before SQL | 6 | Inline |
+| 18 `kp_payout_batches` | `auth.users(id)` created/approved by | RESTRICT for both nullable audit actors | 6 | Inline |
 | 19 `kp_payout_items` | `kp_payout_batches(id)`, `kp_creator_financial_accounts(id,creator_id)`, `creator_memberships(user_id)`, `kp_payout_destinations(id)`, `kp_ledger_transactions(id)` | RESTRICT; add UNIQUE `kp_creator_financial_accounts(id,creator_id)` and composite child FK | 6 | Inline basic FKs; composite after account key exists |
 | 20 `kp_idempotency_keys` | `auth.users(id)` actor | SET NULL | 1 | Inline |
 | 21 `kp_outbox_events` | No FK for polymorphic aggregate source | No polymorphic FK; UNIQUE event key | 1 | No FK |
@@ -239,13 +239,13 @@ This matrix is the table-creation and constraint-order checklist derived from th
 | 25 `kp_creator_financial_accounts` | `creator_memberships(user_id)` | RESTRICT; UNIQUE `(id,creator_id)` supporting key | 5 | Inline |
 | 26 `kp_creator_earning_entries` | `kp_creator_financial_accounts(id,creator_id)`, `kp_order_items(id,creator_id)`, `kp_ledger_transactions(id)`, self `kp_creator_earning_entries(id)` | RESTRICT; add UNIQUE `(id,creator_id)` to account and order item; nullable item composite FK semantics must be explicit | 5 | Base FKs inline; composite after parent keys |
 | 27 `kp_creator_balance_snapshots` | `kp_creator_financial_accounts(id)` | RESTRICT | 5 | Inline |
-| 28 `kp_creator_earning_events` | `kp_creator_earning_entries(id)`, `auth.users(id)` actor | RESTRICT entry; actor action explicit before SQL | 5 | Inline |
+| 28 `kp_creator_earning_events` | `kp_creator_earning_entries(id)`, `auth.users(id)` actor | RESTRICT entry; SET NULL actor | 5 | Inline |
 | 29 `kp_payout_events` | `kp_payout_batches(id)`, `kp_payout_items(id)`, `auth.users(id)` actor | RESTRICT parents; actor action explicit before SQL | 6 | Inline |
 | 30 `kp_fulfilment_providers` | Marketplace-admin actor `auth.users(id)` | RESTRICT | 1 | Inline |
 | 31 `kp_fulfilment_locations` | `kp_fulfilment_providers(id)`; optional owner `creator_memberships(user_id)` | RESTRICT | 3 | Inline |
 | 32 `kp_provider_services` | `kp_fulfilment_providers(id)` | RESTRICT | 3 | Inline |
 | 33 `kp_product_fulfilment_options` | `public.products(id,creator_id)`, `kp_provider_services(id)`, `kp_fulfilment_locations(id)`, creator membership | RESTRICT; catalogue composite key prerequisite | 3 | Inline base FKs; product/creator composite after Wave 0 |
-| 34 `kp_production_jobs` | `kp_order_items(id,creator_id)`, `kp_fulfilment_providers(id)`, `kp_provider_services(id)`, `kp_production_quotes(production_job_id,id)` | RESTRICT; order-item UNIQUE `(id,creator_id)`; quote UNIQUE `(production_job_id,id)) | 3 | Base job FKs inline; accepted-quote cycle deferred until both job and quote tables exist |
+| 34 `kp_production_jobs` | `kp_order_items(id,creator_id)`, `kp_fulfilment_providers(id)`, `kp_provider_services(id)`, `kp_production_quotes(production_job_id,id)` | RESTRICT; order-item UNIQUE `(id,creator_id)`; quote UNIQUE `(production_job_id,id)` | 3 | Base job FKs inline; accepted-quote cycle deferred until both job and quote tables exist |
 | 35 `kp_fulfilment_handoffs` | `kp_fulfilments(id)`, `kp_fulfilment_items(id)`, `kp_production_jobs(id)`, typed creator/provider/location/customer/auth parties | RESTRICT | 3 | Inline only after tables 8, 9 and 34 exist |
 | 36 `kp_provider_staff_memberships` | `kp_fulfilment_providers(id)`, `auth.users(id)` staff/inviter/activator | RESTRICT | 3 | Inline after Wave 1 |
 | 37 `kp_production_quotes` | `kp_production_jobs(id)`, `auth.users(id)` submitter/decision actor | RESTRICT; UNIQUE `(production_job_id,id)` required for job's accepted-quote FK | 3 | Inline job FK; supporting composite unique key before deferred cycle closure |
@@ -255,7 +255,7 @@ This matrix is the table-creation and constraint-order checklist derived from th
 | 41 `kp_creator_discount_policies` | `creator_memberships(user_id)`, `public.products(id,creator_id)`, `auth.users(id)` creator/approver | RESTRICT; product/creator composite key from Wave 0 | 8 | Inline base FKs; product ownership composite after Wave 0 |
 | 42 `kp_platform_fee_policies` | `auth.users(id)` creator/approver | RESTRICT | 1 | Inline; no active policy seed |
 | 43 `kp_platform_fee_entries` | `kp_order_items(id,creator_id)`, `kp_creator_financial_accounts(id,creator_id)`, `kp_platform_fee_policies(id)`, `kp_ledger_transactions(id)` | RESTRICT; composite parent unique keys required | 8 | Base FKs inline; composite FKs after parent keys |
-| 44 `kp_provider_charge_allocations` | `kp_payment_attempts(id,order_id)`, `kp_order_items(id,creator_id)`, `kp_orders(id)`, `creator_memberships(user_id)`, `kp_ledger_transactions(id)` | RESTRICT; payment attempt UNIQUE `(id,order_id)`; order item UNIQUE `(id,creator_id)`; baseline's required `order_id` allocation column must be added to its column definition before schema freeze | 8 | Base FKs inline; composite payment/order and item/creator FKs deferred |
+| 44 `kp_provider_charge_allocations` | `kp_payment_attempts(id,order_id)`, `kp_order_items(id,creator_id)`, `kp_orders(id)`, `creator_memberships(user_id)`, `kp_ledger_transactions(id)` | RESTRICT; payment attempt UNIQUE `(id,order_id)`; order item UNIQUE `(id,creator_id)`; order_id is present; composite payment/order and item/creator FKs | 8 | Base FKs inline; composite payment/order and item/creator FKs deferred |
 
 ### 4.2 FK graph findings and stop conditions
 
