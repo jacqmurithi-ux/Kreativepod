@@ -116,6 +116,8 @@ No production deployment, hosted Supabase migration/write, DNS change, live paym
 ## Release and recovery documentation
 
 - [Architecture decisions](docs/architecture/decisions.md)
+- [Creator revenue model](docs/architecture/creator-revenue-model.md)
+- [Consolidated 43-table commerce schema baseline and invariant matrix](docs/architecture/commerce-schema-baseline-44-tables.md)
 - [Implementation and release gates](docs/architecture/release-gates.md)
 - [Release-readiness assessment](docs/operations/release-readiness.md)
 - [Recovery and rollback runbook](docs/operations/recovery-runbook.md)
