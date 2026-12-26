@@ -268,6 +268,29 @@ export default function CreatorPortal() {
     if (!error) await loadPortal();
   }
 
+  async function publishExistingProductImages() {
+    if (!supabase || !isAdmin) return;
+    setMessage('Preparing photos for existing published products…');
+    const { data: published, error: productsError } = await supabase.from('products').select('id').eq('status', 'published');
+    if (productsError) { setMessage(productsError.message); return; }
+    const productIds = (published ?? []).map(row => row.id);
+    if (!productIds.length) { setMessage('There are no published products to update.'); return; }
+    const { data: rows, error: mediaError } = await supabase.from('product_media').select('storage_path').in('product_id', productIds);
+    if (mediaError) { setMessage(mediaError.message); return; }
+    let copied = 0;
+    for (const row of rows ?? []) {
+      const { data: signed, error: signedError } = await supabase.storage.from(MEDIA_BUCKET).createSignedUrl(row.storage_path, 300);
+      if (signedError || !signed?.signedUrl) { setMessage(signedError?.message ?? 'Could not read an existing product photo.'); return; }
+      const response = await fetch(signed.signedUrl);
+      if (!response.ok) { setMessage('Could not read an existing product photo.'); return; }
+      const blob = await response.blob();
+      const { error: uploadError } = await supabase.storage.from('kp-product-media-public').upload(row.storage_path, blob, { contentType: blob.type || 'image/jpeg', upsert: true });
+      if (uploadError) { setMessage(uploadError.message); return; }
+      copied += 1;
+    }
+    setMessage(copied ? `Published ${copied} existing product photo copies. Private originals remain unchanged.` : 'No product photos were found on existing published products.');
+  }
+
   async function changeCreatorAccess(creator: CreatorSummary) {
     if (!supabase) return;
     const action = creator.status === 'active' ? 'suspend_creator_membership' : 'reactivate_creator_membership';
@@ -435,6 +458,11 @@ export default function CreatorPortal() {
           {!notification.read_at && <button className="portal-quiet-button" onClick={() => void markNotificationRead(notification)}>Mark read</button>}
         </article>)}
         <p className="portal-footnote">Notifications are private to the signed-in account. Creator approval and access changes create in-app notices from audited events; external delivery is not enabled.</p>
+      </div>
+      <div className="admin-panel">
+        <div className="portal-subheading"><div><p className="eyebrow">STOREFRONT IMAGES</p><h3>Existing published product photos</h3></div></div>
+        <p className="portal-intro">Copy approved product photos into the public storefront bucket. Private originals are retained; only already-published products are included.</p>
+        <button className="portal-primary" type="button" onClick={() => void publishExistingProductImages()}>Prepare existing product photos</button>
       </div>
       <div className="admin-panel">
         <div className="portal-subheading"><div><p className="eyebrow">PRODUCT MODERATION</p><h3>Products awaiting review</h3></div><span className="portal-count">{reviewProducts.length} pending</span></div>
