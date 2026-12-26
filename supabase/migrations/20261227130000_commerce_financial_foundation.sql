@@ -178,6 +178,13 @@ create index kp_creator_discount_product_status_idx
   on public.kp_creator_discount_policies(product_id, status, effective_from desc)
   where product_id is not null;
 
+-- The policy registry is defined in this migration wave, so attach the deferred
+-- order-item policy reference only after its composite candidate key exists.
+alter table public.kp_order_items
+  add constraint kp_order_items_discount_policy_creator_fk
+  foreign key (discount_policy_id, creator_id)
+  references public.kp_creator_discount_policies(id, creator_id) on delete restrict;
+
 create table public.kp_platform_fee_policies (
   id uuid primary key default gen_random_uuid(),
   policy_key text not null,
