@@ -21,6 +21,7 @@ select ok(not has_table_privilege('authenticated','public.kp_creator_earning_ent
 select ok(not has_table_privilege('authenticated','public.kp_platform_fee_entries','INSERT'),'clients cannot assess platform fees');
 select ok(not has_table_privilege('authenticated','public.kp_commission_entries','INSERT'),'clients cannot post commission');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_ledger_entries'::regclass and conname='kp_ledger_entries_pkey'),'ledger entries have primary key');
+select ok(exists(select 1 from pg_constraint where conrelid='public.kp_ledger_entries'::regclass and conname='kp_ledger_entries_account_creator_fk'),'creator-attributed ledger entries match account ownership');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_creator_earning_entries'::regclass and conname='kp_creator_earning_account_creator_fk'),'earning account belongs to creator');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_platform_fee_entries'::regclass and conname='kp_platform_fee_account_creator_fk'),'fee account belongs to creator');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_platform_fee_entries'::regclass and conname='kp_platform_fee_one_per_item_uq'),'platform fee assessed at most once per item');
