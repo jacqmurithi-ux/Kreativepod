@@ -668,7 +668,23 @@ The matrix below is normative for review. Test IDs are required future acceptanc
 | 40 | kp_digital_access_events | entitlement RESTRICT; actor SET NULL | UNIQUE(entitlement,request,event_type) | safe customer history; creator aggregate; service insert | append-only; same transaction as transition | DIG-13..16 |
 | 41 | kp_creator_discount_policies | creator/product composite FK RESTRICT; actors auth RESTRICT | partial unique creator-wide/product scope | creator read approved own; admin mutations | draft→approved→suspended/expired; approved immutable | DISC-01..07 |
 | 42 | kp_platform_fee_policies | actor auth RESTRICT | UNIQUE(policy_key,version); no overlapping approved intervals | finance policy admin; creator applicable summary | draft→approved→retired; approved immutable | FEE-01..05 |
-| 43 | kp_platform_fee_entries | order item/policy/account/ledger RESTRICT | UNIQUE(order_item_id); ledger transaction | creator own safe statement; finance read; service insert | one 5% assessment per paid order item after POD cost; append-only | FEE-06..15 |\n| 44 | kp_provider_charge_allocations | payment attempt/order item/creator/ledger RESTRICT | UNIQUE(payment_attempt,order_item); creator/date | creator own safe statement; finance read; service insert | append-only pro-rata actual provider-cost allocation; reversals by adjustment | PCOST-01..08 |
+| 43 | kp_platform_fee_entries | order item/policy/account/ledger RESTRICT | UNIQUE(order_item_id); ledger transaction | creator own safe statement; finance read; service insert | one 5% assessment per paid order item after POD cost; append-only | FEE-06..15 |
+| 44 | kp_provider_charge_allocations | payment attempt/order item/creator/ledger RESTRICT | UNIQUE(payment_attempt,order_item); creator/date | creator own safe statement; finance read; service insert | append-only pro-rata actual provider-cost allocation; reversals by adjustment | PCOST-01..08 |
+
+### 6.9 Existing catalogue prerequisites for composite ownership
+
+The following are required candidate unique keys on the already-existing catalogue tables. They are **design prerequisites only**; do not apply them until the isolated database is checked for duplicates and the migration is separately approved.
+
+| Existing table | Required candidate key | Why it is needed | Required child FK |
+|---|---|---|---|
+| `public.products` | UNIQUE (`id`, `creator_id`) | PostgreSQL needs a matching unique referenced key to enforce product and creator ownership together. | `kp_order_items(product_id, creator_id)`; also digital assets and creator discount policy scopes where applicable. |
+| `public.product_variants` | UNIQUE (`id`, `product_id`) | Enforces that the chosen variant belongs to the selected product. | `kp_order_items(variant_id, product_id)`; cart items and digital assets where variant-scoped. |
+| `kp_order_items` | UNIQUE (`id`, `creator_id`) | Carries the order item's creator boundary into dependent fulfilment, earnings, provider-cost and fee rows. | `kp_creator_earning_entries(order_item_id, creator_id)`, `kp_platform_fee_entries(order_item_id, creator_id)`, and `kp_provider_charge_allocations(order_item_id, creator_id)`. |
+| `kp_production_quotes` | UNIQUE (`id`, `production_job_id`) | Ensures the accepted quote belongs to the same production job. | `kp_production_jobs(accepted_quote_id, id)` to quote `(id, production_job_id)`, or the equivalent ordered composite key. |
+
+For `kp_order_items`, require non-null `creator_id` and `product_id` for catalogue-backed rows. Require `variant_id` when the order was for a variant; allow `variant_id IS NULL` only for a product model that genuinely has no variant. The composite product FK is `(product_id, creator_id) REFERENCES public.products(id, creator_id) ON DELETE RESTRICT`. The variant FK is `(variant_id, product_id) REFERENCES public.product_variants(id, product_id) ON DELETE RESTRICT`. Avoid overlapping constraints with contradictory NULL semantics.
+
+The existing catalogue currently exposes unique `products(creator_id, slug)`, `product_variants(product_id, sku)`, and primary keys on `id`; those do **not** satisfy the composite referenced-key requirement. Add the required candidate keys before commerce FKs are installed. Check duplicates and existing FK dependencies in a read-only preflight first.
 
 ### 7.1 Global security and lifecycle tests
 
