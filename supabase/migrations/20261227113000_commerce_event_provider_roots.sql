@@ -59,7 +59,7 @@ create unique index kp_commerce_audit_request_action_uq
 create table public.kp_fulfilment_providers (
   id uuid primary key default gen_random_uuid(),
   provider_name text not null check (char_length(provider_name) between 1 and 160),
-  provider_name_normalized text generated always as (lower(regexp_replace(trim(provider_name), '[[:space:]]+', ' ', 'g'))) stored,
+  provider_name_normalized text generated always as (lower(btrim(regexp_replace(provider_name, '[[:space:]]+', ' ', 'g')))) stored,
   provider_type text not null
     check (provider_type in ('production','storage','pickup','delivery','digital')),
   status text not null default 'pending'
