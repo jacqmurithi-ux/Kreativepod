@@ -227,13 +227,32 @@ create policy kp_product_fulfilment_options_creator_read on public.kp_product_fu
   for select to authenticated using (creator_id = (select auth.uid()));
 create policy kp_production_jobs_creator_read on public.kp_production_jobs
   for select to authenticated using (creator_id = (select auth.uid()));
+create policy kp_production_jobs_provider_staff_read on public.kp_production_jobs
+  for select to authenticated using (exists (
+    select 1 from public.kp_provider_staff_memberships m
+    where m.provider_id = kp_production_jobs.provider_id
+      and m.user_id = (select auth.uid()) and m.status = 'active'
+  ));
 create policy kp_production_quotes_creator_read on public.kp_production_quotes
   for select to authenticated using (exists (
     select 1 from public.kp_production_jobs j
     where j.id = production_job_id and j.creator_id = (select auth.uid())
   ));
+create policy kp_production_quotes_provider_staff_read on public.kp_production_quotes
+  for select to authenticated using (exists (
+    select 1 from public.kp_production_jobs j
+    join public.kp_provider_staff_memberships m on m.provider_id = j.provider_id
+    where j.id = kp_production_quotes.production_job_id
+      and m.user_id = (select auth.uid()) and m.status = 'active'
+  ));
 create policy kp_fulfilment_handoffs_creator_read on public.kp_fulfilment_handoffs
   for select to authenticated using (creator_id = (select auth.uid()));
+create policy kp_fulfilment_handoffs_provider_staff_read on public.kp_fulfilment_handoffs
+  for select to authenticated using (exists (
+    select 1 from public.kp_provider_staff_memberships m
+    where m.provider_id in (kp_fulfilment_handoffs.from_provider_id, kp_fulfilment_handoffs.to_provider_id)
+      and m.user_id = (select auth.uid()) and m.status = 'active'
+  ));
 
 revoke all on public.kp_customer_addresses, public.kp_order_status_events,
   public.kp_product_fulfilment_options, public.kp_production_jobs,
