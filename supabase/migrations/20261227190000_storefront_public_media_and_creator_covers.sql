@@ -32,7 +32,10 @@ security definer
 set search_path = pg_catalog, public, storage, private
 as $$
 begin
-  if new.status = 'published' and old.status is distinct from 'published' then
+  if new.status = 'published' then
+    if tg_op = 'UPDATE' and old.status = 'published' then
+      return new;
+    end if;
     if not exists (
       select 1
       from public.product_media pm
@@ -54,7 +57,7 @@ revoke all on function private.require_public_product_image_before_publish() fro
 
 drop trigger if exists products_require_public_image_before_publish on public.products;
 create trigger products_require_public_image_before_publish
-  before update of status on public.products
+  before insert or update of status on public.products
   for each row execute function private.require_public_product_image_before_publish();
 
 alter table public.creator_profiles
