@@ -1,0 +1,45 @@
+begin;
+select plan(7);
+
+select ok(exists (
+  select 1 from storage.buckets
+  where id = 'kp-product-media-public' and public = true
+    and file_size_limit = 5242880
+    and allowed_mime_types @> array['image/jpeg','image/png','image/webp','image/avif']
+), 'published product photos use a public image-only bucket');
+
+select ok(exists (
+  select 1 from pg_policies
+  where schemaname = 'storage' and tablename = 'objects'
+    and policyname = 'kp_product_media_public_read'
+    and roles @> array['anon']::name[]
+), 'anonymous visitors can read published product photo copies');
+
+select ok(exists (
+  select 1 from pg_policies
+  where schemaname = 'storage' and tablename = 'objects'
+    and policyname = 'kp_product_media_public_admin_insert'
+    and with_check like '%is_platform_admin%'
+), 'only platform administrators can create public product photo copies');
+
+select ok(exists (
+  select 1 from pg_trigger
+  where tgname = 'products_require_public_image_before_publish'
+    and not tgisinternal
+), 'product publication is guarded by a database trigger');
+
+select ok((select prosecdef from pg_proc
+  where oid = 'private.require_public_product_image_before_publish()'::regprocedure),
+  'publication image guard runs as a security definer');
+
+select ok(position('is_primary' in pg_get_functiondef(
+  'private.require_public_product_image_before_publish()'::regprocedure
+)) > 0 and position('kp-product-media-public' in pg_get_functiondef(
+  'private.require_public_product_image_before_publish()'::regprocedure
+)) > 0, 'publication requires a primary image copy in the public bucket');
+
+select ok(has_column('public', 'creator_profiles', 'cover_path'),
+  'creator profiles support a public cover image path');
+
+select * from finish();
+rollback;
