@@ -1,5 +1,5 @@
 begin;
-select plan(17);
+select plan(18);
 
 select has_table('public','kp_payment_attempts','payment attempt records exist');
 select has_table('public','kp_payment_webhook_events','payment webhook evidence exists');
@@ -14,6 +14,7 @@ select ok(not has_table_privilege('authenticated','public.kp_payment_webhook_eve
 select ok(not has_table_privilege('authenticated','public.kp_idempotency_keys','SELECT'),'clients cannot inspect idempotency records');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_payment_attempts'::regclass and conname='kp_payment_attempts_id_order_uq'),'payment attempt supports order-consistent composite references');
 select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_payment_attempts_provider_reference_uq'),'provider references are unique when present');
+select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_payment_attempts_one_active_order_uq'),'only one active payment attempt per order');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_payment_webhook_events'::regclass and conname='kp_payment_webhook_provider_event_uq'),'provider event delivery is deduplicated');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_idempotency_keys'::regclass and conname='kp_idempotency_scope_key_uq'),'idempotency keys are unique per scope');
 select ok(not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname ilike '%paystack%'),'this wave exposes no payment-provider RPC');
