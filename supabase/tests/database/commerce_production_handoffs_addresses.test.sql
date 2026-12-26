@@ -1,5 +1,5 @@
 begin;
-select plan(27);
+select plan(30);
 
 select has_table('public','kp_customer_addresses','customer address records exist');
 select has_table('public','kp_order_status_events','order status event records exist');
@@ -30,6 +30,10 @@ select ok(exists(select 1 from pg_indexes where schemaname='public' and indexnam
 select ok(not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname ilike '%production_allocate%'),'no production allocator is enabled');
 select ok(not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname ilike '%handoff_confirm%'),'no custody confirmation function is enabled');
 select ok(not exists(select 1 from public.kp_production_jobs),'no production jobs are activated by migration');
+
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_production_jobs'::regclass and polname='kp_production_jobs_provider_staff_read'),'assigned provider staff can read production jobs');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_production_quotes'::regclass and polname='kp_production_quotes_provider_staff_read'),'assigned provider staff can read their submitted quotes');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_fulfilment_handoffs'::regclass and polname='kp_fulfilment_handoffs_provider_staff_read'),'assigned provider staff can read provider handoffs');
 
 select * from finish();
 rollback;
