@@ -23,6 +23,7 @@ type ReviewProduct = { id: string; creator_id: string; name: string; slug: strin
 export default function CreatorPortal() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
+  const [profileLoadIssue, setProfileLoadIssue] = useState('');
   const [userId, setUserId] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
   const [membership, setMembership] = useState('');
@@ -75,12 +76,14 @@ export default function CreatorPortal() {
     setMembership(member?.status ?? '');
     setApplication((ownApplication as Application | null) ?? null);
     if (member?.status === 'active') {
-      const [{ data: creatorProfile }, { data: creatorProducts }] = await Promise.all([
+      const [{ data: creatorProfile, error: creatorProfileError }, { data: creatorProducts, error: creatorProductsError }] = await Promise.all([
         supabase.from('creator_profiles').select('user_id,slug,display_name,bio,avatar_path,cover_path').eq('user_id', user.id).maybeSingle(),
         supabase.from('products').select('id,slug,name,description,product_type,status,currency,base_price_minor,created_at').eq('creator_id', user.id).order('created_at', { ascending: false }),
       ]);
       const p = (creatorProfile as CreatorProfile | null) ?? null;
       setProfile(p);
+      setProfileLoadIssue(creatorProfileError?.message ?? (!p ? 'Your active creator membership has no readable creator profile. Please contact marketplace support; your access has not been changed.' : ''));
+      if (creatorProductsError) setMessage(`Your profile loaded, but products could not be loaded: ${creatorProductsError.message}`);
       const productRows = (creatorProducts as Product[] | null) ?? [];
       setProducts(productRows);
       if (productRows.length) {
@@ -111,7 +114,7 @@ export default function CreatorPortal() {
         setSelectedProductId(''); setVariants([]); setMedia([]);
       }
     } else {
-      setProfile(null); setProducts([]); setVariants([]); setMedia([]); setSelectedProductId('');
+      setProfile(null); setProfileLoadIssue(''); setProducts([]); setVariants([]); setMedia([]); setSelectedProductId('');
     }
     if (adminRow) {
       const [{ data: pending }, { data: memberships }, { data: profiles }, { data: stats }, { data: members }, { data: inbox }, { data: pendingProducts }] = await Promise.all([
@@ -526,6 +529,14 @@ export default function CreatorPortal() {
         </>}
       </div>}
       <div className="portal-notice"><strong>Not enabled yet:</strong> product publishing, public media delivery, checkout, order fulfilment, earnings, commissions and payouts. Products remain drafts or pending review.</div>
+    </div>}
+
+    {membership === 'active' && !profile && <div className="application-state" role="status">
+      <p className="eyebrow">CREATOR ACCESS ACTIVE</p>
+      <h3>Your workspace could not finish loading.</h3>
+      <p>{profileLoadIssue || 'Your creator membership is active, but the matching profile is unavailable. Your access has not been changed.'}</p>
+      <p>Try loading the workspace again. If this continues, the platform team must check the creator profile record and its read permissions.</p>
+      <button className="portal-primary" type="button" onClick={() => void loadPortal()}>Retry workspace</button>
     </div>}
 
     {!isAdmin && membership !== 'active' && <div className="application-state">
