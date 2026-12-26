@@ -1,5 +1,5 @@
 begin;
-select plan(23);
+select plan(22);
 
 select has_table('public','kp_fulfilments','fulfilment groups exist');
 select has_table('public','kp_fulfilment_items','fulfilment item allocations exist');
