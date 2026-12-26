@@ -47,13 +47,14 @@ The recovery rehearsal has not been run. No hosting target is selected. No hoste
 The proposed revenue model is documented in `docs/architecture/creator-revenue-model.md`. It is not an authorization to activate commerce.
 
 Before any financial schema or execution code is approved:
-- Confirm the 5% fee is assessed once against eligible creator earnings included in a scheduled payout; do not also charge a checkout commission.
-- Snapshot the effective fee policy version, eligible payout base, fee amount, separately disclosed provider charges and net transfer on each payout item.
-- Ensure digital products use the same 5% payout fee initially, with no additional digital marketplace percentage.
-- Require immutable creator-approved POD quote versions; isolate production cost to its own order item and creator.
-- Keep any production coordination margin separately disclosed and subject to an approved pricing policy.
-- Exclude held earnings from the current fee base and carry them forward; never assess the fee twice.
-- Require balanced, append-only ledger transactions and idempotent payout/refund processing.
+- Keep commission disabled. Apply the 5% platform service charge once per paid creator order item against discounted paid merchandise less that item's approved POD production cost; non-POD/digital items have zero POD cost.
+- Snapshot sale amount, discount, approved POD cost, fee base, effective fee-policy version, rate, fee and ledger transaction on each fee entry. Never calculate the 5% fee again at payout.
+- Ensure digital products use the same 5% sales charge on the discounted paid digital amount, with no additional digital percentage.
+- Allocate actual payment-processing provider charges pro rata to creator order items by discounted paid merchandise value using deterministic largest-remainder rounding. Creators bear these costs.
+- Deduct payout-transfer provider charges from creator transfers where charged; itemize separately. Neither type of provider charge may be combined with the platform fee.
+- Require immutable creator-approved POD quote versions; isolate production cost to its own order item and creator. If POD cost exceeds the paid sale, hold for finance/loss review.
+- Exclude held earnings from payout batches and carry them forward; do not reassess the sales fee when held earnings later become payable.
+- Require balanced, append-only ledger transactions and idempotent payment, provider-cost allocation, refund and payout processing.
 - Require maker-checker payout approval, verified payout destinations and reconciliation evidence.
 - Test refund/chargeback reversals without rewriting original ledger entries.
 
