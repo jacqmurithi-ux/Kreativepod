@@ -6,7 +6,7 @@ type Application = {
   id: string; user_id: string; display_name: string; requested_handle: string;
   about: string; portfolio_url: string | null; status: string; submitted_at: string;
 };
-type CreatorProfile = { user_id: string; slug: string; display_name: string; bio: string; avatar_path: string | null };
+type CreatorProfile = { user_id: string; slug: string; display_name: string; bio: string; avatar_path: string | null; cover_path?: string | null };
 type Product = {
   id: string; slug: string; name: string; description: string; product_type: 'physical' | 'digital';
   status: string; currency: string; base_price_minor: number; created_at: string;
@@ -76,7 +76,7 @@ export default function CreatorPortal() {
     setApplication((ownApplication as Application | null) ?? null);
     if (member?.status === 'active') {
       const [{ data: creatorProfile }, { data: creatorProducts }] = await Promise.all([
-        supabase.from('creator_profiles').select('user_id,slug,display_name,bio,avatar_path').eq('user_id', user.id).maybeSingle(),
+        supabase.from('creator_profiles').select('user_id,slug,display_name,bio,avatar_path,cover_path').eq('user_id', user.id).maybeSingle(),
         supabase.from('products').select('id,slug,name,description,product_type,status,currency,base_price_minor,created_at').eq('creator_id', user.id).order('created_at', { ascending: false }),
       ]);
       const p = (creatorProfile as CreatorProfile | null) ?? null;
@@ -209,6 +209,9 @@ export default function CreatorPortal() {
 
   async function submitProduct(product: Product) {
     if (!supabase) return;
+    const { count, error: mediaError } = await supabase.from('product_media').select('id', { count: 'exact', head: true }).eq('product_id', product.id);
+    if (mediaError) { setMessage(mediaError.message); return; }
+    if (!count) { setMessage('Add at least one product photo before submitting this product for review.'); return; }
     setMessage('Submitting product for review…');
     const { error } = await supabase.rpc('submit_product_for_review', { p_product_id: product.id });
     setMessage(error ? error.message : 'Product submitted. It is now locked while the platform team reviews it.');
@@ -222,12 +225,45 @@ export default function CreatorPortal() {
       setMessage('Enter a rejection reason of at least 5 characters.');
       return;
     }
-    setMessage(approveProduct ? 'Approving product…' : 'Rejecting product…');
+    setMessage(approveProduct ? 'Preparing approved product photos…' : 'Rejecting product…');
+    const publishedPaths: string[] = [];
+    if (approveProduct) {
+      const { data: rows, error: rowsError } = await supabase.from('product_media')
+        .select('storage_path,is_primary').eq('product_id', product.id);
+      if (rowsError || !rows?.some(row => row.is_primary)) {
+        setMessage(rowsError?.message ?? 'A primary product photo is required before publication.');
+        return;
+      }
+      for (const row of rows) {
+        const { data: signed, error: signedError } = await supabase.storage.from(MEDIA_BUCKET).createSignedUrl(row.storage_path, 300);
+        if (signedError || !signed?.signedUrl) {
+          await supabase.storage.from('kp-product-media-public').remove(publishedPaths);
+          setMessage(signedError?.message ?? 'Could not read a private product photo.');
+          return;
+        }
+        const response = await fetch(signed.signedUrl);
+        if (!response.ok) {
+          await supabase.storage.from('kp-product-media-public').remove(publishedPaths);
+          setMessage('Could not prepare a product photo for public display.');
+          return;
+        }
+        const blob = await response.blob();
+        const { error: uploadError } = await supabase.storage.from('kp-product-media-public')
+          .upload(row.storage_path, blob, { contentType: blob.type || 'image/jpeg', upsert: true });
+        if (uploadError) {
+          await supabase.storage.from('kp-product-media-public').remove(publishedPaths);
+          setMessage(uploadError.message);
+          return;
+        }
+        publishedPaths.push(row.storage_path);
+      }
+    }
     const { error } = await supabase.rpc('admin_review_product', {
       p_product_id: product.id, approve: approveProduct, reason: approveProduct ? null : reason,
     });
+    if (error && publishedPaths.length) await supabase.storage.from('kp-product-media-public').remove(publishedPaths);
     setMessage(error ? error.message : approveProduct
-      ? `Approved ${product.name}. Catalogue information is now public; artwork delivery remains private.`
+      ? `Approved ${product.name}. Product photos are now publicly available; checkout remains disabled.`
       : `Rejected ${product.name}. The creator has received your feedback.`);
     if (!error) await loadPortal();
   }
