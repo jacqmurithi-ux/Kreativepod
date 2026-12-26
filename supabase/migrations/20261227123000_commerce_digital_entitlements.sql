@@ -34,10 +34,10 @@ create table public.kp_digital_assets (
 create index kp_digital_assets_creator_product_status_idx
   on public.kp_digital_assets(creator_id, product_id, status);
 create unique index kp_digital_assets_one_active_product_level_uq
-  on public.kp_digital_assets(product_id, asset_version)
+  on public.kp_digital_assets(product_id)
   where variant_id is null and status = 'active';
 create unique index kp_digital_assets_one_active_variant_uq
-  on public.kp_digital_assets(variant_id, asset_version)
+  on public.kp_digital_assets(product_id, variant_id)
   where variant_id is not null and status = 'active';
 
 create table public.kp_digital_entitlements (
