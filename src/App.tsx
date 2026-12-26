@@ -36,7 +36,7 @@ export default function App() {
   const hasSupabaseConfig = Boolean(supabase);
   const searchLabel = useMemo(() => query.trim() ? `Search results for “${query.trim()}”` : 'Made by creators, found in one place', [query]);
   const selectedCreator = creatorProfiles.find(creator => creator.slug === selectedCreatorSlug) ?? null;
-  const spotlightCreator = creatorProfiles.find(creator => catalogueProducts.some(product => product.creator_id === creator.user_id)) ?? spotlightCreator;
+  const spotlightCreator = creatorProfiles.find(creator => catalogueProducts.some(product => product.creator_id === creator.user_id)) ?? creatorProfiles[0];
   const selectedCreatorProducts = useMemo(() => selectedCreator ? catalogueProducts.filter(product => product.creator_id === selectedCreator.user_id) : [], [catalogueProducts, selectedCreator]);
   const visibleProducts = useMemo(() => catalogueProducts.filter(product => {
     const creator = creatorNames[product.creator_id] ?? '';
