@@ -46,13 +46,13 @@ begin
   do update set updated_at = now()
   returning id into v_cart_id;
 
-  insert into public.kp_cart_items(cart_id, product_id, variant_id, quantity)
+  insert into public.kp_cart_items as ci(cart_id, product_id, variant_id, quantity)
   values (v_cart_id, p_product_id, p_variant_id, p_quantity)
   on conflict (cart_id, variant_id)
   do update set quantity = public.kp_cart_items.quantity + excluded.quantity,
                 updated_at = now()
   where public.kp_cart_items.quantity + excluded.quantity <= 100
-  returning id, public.kp_cart_items.quantity into v_cart_item_id, v_quantity;
+  returning ci.id, ci.quantity into v_cart_item_id, v_quantity;
 
   if v_cart_item_id is null then
     raise exception 'Cart quantity cannot exceed 100 for one option' using errcode = '22023';
