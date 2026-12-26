@@ -186,7 +186,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 
 ### 23. `kp_customer_addresses`
 - Columns: `id uuid PK`, `customer_user_id uuid null FK auth.users SET NULL`, `guest_order_id uuid null FK kp_orders RESTRICT` (CHECK exactly one is non-null), `label text null`, `recipient_name text`, `phone text`, `address_text text`, `town text`, `county text`, `country_code char(2) default 'KE'`, `delivery_instructions text null`, `is_default boolean`, `created_at`, `updated_at`.
-- Index (customer_user_id); enforce one default per signed-in customer. Guest addresses are order-scoped, not reusable.
+- Partial unique index on `customer_user_id` where `is_default` and `customer_user_id IS NOT NULL`; ordinary lookup index on `customer_user_id`. Guest rows must have `is_default=false`.
 - RLS user reads/updates own saved addresses; guest address access through verified order; creators/providers receive only order-specific location snapshot needed for fulfilment.
 - Address copied to order/fulfilment snapshot; later edits do not alter placed orders.
 
@@ -204,7 +204,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 
 ### 26. `kp_creator_earning_entries`
 - Columns: `id uuid PK`, `creator_financial_account_id uuid FK kp_creator_financial_accounts RESTRICT`, `creator_id uuid FK creator_memberships RESTRICT`, `order_item_id uuid null FK kp_order_items RESTRICT`, `ledger_transaction_id uuid not null FK kp_ledger_transactions RESTRICT`, `entry_type text`, `source_type text`, `source_id uuid`, `source_version integer default 1`, `reversal_of_entry_id uuid null FK kp_creator_earning_entries RESTRICT`, `currency char(3)`, `gross_merchandise_minor bigint`, `discount_minor bigint`, `approved_pod_cost_minor bigint default 0`, `platform_fee_minor bigint`, `payment_provider_charge_minor bigint`, `creator_entitlement_minor bigint`, `status text` (pending, held, available, paid, reversed), `eligible_at null`, `created_at`.
-- UNIQUE(source_type,source_id,source_version,entry_type); indexes (creator_financial_account_id,created_at), (creator_id,status,created_at), (order_item_id). Reversal is a new entry linked by reversal_of_entry_id; original entry remains immutable.
+- UNIQUE(source_type,source_id,source_version,entry_type); indexes (creator_financial_account_id,created_at), (creator_id,status,created_at), (order_item_id). Add supporting UNIQUE `(id,creator_id)` to `kp_creator_financial_accounts` and `kp_order_items` and composite FKs from `(creator_financial_account_id,creator_id)` and nullable `(order_item_id,creator_id)`. Reversal is a new entry linked by reversal_of_entry_id; original entry remains immutable.
 - RLS creator reads own entries; no direct writes; finance/admin read. Immutable; adjustments/reversals are separate linked entries.
 - Attribution trigger is verified payment. Arithmetic: creator entitlement before later refunds/holds = discounted paid merchandise less approved item-level POD cost, less the 5% platform fee on that post-POD base, less separately allocated actual payment-processing charge. If approved POD cost exceeds the sale, hold for finance/loss review and do not create a negative creator balance. If POD cost or actual provider charge is not final, keep the earning pending and finalize by append-only adjustment. The fee is assessed once per paid item, never at payout. Earning ledger posting and availability remain disabled until chart of accounts, posting map, hold timing and refund/chargeback policy are approved.
 
@@ -252,13 +252,13 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 
 ### 34. `kp_production_jobs`
 - Columns: `id uuid PK`, `order_item_id uuid FK kp_order_items RESTRICT`, `creator_id uuid FK creator_memberships RESTRICT`, `provider_id uuid FK kp_fulfilment_providers RESTRICT`, `provider_service_id uuid FK kp_provider_services RESTRICT`, `job_sequence integer not null`, `quantity integer > 0`, `specification_snapshot jsonb`, `status text` (requested, quoted, awaiting_creator_approval, approved, in_production, quality_check, completed, cancelled, disputed), `accepted_quote_id uuid null`, `received_at null`, `started_at null`, `completed_at null`, `created_at`, `updated_at`.
-- Indexes (order_item_id), (creator_id,status), (provider_id,status). After quote table exists, add composite FK (id,accepted_quote_id) -> kp_production_quotes(production_job_id,id). Split jobs are an accepted supported mode: enforce UNIQUE(order_item_id,job_sequence) and validate aggregate non-cancelled quantity in a locked privileged allocator.
+- UNIQUE `(order_item_id,job_sequence)`; indexes `(order_item_id)`, `(creator_id,status)`, `(provider_id,status)`. Add composite FK `(id,accepted_quote_id)` -> `kp_production_quotes(production_job_id,id)` after both tables exist. Add UNIQUE `(id,creator_id)` to `kp_order_items` and FK `(order_item_id,creator_id)` -> that key. Split jobs are accepted: locked privileged allocator validates aggregate non-cancelled quantity <= item quantity.
 - RLS creator sees own jobs and approves own quote; provider staff see assigned provider jobs and update operational stages only; admin oversight. No provider can approve creator quotation.
 - Creator approval is required before production. Provider custody of creator-owned stock begins only after recorded handoff/receipt. Multiple split jobs are supported; a locked privileged allocator enforces aggregate non-cancelled quantity <= order-item quantity.
 
 ### 35. `kp_fulfilment_handoffs`
 - Columns: `id uuid PK`, `fulfilment_id uuid FK kp_fulfilments RESTRICT`, `fulfilment_item_id uuid null FK kp_fulfilment_items RESTRICT`, `production_job_id uuid null FK kp_production_jobs RESTRICT`, typed from-party refs (`from_creator_id`, `from_provider_id`, `from_location_id`, `from_customer_user_id`) with exactly one populated, typed to-party refs (`to_creator_id`, `to_provider_id`, `to_location_id`, `to_customer_user_id`) with exactly one populated, `from_party_snapshot jsonb`, `to_party_snapshot jsonb`, `quantity integer > 0`, `handoff_type text` (custody_in, custody_out, pickup, dispatch, delivery), `status text`, `proof_reference text null`, `confirmed_by uuid null FK auth.users`, `confirmed_at null`, `created_at`.
-- Indexes (fulfilment_id, created_at), (production_job_id), separate partial indexes for typed destination refs (`to_creator_id`, `to_provider_id`, `to_location_id`, `to_customer_user_id`).
+- Indexes `(fulfilment_id,created_at)`, `(production_job_id)`, and separate partial indexes for typed destination refs (`to_creator_id`, `to_provider_id`, `to_location_id`, `to_customer_user_id`) where each is non-null. Source party references also receive partial indexes where operational lookups require them. No polymorphic party type/id columns exist.
 - RLS creator and assigned provider staff see relevant handoffs; customer sees customer-safe completion status; append-only confirmations.
 - Custody changes only on bilateral/authorized confirmation; append correction event rather than rewrite proof.
 
@@ -578,46 +578,19 @@ Remaining approval gates:
 
 ## 10. Release boundary
 
-This document is a reconstructed design baseline only. It does not create or apply SQL, seed policies, enable checkout, initiate payment requests, accept provider callbacks, post earnings, create digital grants, fulfil orders, calculate production charges for live jobs, or execute payouts. PR #14 merged at `8ed3bd1569ac711c8de601c35262824416b39fd5`; this correction is proposed separately and remains unmerged. Isolated KREATIVE POD only; Timau Union FC production and its existing shop remain untouched.
+This is a review-only architecture baseline, not an executable migration. PR #14 merged at `8ed3bd1569ac711c8de601c35262824416b39fd5`; this reconciliation is a separate proposed correction and remains unmerged. No SQL is created/applied; no policy is seeded; checkout, payment, fulfilment, earning posting, digital grants and payout execution remain disabled. Timau Union FC and its existing shop remain untouched. Isolated KREATIVE POD only; Timau Union FC production and its existing shop remain untouched.
 
-## 6.1 Binding reconciliation amendments — supersede conflicting earlier wording
+## 6.1 Consolidated binding rules — authoritative across definitions and matrix
 
-### Parent-child ownership and history
-- Add supporting UNIQUE keys after checking existing data: public.products(id,creator_id), public.product_variants(id,product_id), and kp_production_quotes(production_job_id,id).
-- In kp_order_items enforce (product_id,creator_id) -> products(id,creator_id) and (variant_id,product_id) -> product_variants(id,product_id). A variant cannot exist without its product. Keep order-item snapshots immutable. Use RESTRICT for all historical commerce references.
-- Digital asset and entitlement ownership must likewise use composite FKs so creator, product, variant, order item and asset cannot cross tenant boundaries.
-- Auth/creator deactivation must not cascade-delete commerce, ledger, earning, refund or payout history.
-
-### Creator earning entry idempotency
-- kp_creator_earning_entries must define entry_type, source_type, source_id, source_version, amount_minor, currency, ledger_transaction_id, creator_financial_account_id and optional order_item_id.
-- Add UNIQUE(source_type,source_id,source_version,entry_type). A reversal is a new linked entry; never edit the original.
-- Verified payment is the intended earning-attribution trigger, but the earning base, POD-cost treatment, hold timing and loss allocation remain unapproved. No earning posting until those policies and the chart of accounts are approved.
-
-### Payout item transfer-cost snapshots
-- `kp_payout_items` stores `eligible_payout_minor`, `provider_transfer_charge_minor` and `creator_net_minor`; it contains no platform-fee policy or 5% fee snapshot.
-- Before approval/processing, a privileged transition requires the eligible payout amount, any actual payout-transfer provider charge, creator net and ledger transaction. Creator net = eligible payout amount - separately disclosed payout-transfer provider charge.
-- Payment-processing provider charges are allocated per order item in `kp_provider_charge_allocations`; payout-transfer provider charges remain separate on the payout item. Both are creator-borne pass-through costs and must reconcile to provider evidence.
-- Payout retries reuse the same transfer idempotency key and ledger posting. No approved sales-fee policy blocks order-item fee posting; payout preparation does not assess the sales charge.
-
-### Typed fulfilment custody parties
-- Replace polymorphic from_party_type/from_party_id and to_party_type/to_party_id in kp_fulfilment_handoffs with typed nullable references on each side: creator_id, provider_id, location_id, customer_user_id. CHECK exactly one party reference is populated on each side. Each has a real FK with RESTRICT; retain party label/type snapshots for history.
-- Validate party authorization and quantity allocation in a privileged transaction. Handoff evidence is append-only; custody projection updates atomically.
-
-### Production job cardinality
-- Split production jobs remain supported as a proposed default. Add job_sequence and UNIQUE(order_item_id,job_sequence), with a privileged allocator ensuring the sum of non-cancelled job quantities never exceeds the order-item quantity. This cardinality policy remains a user-confirmation gate; do not implement the unique constraint until approved.
-- Quote acceptance uses a composite quote key (production_job_id,id) and nullable composite FK from job (id,accepted_quote_id) to quote (production_job_id,id), added after both tables exist. A new quote version supersedes the old and invalidates prior acceptance atomically.
-
-### Digital, discount and fee constraints
-- Digital assets use two partial unique indexes: one active product-level asset where variant_id IS NULL, and one active asset per variant. Version uniqueness is separately scoped.
-- Digital entitlements enforce exactly one identity mode: authenticated customer XOR guest secret hash. Account linking replaces guest identity through an audited privileged transition.
-- Digital access event idempotency is UNIQUE(entitlement_id,request_id,event_type).
-- Discount policies use separate partial unique indexes for creator-wide and product-scoped versions. Product scope must match creator by composite FK; approved periods cannot overlap.
-- Approved platform fee policies are immutable and cannot have overlapping effective periods for the same policy key/currency. Fee entries are append-only and corrected only by reversal/adjustment.
-
-### RLS and lifecycle enforcement
-- RLS is enabled on all 44 tables. Browser roles have no direct writes to orders, payments, reservations, refunds, ledger, earning, fee, payout, webhook, outbox, audit or custody-event tables. Safe reads use explicit owner-scoped policies or safe views/RPCs.
-- Provider staff membership changes are marketplace-admin only. Provider staff read assigned provider work only. Creators cannot approve their own discount policy, production quote, payout or fee policy.
-- Every lifecycle transition is enforced by a named privileged function with fixed search_path, role checks, row locks, idempotency and audit/outbox writes. Frontend validation is not a security boundary.
+- **Historical ownership:** commerce, ledger, earning, refund and payout history is never cascade-deleted by catalogue or identity changes. Use RESTRICT and immutable order snapshots. Auth/creator deactivation does not erase financial history.
+- **Composite tenant integrity:** candidate parent keys include `products(id,creator_id)`, `product_variants(id,product_id)`, `kp_order_items(id,creator_id)`, `kp_creator_financial_accounts(id,creator_id)`, `kp_payment_attempts(id,order_id)` and `kp_production_quotes(production_job_id,id)`. Add them only after read-only duplicate/dependency checks and separate migration approval. Child FKs must enforce creator and order consistency, not merely independent existence.
+- **Creator earnings:** verified payment is the attribution trigger. Entitlement arithmetic is discounted paid merchandise less approved POD cost, the 5% post-POD sales fee, and separately allocated actual payment-processing charges. Pending cost evidence is finalized by append-only adjustment. Hold timing, loss allocation, ledger posting and availability remain disabled pending finance approval.
+- **Platform fee:** exactly one immutable 5% fee entry per paid order item, calculated on discounted paid merchandise less approved POD cost using half-up minor-unit rounding. No payout-time assessment. A sale/refund reversal uses linked ledger/fee reversal records.
+- **Provider charges:** creator bears actual payment-processing and payout-transfer charges. Payment charge allocation uses deterministic pro-rata largest remainder by discounted paid item amount and reconciles exactly to provider evidence. Transfer charge is separately stored on payout item. No platform margin is added.
+- **Production jobs:** multiple split jobs per order item are accepted. `job_sequence` is mandatory and unique per order item; privileged locked allocator enforces total non-cancelled quantity <= order-item quantity. A quote must belong to the job and be accepted by the owning creator before production.
+- **Typed custody:** each handoff has exactly one typed source and exactly one typed destination FK; no polymorphic type/id columns or indexes. Custody changes only after authorized confirmation; creator retains ownership.
+- **Digital and discounts:** digital assets remain private; entitlements use exactly one identity mode and audited guest-to-account linking; access events are idempotent and append-only. Creator-wide and product-scoped discount versions use distinct partial unique indexes; product scope is creator-validated.
+- **RLS/lifecycle:** all 44 tables enable RLS. Browser writes to financial, payment, fulfilment custody, audit, webhook, outbox and access-event tables are denied; narrow privileged functions enforce roles, fixed search_path, ownership, row locks, idempotency, audit and outbox atomically. Provider staff membership is marketplace-admin managed only.
 
 
 ## 7. Explicit FK / index / RLS / lifecycle / test matrix
@@ -643,12 +616,12 @@ The matrix below is normative for review. Test IDs are required future acceptanc
 | 15 | kp_commission_policies | actor auth RESTRICT | UNIQUE(policy_key,version); effective interval | finance/admin only | disabled/dormant; no second commission | COM-01..03 |
 | 16 | kp_commission_entries | item/policy/ledger/creator RESTRICT | UNIQUE(order_item_id,policy_id); creator/date | finance-only; append-only | dormant while commission disabled | COM-04..06 |
 | 17 | kp_payout_destinations | creator financial account RESTRICT | provider/ref; partial one verified default/account | creator masked own read; finance/admin; verification RPC | pending_verification→verified/suspended/retired | PDEST-01..05 |
-| 18 | kp_payout_batches | actor auth RESTRICT | UNIQUE(schedule_date,currency); status/date | finance/admin only | scheduled→prepared→maker/checker→processing→terminal | PO-01..06 |
+| 18 | kp_payout_batches | actor auth RESTRICT | UNIQUE(schedule_date,currency); status/date | finance/admin only | Africa/Nairobi 15th and 30th; February second date is month-end; maker/checker before processing | PO-01..06 |
 | 19 | kp_payout_items | batch/account/creator/destination RESTRICT | UNIQUE(batch,creator_account); provider idempotency/ref | creator own safe read; finance/service write | payout amount and transfer-provider charge snapshotted before approval; no 5% fee at payout | PO-07..14 |
 | 20 | kp_idempotency_keys | optional actor auth SET NULL | UNIQUE(scope,key); expiry | service-only | claimed→completed/failed; safe retry | IDEM-01..05 |
 | 21 | kp_outbox_events | logical source ref; no FK for polymorphic source | UNIQUE(event_key); pending/created | worker/service-only; mutable retry metadata only | pending→processing→delivered/dead_letter | OUT-01..05 |
 | 22 | kp_commerce_audit_events | actor auth SET NULL; logical target ref | target/date; actor/date; event/date | service insert; admin/subject safe view | append-only | AUD-01..04 |
-| 23 | kp_customer_addresses | customer auth SET NULL; guest order RESTRICT; XOR owner CHECK | partial one-default-per-customer; customer lookup | customer own CRUD; guest verified-order access; no creator/provider | signed-in reusable or guest order-scoped; order snapshot immutable | ADDR-01..04 |
+| 23 | kp_customer_addresses | customer auth SET NULL; guest order RESTRICT; XOR owner CHECK | partial one-default-per-customer; customer lookup | customer own CRUD; guest verified-order access; no creator/provider | signed-in reusable or guest order-scoped; guest is_default=false; order snapshot immutable | ADDR-01..04 |
 | 24 | kp_order_status_events | order RESTRICT; actor SET NULL | order/date; UNIQUE(order_id,event_sequence) | own safe history; service append only | append-only monotonic sequence | ORD-15..17 |
 | 25 | kp_creator_financial_accounts | creator membership RESTRICT | UNIQUE(creator_id,currency) | creator masked own summary; finance/admin | inactive→active/suspended/closed; no direct writes | EARN-01..04 |
 | 26 | kp_creator_earning_entries | account/creator/item/ledger RESTRICT; composite account+creator and item+creator FKs | UNIQUE(source_type,source_id,source_version,entry_type) | creator own statement view; finance/service write | verified-payment attribution; pending until cost/policy final; append-only adjustments; posting disabled pending approval | EARN-05..11 |
@@ -716,12 +689,11 @@ The existing catalogue currently exposes unique `products(creator_id, slug)`, `p
 - Provider/security: PROV-01..12, STAFF-01..06, PCOST-01..08, SEC-01..10, LIF-01..06 — provider assignment, staff access, admin membership control, RLS matrix, least privilege, append-only events and state transitions.
 
 ### 7.3 Schema freeze blockers
-1. **Resolved:** 5% platform service charge applies to each creator's paid order-item sale after its approved POD production cost is deducted where applicable; it is not a payout-time fee. Commission remains disabled.
-2. **Resolved:** creators bear payment-processing and payout-transfer provider charges; allocate and record them separately from the platform service charge.
-3. Approve chart of accounts and balanced posting maps.
-4. Approve creator earning availability/hold timing and refund/chargeback loss allocation; earnings remain disabled.
-5. Confirm split-job quantity allocation before adding its sequence/unique constraint.
-6. Approve guest digital entitlement recovery/account linking.
-7. Approve retention/privacy schedule for webhook, address, audit and digital access data.
-8. Confirm fulfilment grouping for mixed pickup/delivery/digital items.
+1. Approve chart of accounts and balanced posting maps.
+2. Approve creator earning availability/hold timing and refund/chargeback loss allocation; earning posting remains disabled.
+3. Approve guest digital entitlement recovery and audited account linking.
+4. Approve retention/privacy schedule for webhook, address, audit and digital access data.
+5. Approve fulfilment grouping for mixed pickup/delivery/digital items.
+6. Complete read-only duplicate/dependency checks for candidate composite parent keys before a separately approved migration.
+7. Approve production-quote provider-margin disclosure and recipient treatment.
 
