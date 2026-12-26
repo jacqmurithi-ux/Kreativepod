@@ -263,7 +263,7 @@ This matrix is the table-creation and constraint-order checklist derived from th
 - `kp_order_items.discount_policy_id` points forward to Wave 8. Its FK must be added only after `kp_creator_discount_policies` exists; do not omit the FK or create a fake placeholder table in Wave 2.
 - The accepted quote cycle is exact and ordered: UNIQUE `kp_production_quotes(production_job_id,id)`, then FK `kp_production_jobs(id,accepted_quote_id)` → `kp_production_quotes(production_job_id,id)`.
 - Required parent candidate keys are: existing `products(id,creator_id)`, `product_variants(id,product_id)`; new `kp_order_items(id,creator_id)`, `kp_creator_financial_accounts(id,creator_id)`, `kp_payment_attempts(id,order_id)`, and `kp_production_quotes(production_job_id,id)`. The exact child tuple and null semantics must be reviewed before implementation.
-- Baseline table 44 describes an `order_id` allocation snapshot and composite `(payment_attempt_id,order_id)` FK but omits `order_id` from its column list. This is a baseline defect, not something a migration author may silently repair. The payment-attempt supporting key `UNIQUE(id,order_id)` is already specified in table 5; the table 44 child column omission still requires a baseline correction and independent review before SQL is drafted.
+- Baseline table 44's previously missing `order_id` column is now present on the documentation-only correction branch, with the composite `(payment_attempt_id,order_id)` FK and the table 5 supporting UNIQUE `(id,order_id)`. Treat this as corrected draft text pending independent baseline review; do not silently diverge from it during implementation.
 - Several definitions name auth actor FKs without specifying ON DELETE behavior. The matrix marks these unresolved rather than inventing actions. Resolve every marked action in the baseline before migration authoring.
 - A table/constraint inventory generated from the approved baseline must be compared against this matrix in CI; any unlisted or extra FK is a hard failure.
 
@@ -291,16 +291,16 @@ The candidate pair checks are **PASS for current data only**, not authorization 
 
 ### 4.4 Baseline defects and unresolved schema-freeze blockers discovered during reconciliation
 
-1. **Table 44 missing `order_id`:** its FK design requires `(payment_attempt_id,order_id)` and the order snapshot, but the column list omits `order_id`. Add the column and explicit order FK to the baseline; then re-check allocation uniqueness and consistency.
-2. **Table 37 missing its referenced unique key:** job table 34 requires quote key `(production_job_id,id)`, but table 37 currently states only `UNIQUE(production_job_id,quote_version)`. Add the exact composite unique key to the baseline. The deferred job FK must target that exact ordered key.
-3. **Digital asset composite ownership:** table 38 has independent product, variant and creator FKs in its column list, while the dependency matrix calls for composite product/creator and variant/product ownership. Add matching candidate parent keys and exact child tuples to the baseline; do not leave composite ownership only in prose.
-4. **Entitlement composite ownership:** table 39 requires order-item/creator and digital-asset/creator consistency, but the digital asset definition must expose a matching `(id,creator_id)` key and order item must have `(id,creator_id)`. State nullable customer identity FK action and XOR semantics explicitly.
-5. **Payout/fee/earning account consistency:** confirm `kp_creator_financial_accounts(id,creator_id)` is a required parent key and each child uses the same ordered columns; table 26's nullable `order_item_id` requires an explicit MATCH SIMPLE/nullability rule.
-6. **FK delete actions are incomplete:** several auth actor references and some commerce FKs are described without ON DELETE behavior. Resolve every one in the baseline. Do not infer SET NULL or RESTRICT during implementation.
-7. **Provider-charge allocation consistency:** table 44 must include `order_id` and reconcile it to the payment attempt's order through the composite FK; do not permit a separate order FK that can point to a different order.
-8. **Wave graph correction:** fulfilments precede fulfilment items, which precede handoffs. The revised wave ordering now reflects these parents.
+The documentation-only branch now corrects the first seven structural omissions identified in review: table 44 includes `order_id` and the composite payment-attempt/order FK; table 37 declares UNIQUE `(production_job_id,id)`; digital assets, entitlements, fulfilment options, fee entries and creator financial accounts now state the tenant-composite keys they require; and guest entitlement identity has an explicit XOR check. The corrected Wave 3 order also places fulfilments and fulfilment items before handoffs.
 
-Until these schema defects/ambiguities are fixed in the authoritative baseline and independently reviewed, PR #16 remains a plan proposal, not an approval to draft SQL. Catalogue preflight data cleanliness does not waive these blockers.
+Remaining blockers before any SQL authoring:
+1. **Independent baseline review:** the baseline corrections on this branch have not yet been independently reviewed/approved. The field definitions remain reconstructed review proposals, not a production-ready specification.
+2. **Complete delete-action closure:** every FK whose action is still unstated in the baseline must receive an explicit ON DELETE rule. In particular, auth actor references in provider staff, production quotes, payout batches/events and creator earning events must be reconciled; do not infer SET NULL or RESTRICT.
+3. **Composite-key consistency audit:** mechanically compare every child tuple and parent unique key, including nullable MATCH SIMPLE semantics, against the revised baseline and matrix. Confirm exact ordered columns for all digital, provider, earning, fee, payout and allocation relationships.
+4. **Business/schema freeze blockers:** chart of accounts and posting maps; earning availability/hold and loss allocation; guest digital recovery/linking; retention/privacy schedule; mixed-fulfilment grouping; provider-margin disclosure. These remain approval decisions, not technical assumptions.
+5. **Preflight environment:** the hosted read-only preflight is evidence only. Repeat on a disposable clone before migration authoring and test execution.
+
+The hosted catalogue candidate-pair data currently passes duplicate/orphan checks, but neither composite unique key exists yet. No key has been added. PR #16 remains a draft planning proposal; this document does not authorize SQL creation, migration execution or hosted changes.
 
 ## 5. Cross-migration implementation rules
 
