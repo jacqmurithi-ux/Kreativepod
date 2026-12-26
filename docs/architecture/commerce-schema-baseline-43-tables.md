@@ -1,6 +1,6 @@
 # KREATIVE POD — consolidated 43-table commerce schema baseline
 
-**Status:** Reconstructed review draft; not an authoritative transcription of the earlier 37-table response.  
+**Status:** Consolidated reconstructed review baseline; not an authoritative transcription of the earlier 37-table response. This file is the sole source of truth for all 43 tables and the invariant matrix.  
 **Repository:** `jacqmurithi-ux/Kreativepod`, branch `feat/creator-revenue-model`, draft PR #14.  
 **Scope:** Isolated KREATIVE POD project only.  
 **Prohibited at this stage:** SQL migrations, hosted database writes, checkout/payment activation, fulfilment activation, earning postings, payout execution, merge, deployment or changes to Timau Union FC.
@@ -274,18 +274,216 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - RLS assigned provider staff may submit quotes; only owning creator may accept/reject; marketplace admin can inspect. No creator can accept another creator's quote.
 - Quotes are immutable versions. Job's accepted_quote_id must use a composite FK proving quote belongs to that job; add it after both tables exist. Production job cannot enter in_production without accepted quote.
 
-## 5. Additional tables 38–43
+## 5. Additional tables 38–43 — full authoritative definitions
 
-The six additions are specified in `revenue-digital-schema-supplement.md` and form part of this baseline:
+The following six definitions are now incorporated into this file. This file is the sole source of truth; the former supplement is retained only as a historical pointer.
 
-38. `kp_digital_assets`
-39. `kp_digital_entitlements`
-40. `kp_digital_access_events`
-41. `kp_creator_discount_policies`
-42. `kp_platform_fee_policies`
-43. `kp_platform_fee_entries`
+### 38. `kp_digital_assets`
 
-Their field-level specification is incorporated by reference, subject to the corrections and unresolved gates below. The supplement is not to be treated as an independently approved migration specification.
+**Purpose:** Metadata for creator-owned digital product files. File bytes remain in a private Supabase Storage bucket; this table stores no public URL or permanent signed URL.
+
+**Columns**
+- `id uuid primary key default gen_random_uuid()`
+- `product_id uuid not null references public.products(id) on delete restrict`
+- `variant_id uuid null references public.product_variants(id) on delete restrict`
+- `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
+- `storage_bucket text not null` (must be the designated private digital-assets bucket)
+- `storage_object_path text not null` (opaque object key; never a public URL)
+- `asset_version integer not null check (asset_version > 0)`
+- `sha256 text not null` (64 lowercase hexadecimal characters)
+- `content_type text not null`
+- `byte_size bigint not null check (byte_size > 0)`
+- `status text not null check (status in ('draft','active','superseded','quarantined','deleted'))`
+- `uploaded_by uuid not null references auth.users(id) on delete restrict`
+- `created_at timestamptz not null default now()`, `updated_at timestamptz not null default now()`
+
+**Keys and indexes**
+- Unique `(storage_bucket, storage_object_path)`.
+- Unique `(product_id, variant_id, asset_version, id)` as a version lookup aid; enforce one active version per product/variant with a partial unique index using a normalized variant key or a separate product-level/variant-level uniqueness rule.
+- Index `(creator_id, product_id, status)`.
+- Product and variant references restrict deletion to preserve entitlement history.
+
+**RLS and access**
+- RLS enabled; no anonymous or public SELECT.
+- Active owning creator may read/manage draft asset metadata for their own eligible digital product, subject to product status and upload limits.
+- Marketplace admins may inspect metadata and quarantine assets.
+- Storage upload/download is separately restricted to private paths owned by the active creator or authorized service role.
+- Customers never read this table directly; entitlement-checked server code resolves assets.
+
+**Lifecycle**
+- `draft -> active -> superseded`; `draft/active -> quarantined`; deletion is a controlled tombstone, not a cascade.
+- Replacing a file creates a new immutable version and object path. Never overwrite bytes behind an existing version/checksum.
+- Reject assets whose product is not `product_type='digital'`, whose creator does not own the product, or whose variant does not belong to that product.
+
+### 39. `kp_digital_entitlements`
+
+**Purpose:** One customer's grant to access one digital asset as a result of one paid order item.
+
+**Columns**
+- `id uuid primary key default gen_random_uuid()`
+- `order_item_id uuid not null references kp_order_items(id) on delete restrict`
+- `digital_asset_id uuid not null references kp_digital_assets(id) on delete restrict`
+- `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
+- `customer_user_id uuid null references auth.users(id) on delete set null`
+- `guest_access_secret_hash bytea null` (hash only; never raw guest token)
+- `status text not null check (status in ('pending','active','suspended','revoked','expired'))`
+- `granted_at timestamptz null`, `expires_at timestamptz null`, `suspended_at timestamptz null`, `revoked_at timestamptz null`
+- `created_at timestamptz not null default now()`, `updated_at timestamptz not null default now()`
+
+**Keys and indexes**
+- Unique `(order_item_id, digital_asset_id)` to make grant creation idempotent.
+- Index `(customer_user_id, status, created_at desc)`; index `(creator_id, status)`; index `(expires_at)` for expiry processing.
+- Require exactly one valid customer identity mode: signed-in customer ID, or guest secret hash associated with the verified guest-order access flow. Never store raw guest credentials.
+- Order item, creator and asset ownership consistency must be validated in the privileged grant function; composite FK constraints should be added where the final parent key design supports them.
+
+**RLS and access**
+- RLS enabled; customers can read only their own active entitlements through a safe view/RPC, not arbitrary asset paths.
+- Guest access is only through a server-side verification flow using the hashed secret and order contact verification.
+- Creators may see entitlement counts/status needed for support, not customer secrets or download credentials.
+- Marketplace admins and service role have narrowly scoped support/reconciliation access.
+- No direct client INSERT/UPDATE/DELETE. Grant/revoke/suspend operations are privileged functions with audit events.
+
+**Lifecycle**
+- `pending -> active` only after verified successful payment and matching digital order item.
+- `active -> suspended` for refund/dispute/security review; `active -> revoked` for completed refund/chargeback or authorized revocation; `active -> expired` at expiry.
+- Reinstatement requires a new audited transition; never silently erase a revocation.
+- A download URL is short-lived and issued only after a fresh entitlement check. No signed URL is stored as a durable credential.
+
+### 40. `kp_digital_access_events`
+
+**Purpose:** Append-only evidence of digital entitlement and download access activity.
+
+**Columns**
+- `id uuid primary key default gen_random_uuid()`
+- `entitlement_id uuid not null references kp_digital_entitlements(id) on delete restrict`
+- `event_type text not null check (event_type in ('granted','download_authorized','download_denied','suspended','revoked','expired','restored'))`
+- `actor_user_id uuid null references auth.users(id) on delete set null`
+- `request_id uuid not null`
+- `result text not null check (result in ('success','denied','error'))`
+- `signed_url_expires_at timestamptz null` (expiry metadata only; never the URL)
+- `reason_code text null`
+- `created_at timestamptz not null default now()`
+
+**Keys and indexes**
+- Unique `(request_id, event_type)` for retry-safe event recording.
+- Index `(entitlement_id, created_at desc)`; index `(event_type, created_at desc)`.
+- No update/delete grants to application roles. Retention and privacy policy must be defined before activation.
+
+**RLS and access**
+- RLS enabled; customer sees only a privacy-safe subset of their own access history.
+- Creator sees aggregate/support-safe events for their own assets, not guest secrets or security metadata.
+- Marketplace admins can investigate; inserts occur only through trusted service functions.
+
+**Lifecycle and transaction**
+- Append an event in the same transaction as each entitlement state change.
+- Download authorization records the decision and expiry, then returns a short-lived URL only if the transaction confirms the entitlement remains active.
+- Failed/denied attempts are recorded without exposing whether another customer's entitlement exists.
+
+### 41. `kp_creator_discount_policies`
+
+**Purpose:** Platform-controlled discount caps and price floors that creators may use only within an approved agreement.
+
+**Columns**
+- `id uuid primary key default gen_random_uuid()`
+- `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
+- `product_id uuid null references public.products(id) on delete restrict` (NULL means creator-wide policy; non-NULL means product override)
+- `currency char(3) not null check (currency = 'KES')`
+- `max_discount_basis_points integer not null check (max_discount_basis_points between 0 and 10000)`
+- `minimum_price_minor bigint null check (minimum_price_minor >= 0)`
+- `effective_from timestamptz not null`, `effective_to timestamptz null`
+- `status text not null check (status in ('draft','approved','suspended','expired'))`
+- `created_by uuid not null references auth.users(id) on delete restrict`
+- `approved_by uuid null references auth.users(id) on delete restrict`, `approved_at timestamptz null`
+- `created_at timestamptz not null default now()`
+
+**Keys and indexes**
+- Unique policy version identity (creator, optional product scope, effective_from).
+- Partial indexes for current approved creator-wide and product-specific policies.
+- Check `effective_to is null or effective_to > effective_from`; approved policies require approver and approval timestamp.
+- Final migration must prevent overlapping approved effective periods for the same creator/scope (exclusion constraint or serialized approval function).
+
+**RLS and access**
+- RLS enabled; creators can read their own approved policies but cannot create, approve or modify limits.
+- Only marketplace admins can create/approve/suspend policies.
+- Server-side checkout validation reads the most specific active policy (product override, then creator-wide) and rejects out-of-policy discounts.
+- Public catalogue may expose the resulting sale price, never internal approval notes.
+
+**Lifecycle and transaction**
+- `draft -> approved -> suspended/expired`; changes create a new version, not edits to an approved historical policy.
+- Applied discount amount, list price, discounted price and policy ID/version are snapshotted to the order item in the same order-creation transaction.
+- A stale or missing policy means no creator discount is accepted.
+
+### 42. `kp_platform_fee_policies`
+
+**Purpose:** Immutable, versioned policy for the platform's 5% service fee deducted once from eligible creator earnings at payout time.
+
+**Columns**
+- `id uuid primary key default gen_random_uuid()`
+- `policy_key text not null` (initial key: `creator_payout_service_fee`)
+- `version integer not null check (version > 0)`
+- `fee_basis_points integer not null check (fee_basis_points between 0 and 10000)` (approved initial value: 500)
+- `fee_base text not null check (fee_base = 'eligible_payout_item_amount')`
+- `rounding_rule text not null check (rounding_rule = 'half_up_minor_unit')`
+- `currency char(3) not null check (currency = 'KES')`
+- `effective_from timestamptz not null`, `effective_to timestamptz null`
+- `status text not null check (status in ('draft','approved','retired'))`
+- `created_by uuid not null references auth.users(id) on delete restrict`
+- `approved_by uuid null references auth.users(id) on delete restrict`, `approved_at timestamptz null`
+- `created_at timestamptz not null default now()`
+
+**Keys and indexes**
+- Unique `(policy_key, version)`.
+- Index `(policy_key, status, effective_from desc)`.
+- Approved rows require approver, approval timestamp and a valid effective interval.
+- Prevent overlapping approved intervals per policy key/currency. Approval is serialized by a privileged function; approved rows are immutable.
+- Initial 500-basis-point policy remains proposed until explicit financial-policy approval. Do not seed an active policy as a side effect of a migration.
+
+**RLS and access**
+- RLS enabled. Marketplace admins can read policy history; only a designated financial-policy administrator can draft/approve versions through privileged functions.
+- Creators can read the policy summary that applies to their payout, not draft policies or internal approval metadata.
+- No client-side writes. The server snapshots the exact policy row onto each payout fee entry.
+
+**Lifecycle**
+- `draft -> approved -> retired`. A rate change creates a new version and effective interval.
+- Never update a historical rate or recalculate a completed payout using a later policy.
+- If no approved effective policy exists, payout calculation is blocked for review; it must not silently fall back to a hard-coded 5%.
+
+### 43. `kp_platform_fee_entries`
+
+**Purpose:** Immutable record of the payout service fee applied to one creator payout item.
+
+**Columns**
+- `id uuid primary key default gen_random_uuid()`
+- `payout_item_id uuid not null references kp_payout_items(id) on delete restrict`
+- `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
+- `creator_financial_account_id uuid not null references kp_creator_financial_accounts(id) on delete restrict`
+- `policy_id uuid not null references kp_platform_fee_policies(id) on delete restrict`
+- `currency char(3) not null check (currency = 'KES')`
+- `eligible_base_minor bigint not null check (eligible_base_minor >= 0)`
+- `fee_basis_points integer not null check (fee_basis_points between 0 and 10000)` (snapshot)
+- `fee_minor bigint not null check (fee_minor >= 0)`
+- `provider_charge_minor bigint not null default 0 check (provider_charge_minor >= 0)` (separate disclosed pass-through only)
+- `creator_net_minor bigint not null check (creator_net_minor >= 0)`
+- `ledger_transaction_id uuid not null references kp_ledger_transactions(id) on delete restrict`
+- `created_at timestamptz not null default now()`
+
+**Keys and indexes**
+- Unique `payout_item_id`: at most one platform service-fee assessment per payout item.
+- Index `(creator_id, created_at desc)`; index `(policy_id)`; unique `ledger_transaction_id` if each fee has its own posting transaction.
+- Check `fee_minor = round_half_up(eligible_base_minor * fee_basis_points / 10000)` in a trusted posting function (PostgreSQL numeric arithmetic, not floating point).
+- Check `creator_net_minor = eligible_base_minor - fee_minor - provider_charge_minor`; reject if the result would be negative.
+- The posting function also verifies payout item creator/account/currency and policy effective date match this row.
+
+**RLS and access**
+- RLS enabled. Creators can read only their own fee statements through a safe view; cannot insert, update or delete.
+- Marketplace finance admins can read all entries; no user-facing role can write.
+- Insert only inside the privileged, idempotent payout-posting transaction.
+
+**Lifecycle**
+- Append-only; corrections use linked reversal/adjustment ledger transactions and a new adjustment record, never update/delete the original fee.
+- Failed transfer does not automatically reverse the fee if the payout item remains reserved for retry. If the payout is cancelled and funds return to creator payable, reverse the entire payout posting and fee atomically.
+- Fee is assessed once against the eligible amount actually included in that payout item. Held/ineligible earnings are excluded and carry forward.
+- For KSh 2,000 eligible payout: fee KSh 100; creator net KSh 1,900 before any separately authorized provider charge.
 
 ## 6. Cross-table integrity corrections required before schema freeze
 
@@ -353,3 +551,133 @@ I. **Digital download:** verify user or guest entitlement, order payment and ass
 ## 10. Release boundary
 
 This document is a reconstructed design baseline only. It does not create or apply SQL, seed policies, enable checkout, initiate payment requests, accept provider callbacks, post earnings, create digital grants, fulfil orders, calculate production charges for live jobs, or execute payouts. PR #14 remains draft/unmerged. Isolated KREATIVE POD only; Timau Union FC production and its existing shop remain untouched.
+
+## 6.1 Binding reconciliation amendments — supersede conflicting earlier wording
+
+### Parent-child ownership and history
+- Add supporting UNIQUE keys after checking existing data: public.products(id,creator_id), public.product_variants(id,product_id), and kp_production_quotes(production_job_id,id).
+- In kp_order_items enforce (product_id,creator_id) -> products(id,creator_id) and (variant_id,product_id) -> product_variants(id,product_id). A variant cannot exist without its product. Keep order-item snapshots immutable. Use RESTRICT for all historical commerce references.
+- Digital asset and entitlement ownership must likewise use composite FKs so creator, product, variant, order item and asset cannot cross tenant boundaries.
+- Auth/creator deactivation must not cascade-delete commerce, ledger, earning, refund or payout history.
+
+### Creator earning entry idempotency
+- kp_creator_earning_entries must define entry_type, source_type, source_id, source_version, amount_minor, currency, ledger_transaction_id, creator_financial_account_id and optional order_item_id.
+- Add UNIQUE(source_type,source_id,source_version,entry_type). A reversal is a new linked entry; never edit the original.
+- Verified payment is the intended earning-attribution trigger, but the earning base, POD-cost treatment, hold timing and loss allocation remain unapproved. No earning posting until those policies and the chart of accounts are approved.
+
+### Payout item state-dependent fee snapshots
+- In kp_payout_items, eligible_base_minor, fee_policy_id, fee_basis_points, platform_fee_minor, provider_charge_minor, creator_net_minor and ledger_transaction_id are nullable while draft/preparing/held. Require them before approved, processing or paid. The transition function validates all values and the effective policy.
+- Remove fee_entry_id from payout items. UNIQUE(platform_fee_entries.payout_item_id) is the authoritative one-to-one relation.
+- No approved effective fee policy means block approval/processing; never silently default to 500 basis points.
+- Exact fee: floor((eligible_base_minor::numeric * fee_basis_points + 5000) / 10000)::bigint. Net = base - fee - separately authorized provider charge. Reject negative net. Provider-charge payer remains unresolved.
+
+### Typed fulfilment custody parties
+- Replace polymorphic from_party_type/from_party_id and to_party_type/to_party_id in kp_fulfilment_handoffs with typed nullable references on each side: creator_id, provider_id, location_id, customer_user_id. CHECK exactly one party reference is populated on each side. Each has a real FK with RESTRICT; retain party label/type snapshots for history.
+- Validate party authorization and quantity allocation in a privileged transaction. Handoff evidence is append-only; custody projection updates atomically.
+
+### Production job cardinality
+- Split production jobs remain supported as a proposed default. Add job_sequence and UNIQUE(order_item_id,job_sequence), with a privileged allocator ensuring the sum of non-cancelled job quantities never exceeds the order-item quantity. This cardinality policy remains a user-confirmation gate; do not implement the unique constraint until approved.
+- Quote acceptance uses a composite quote key (production_job_id,id) and nullable composite FK from job (id,accepted_quote_id) to quote (production_job_id,id), added after both tables exist. A new quote version supersedes the old and invalidates prior acceptance atomically.
+
+### Digital, discount and fee constraints
+- Digital assets use two partial unique indexes: one active product-level asset where variant_id IS NULL, and one active asset per variant. Version uniqueness is separately scoped.
+- Digital entitlements enforce exactly one identity mode: authenticated customer XOR guest secret hash. Account linking replaces guest identity through an audited privileged transition.
+- Digital access event idempotency is UNIQUE(entitlement_id,request_id,event_type).
+- Discount policies use separate partial unique indexes for creator-wide and product-scoped versions. Product scope must match creator by composite FK; approved periods cannot overlap.
+- Approved platform fee policies are immutable and cannot have overlapping effective periods for the same policy key/currency. Fee entries are append-only and corrected only by reversal/adjustment.
+
+### RLS and lifecycle enforcement
+- RLS is enabled on all 43 tables. Browser roles have no direct writes to orders, payments, reservations, refunds, ledger, earning, fee, payout, webhook, outbox, audit or custody-event tables. Safe reads use explicit owner-scoped policies or safe views/RPCs.
+- Provider staff membership changes are marketplace-admin only. Provider staff read assigned provider work only. Creators cannot approve their own discount policy, production quote, payout or fee policy.
+- Every lifecycle transition is enforced by a named privileged function with fixed search_path, role checks, row locks, idempotency and audit/outbox writes. Frontend validation is not a security boundary.
+
+
+## 7. Explicit FK / index / RLS / lifecycle / test matrix
+
+The matrix below is normative for review. Test IDs are required future acceptance tests, not claims that tests have been implemented or passed. Every invariant requires positive and negative cases.
+
+| # | Table | Critical FK and delete rule | Unique / lookup index | RLS decision | Lifecycle invariant | Required tests |
+|---:|---|---|---|---|---|---|
+| 1 | kp_carts | auth user SET NULL | partial one-active-cart per user; partial guest hash | owner read; guest server-only; RPC writes | active→converted/abandoned/expired | CART-01..04 |
+| 2 | kp_cart_items | cart CASCADE; product/variant RESTRICT; variant belongs to product | UNIQUE(cart_id,variant_id) | owner read; RPC writes | active cart only; conversion snapshots | CART-05..07 |
+| 3 | kp_orders | auth user SET NULL; address/contact snapshots | UNIQUE(order_number); customer/date; status/date | own safe view; guest verified RPC; admin support | pending_payment→paid/failed/cancelled/expired | ORD-01..08 |
+| 4 | kp_order_items | order/creator/product/variant RESTRICT; composite ownership FKs | order; creator/date; product; supporting composite UNIQUE | customer own order; creator own items; no direct writes | immutable after placement | ORD-09..14 |
+| 5 | kp_payment_attempts | order RESTRICT | UNIQUE(idempotency_key); partial UNIQUE(provider,reference) | service-only; customer safe status view | created/pending→succeeded/failed/expired/reversed | PAY-01..08 |
+| 6 | kp_payment_webhook_events | no cascade into payment history | UNIQUE(provider,event_id); status/date; provider ref | service insert; admin/service read; immutable | received→verified→processed/failed; dedupe | PAY-09..14 |
+| 7 | kp_inventory_reservations | order/item/variant RESTRICT | partial UNIQUE active per order item; variant/status/expiry | service writes; creator safe view | reserved→consumed/released/expired exactly once | INV-01..09 |
+| 8 | kp_fulfilments | order/creator/provider/location RESTRICT | order; creator/status/date; provider/status | customer/creator own; assigned provider; admin | requested→preparing→ready→completed/cancelled/disputed | FUL-01..07 |
+| 9 | kp_fulfilment_items | fulfilment/order item RESTRICT | UNIQUE(fulfilment_id,order_item_id); order item | parent-scoped read; privileged writes | allocated quantity <= ordered quantity | FUL-08..11 |
+| 10 | kp_refunds | order/payment RESTRICT; actor auth RESTRICT | idempotency; partial provider refund ref; order/date; status/date | customer-safe read; creator allocation view; finance/service write | requested→approved→processing→succeeded/failed/cancelled | REF-01..08 |
+| 11 | kp_refund_items | refund/order item RESTRICT | UNIQUE(refund_id,order_item_id); order item | parent-scoped read; no client writes | allocation equals refund; no over-refund | REF-09..12 |
+| 12 | kp_ledger_accounts | creator RESTRICT | account_code unique; NULL-safe system account key; type/currency | finance/admin; creator safe summary | seeded/versioned; never delete if referenced | LED-01..04 |
+| 13 | kp_ledger_transactions | reversal self-FK RESTRICT | UNIQUE(idempotency_key); source; effective date | finance/admin read; posting function writes | posted immutable; reversal is new transaction | LED-05..09 |
+| 14 | kp_ledger_entries | transaction/account/creator RESTRICT | transaction; account/date; creator/date | finance/admin; creator attributable entries | immutable; balanced per transaction/currency | LED-10..14 |
+| 15 | kp_commission_policies | actor auth RESTRICT | UNIQUE(policy_key,version); effective interval | finance/admin only | disabled/dormant; no second commission | COM-01..03 |
+| 16 | kp_commission_entries | item/policy/ledger/creator RESTRICT | UNIQUE(order_item_id,policy_id); creator/date | finance-only; append-only | dormant while commission disabled | COM-04..06 |
+| 17 | kp_payout_destinations | creator financial account RESTRICT | provider/ref; partial one verified default/account | creator masked own read; finance/admin; verification RPC | pending_verification→verified/suspended/retired | PDEST-01..05 |
+| 18 | kp_payout_batches | actor auth RESTRICT | UNIQUE(schedule_date,currency); status/date | finance/admin only | scheduled→prepared→maker/checker→processing→terminal | PO-01..06 |
+| 19 | kp_payout_items | batch/account/creator RESTRICT; fee policy nullable until approval | UNIQUE(batch,creator_account); provider idempotency/ref | creator own safe read; finance/service write | draft→approved→processing→paid/failed/held/cancelled/reversed; fee fields required before approval | PO-07..14 |
+| 20 | kp_idempotency_keys | optional actor auth SET NULL | UNIQUE(scope,key); expiry | service-only | claimed→completed/failed; safe retry | IDEM-01..05 |
+| 21 | kp_outbox_events | logical source ref; no FK for polymorphic source | UNIQUE(event_key); pending/created | worker/service-only; mutable retry metadata only | pending→processing→delivered/dead_letter | OUT-01..05 |
+| 22 | kp_commerce_audit_events | actor auth SET NULL; logical target ref | target/date; actor/date; event/date | service insert; admin/subject safe view | append-only | AUD-01..04 |
+| 23 | kp_customer_addresses | customer auth RESTRICT or SET NULL with order snapshot | customer/default partial unique | customer own CRUD; no creator/provider | active→archived; order snapshot immutable | ADDR-01..04 |
+| 24 | kp_order_status_events | order RESTRICT; actor SET NULL | order/date; UNIQUE(order_id,event_sequence) | own safe history; service append only | append-only monotonic sequence | ORD-15..17 |
+| 25 | kp_creator_financial_accounts | creator membership RESTRICT | UNIQUE(creator_id,currency) | creator masked own summary; finance/admin | inactive→active/suspended/closed; no direct writes | EARN-01..04 |
+| 26 | kp_creator_earning_entries | account/creator/item/ledger RESTRICT | UNIQUE(source_type,source_id,source_version,entry_type) | creator own statement view; finance/service write | append-only pending/held/available/paid/reversed; additive reversals | EARN-05..11 |
+| 27 | kp_creator_balance_snapshots | account RESTRICT | UNIQUE(account_id,as_of); account/date | creator own projection; finance/admin | rebuildable projection, not financial authority | EARN-12..14 |
+| 28 | kp_creator_earning_events | earning entry RESTRICT; actor SET NULL | entry/date; event idempotency | creator safe own history; service insert | append-only transition evidence | EARN-15..17 |
+| 29 | kp_payout_events | batch/item RESTRICT; actor SET NULL | payout item/date; event idempotency | finance/admin; creator safe own events | append-only maker/checker/transfer history | PO-15..18 |
+| 30 | kp_fulfilment_providers | admin actor auth RESTRICT | UNIQUE(provider_code); status/type | public safe provider summary; admin writes | pending→approved→suspended/retired | PROV-01..04 |
+| 31 | kp_fulfilment_locations | provider RESTRICT; creator owner RESTRICT if creator-owned | provider/name; creator/status | assigned provider staff; owner creator; admin | active/inactive; historical snapshot | PROV-05..08 |
+| 32 | kp_provider_services | provider RESTRICT | UNIQUE(provider,service_code); type/status | assigned provider read; admin writes | draft→active→suspended/retired; job snapshot | PROV-09..12 |
+| 33 | kp_product_fulfilment_options | product/creator/service/location RESTRICT; product-creator composite FK | product/status; one active default/product | creator own draft read/manage; admin provider linkage | draft→active→retired; snapshot at order | FUL-12..16 |
+| 34 | kp_production_jobs | item/creator/provider/service RESTRICT; accepted quote composite FK | UNIQUE(order_item_id,job_sequence); creator/status; provider/status | creator own; assigned provider staff; admin | requested→quoted→awaiting approval→approved→production→QC→complete | PROD-01..09 |
+| 35 | kp_fulfilment_handoffs | typed party FKs RESTRICT; fulfilment/item/job RESTRICT | fulfilment/date; job; destination party | creator/assigned provider; customer-safe status; admin | append-only custody evidence; no ownership transfer | HAND-01..07 |
+| 36 | kp_provider_staff_memberships | provider/user/inviter/activator RESTRICT | UNIQUE(provider_id,user_id); user/status | own membership read; admin-only mutations | invited→active→suspended/revoked | STAFF-01..06 |
+| 37 | kp_production_quotes | job RESTRICT; UNIQUE(job,id) composite target | UNIQUE(job,quote_version); job/status | assigned provider submit; owning creator accept; admin read | immutable versions; revision invalidates acceptance | PROD-10..15 |
+| 38 | kp_digital_assets | product/creator/variant composite FKs RESTRICT | unique object path; two partial active indexes; version scope | creator own metadata; admin quarantine; no anon/customer reads | draft→active→superseded/quarantined/tombstone | DIG-01..06 |
+| 39 | kp_digital_entitlements | item/asset/creator composite FKs RESTRICT; audited guest link | UNIQUE(item,asset); customer/status; expiry | customer safe view; guest verified RPC; creator aggregate only | pending→active→suspended/revoked/expired | DIG-07..12 |
+| 40 | kp_digital_access_events | entitlement RESTRICT; actor SET NULL | UNIQUE(entitlement,request,event_type) | safe customer history; creator aggregate; service insert | append-only; same transaction as transition | DIG-13..16 |
+| 41 | kp_creator_discount_policies | creator/product composite FK RESTRICT; actors auth RESTRICT | partial unique creator-wide/product scope | creator read approved own; admin mutations | draft→approved→suspended/expired; approved immutable | DISC-01..07 |
+| 42 | kp_platform_fee_policies | actor auth RESTRICT | UNIQUE(policy_key,version); no overlapping approved intervals | finance policy admin; creator applicable summary | draft→approved→retired; approved immutable | FEE-01..05 |
+| 43 | kp_platform_fee_entries | payout item/policy/account/ledger RESTRICT | UNIQUE(payout_item_id); ledger transaction | creator own safe statement; finance read; service insert | append-only; reversal/adjustment only | FEE-06..12 |
+
+### 7.1 Global security and lifecycle tests
+
+| Test ID | Invariant | Expected result |
+|---|---|---|
+| SEC-01 | Anonymous cannot read carts, orders, payments, refunds, ledger, earnings, payouts, entitlements or asset metadata | No rows / permission denied |
+| SEC-02 | Customer A cannot read or mutate customer B records | Denied |
+| SEC-03 | Creator A cannot read creator B order items, inventory movements, earnings or fulfilments | Denied |
+| SEC-04 | Provider staff cannot access another provider or unassigned work | Denied |
+| SEC-05 | Provider staff cannot invite, change, suspend or revoke memberships | Denied |
+| SEC-06 | Only marketplace admins manage provider memberships and platform policies | Admin only |
+| SEC-07 | Creator cannot approve own payout, discount policy, fee policy or production quote | Denied |
+| SEC-08 | Browser roles cannot write ledger, payout, fee, payment webhook or audit tables | Denied |
+| SEC-09 | Privileged functions enforce caller role, fixed search_path, ownership and idempotency | Unauthorized call has no side effect |
+| SEC-10 | Least-privilege grants remain after clean migration/reset | Exact grants only |
+| LIF-01 | Every transition follows its declared state graph | Invalid transition rejected |
+| LIF-02 | Terminal states cannot be reopened by client mutation | Denied |
+| LIF-03 | Duplicate command/event does not repeat a transition | Original result returned |
+| LIF-04 | Append-only ledger and event records cannot be updated/deleted | Denied |
+| LIF-05 | State, ledger, audit and outbox writes commit or roll back together | Atomic rollback |
+| LIF-06 | Payout calendar uses Africa/Nairobi, 15th/30th and February month-end | Date fixtures pass |
+
+### 7.2 Domain test coverage
+- Cart/order: CART-01..07 and ORD-01..17 — identity XOR, guest hash, ownership/merge, active published product, price/discount snapshots, KES arithmetic, pickup/delivery location, mixed-creator order, composite ownership, immutable history.
+- Payment/inventory: PAY-01..14 and INV-01..09 — signature/reference/amount/currency, duplicate webhook, replay, unknown reference, 20-minute reservation, last-unit race, exactly-once consume/release, late-payment stock exception.
+- Fulfilment/refunds: FUL-01..16, REF-01..12, HAND-01..07 — creator separation, partial allocation, provider assignment, quote approval, typed custody parties, refund cap/allocation and provider reconciliation.
+- Ledger/earnings/payout: LED-01..14, EARN-01..17, PO-01..18, FEE-01..12 — balanced ledger, immutable reversal, earning trigger (posting disabled until approved), no commission, 5% once on eligible payout, half-up rounding, held carry-forward, maker-checker, February date, destination verification, idempotent retries.
+- Digital/discount: DIG-01..16, DISC-01..07 — private storage, asset ownership/version, identity XOR, verified payment grant, duplicate webhook, guest verification/link audit, refund revocation, no public URL, admin-only discount approval, cap/floor/expiry/overlap.
+- Provider/security: PROV-01..12, STAFF-01..06, SEC-01..10, LIF-01..06 — provider assignment, staff access, admin membership control, RLS matrix, least privilege, append-only events and state transitions.
+
+### 7.3 Schema freeze blockers
+1. Confirm whether the 5% fee base is eligible payout after item-level approved POD cost; current proposal uses the actual eligible payout item amount.
+2. Confirm who bears payment-provider charges; do not silently deduct them from creator proceeds.
+3. Approve chart of accounts and balanced posting maps.
+4. Approve creator earning availability/hold timing and refund/chargeback loss allocation; earnings remain disabled.
+5. Confirm split-job quantity allocation before adding its sequence/unique constraint.
+6. Approve guest digital entitlement recovery/account linking.
+7. Approve retention/privacy schedule for webhook, address, audit and digital access data.
+8. Confirm fulfilment grouping for mixed pickup/delivery/digital items.
+
