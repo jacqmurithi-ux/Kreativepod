@@ -121,6 +121,12 @@ create policy kp_fulfilments_creator_read on public.kp_fulfilments
   for select to authenticated using (creator_id = (select auth.uid()));
 create policy kp_fulfilments_admin_read on public.kp_fulfilments
   for select to authenticated using ((select private.is_platform_admin()));
+create policy kp_fulfilments_provider_staff_read on public.kp_fulfilments
+  for select to authenticated using (exists (
+    select 1 from public.kp_provider_staff_memberships m
+    where m.provider_id = kp_fulfilments.provider_id
+      and m.user_id = (select auth.uid()) and m.status = 'active'
+  ));
 create policy kp_fulfilment_items_customer_read on public.kp_fulfilment_items
   for select to authenticated using (exists (
     select 1 from public.kp_orders o
@@ -128,10 +134,22 @@ create policy kp_fulfilment_items_customer_read on public.kp_fulfilment_items
   ));
 create policy kp_fulfilment_items_creator_read on public.kp_fulfilment_items
   for select to authenticated using (creator_id = (select auth.uid()));
+create policy kp_fulfilment_items_provider_staff_read on public.kp_fulfilment_items
+  for select to authenticated using (exists (
+    select 1 from public.kp_fulfilments f
+    join public.kp_provider_staff_memberships m on m.provider_id = f.provider_id
+    where f.id = kp_fulfilment_items.fulfilment_id
+      and m.user_id = (select auth.uid()) and m.status = 'active'
+  ));
 create policy kp_refunds_admin_read on public.kp_refunds
   for select to authenticated using ((select private.is_platform_admin()));
 create policy kp_refund_items_admin_read on public.kp_refund_items
   for select to authenticated using ((select private.is_platform_admin()));
+create policy kp_refund_items_creator_read on public.kp_refund_items
+  for select to authenticated using (exists (
+    select 1 from public.kp_order_items oi
+    where oi.id = kp_refund_items.order_item_id and oi.creator_id = (select auth.uid())
+  ));
 
 revoke all on public.kp_fulfilments, public.kp_fulfilment_items,
   public.kp_refunds, public.kp_refund_items from anon, authenticated;
