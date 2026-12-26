@@ -309,3 +309,5 @@ img.creator-avatar{display:block}
 .creator-profile-thumbnails span,.creator-profile-thumbnails strong{display:block;padding:8px 10px;font-size:11px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .creator-profile-thumbnails strong{font:10px 'DM Mono',monospace;padding-top:0}
 @media(max-width:520px){.creator-profile-thumbnails{gap:8px}.creator-profile-thumbnails span,.creator-profile-thumbnails strong{padding:6px;font-size:9px}}
+
+.product-thumb-empty{display:grid;place-items:center;aspect-ratio:1;background:#eeece5;color:#85867d;font-size:10px;padding:8px;text-align:center}
