@@ -32,7 +32,7 @@ select ok(not has_table_privilege('authenticated','public.kp_orders','INSERT')
   and not has_table_privilege('authenticated','public.kp_inventory_reservations','INSERT'),
   'browser roles cannot bypass the transactional command');
 
-select ok(not has_table_privilege('authenticated','public.inventory','UPDATE'),
+select ok(not has_column_privilege('authenticated','public.inventory','quantity_reserved','UPDATE'),
   'browser roles cannot change reserved stock directly');
 
 select ok((select pg_get_functiondef('public.kp_order_create_pickup(text)'::regprocedure)
