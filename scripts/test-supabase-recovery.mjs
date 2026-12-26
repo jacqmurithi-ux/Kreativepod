@@ -168,6 +168,10 @@ async function verifyFixture() {
   const media = must(await admin.from('product_media').select('id,product_id,storage_path').eq('id', m.mediaId).single(), 'Read restored product media metadata');
   assert.equal(media.product_id, m.draftProductId);
   assert.equal(media.storage_path, m.objectPath);
+  const publishedMedia = must(await admin.from('product_media').select('id,product_id,storage_path,is_primary').eq('id', m.publishedMediaId).single(), 'Read restored published product media metadata');
+  assert.equal(publishedMedia.product_id, m.publishedProductId);
+  assert.equal(publishedMedia.storage_path, m.publishedPublicObjectPath);
+  assert.equal(publishedMedia.is_primary, true);
 
   const saved = must(await admin.from('member_saved_products').select('user_id,product_id').eq('user_id', m.member.id).eq('product_id', m.savedProductId).single(), 'Read restored member saved-product relationship');
   assert.equal(saved.user_id, m.member.id);
@@ -178,35 +182,38 @@ async function verifyFixture() {
 
   const bucket = must(await admin.storage.getBucket(m.bucketId), 'Read restored private Storage bucket metadata');
   assert.equal(bucket.public, false, 'restored product media bucket remains private');
-  const downloaded = must(await admin.storage.from(m.bucketId).download(m.objectPath), 'Download restored Storage object bytes');
+  const downloaded = must(await admin.storage.from(m.bucketId).download(m.objectPath), 'Download restored private Storage object bytes');
   const bytes = Buffer.from(await downloaded.arrayBuffer());
-  assert.equal(hash(bytes), m.objectSha256, 'restored Storage object bytes match the original SHA-256');
+  assert.equal(hash(bytes), m.objectSha256, 'restored private Storage object bytes match the original SHA-256');
+  const publicDownloaded = must(await admin.storage.from(m.publicBucketId).download(m.publishedPublicObjectPath), 'Download restored public product photo bytes');
+  const publicBytes = Buffer.from(await publicDownloaded.arrayBuffer());
+  assert.equal(hash(publicBytes), m.objectSha256, 'restored public product photo bytes match the original SHA-256');
 
   console.log('PASS: Supabase Auth identities and password login, profile, creator membership/profile, product ownership/status, variant, inventory, media metadata, member bookmark, notification, private bucket and actual object bytes reconcile.');
 }
 
-async function exportObject() {
+async function exportObject(bucketId, objectPath, label) {
   const m = await getManifest();
   const outputPath = process.argv[4];
   assert(outputPath, 'An output path for the Storage object backup is required.');
-  const downloaded = must(await admin.storage.from(m.bucketId).download(m.objectPath), 'Download source Storage object');
+  const downloaded = must(await admin.storage.from(bucketId).download(objectPath), 'Download source ' + label);
   const bytes = Buffer.from(await downloaded.arrayBuffer());
-  assert.equal(hash(bytes), m.objectSha256, 'source Storage object bytes match fixture SHA-256');
+  assert.equal(hash(bytes), m.objectSha256, 'source ' + label + ' bytes match fixture SHA-256');
   await writeFile(outputPath, bytes, { mode: 0o600 });
-  console.log('PASS: exported actual Storage object bytes through the source local Storage API; SHA-256 ' + hash(bytes));
+  console.log('PASS: exported actual ' + label + ' bytes through the source local Storage API; SHA-256 ' + hash(bytes));
 }
 
-async function importObject() {
+async function importObject(bucketId, objectPath, label) {
   const m = await getManifest();
   const inputPath = process.argv[4];
   assert(inputPath, 'An input path for the Storage object backup is required.');
   const bytes = await readFile(inputPath);
-  assert.equal(hash(bytes), m.objectSha256, 'Storage object backup file matches fixture SHA-256');
-  const uploaded = await admin.storage.from(m.bucketId).upload(m.objectPath, new Blob([bytes], { type: 'image/png' }), {
+  assert.equal(hash(bytes), m.objectSha256, label + ' backup file matches fixture SHA-256');
+  const uploaded = await admin.storage.from(bucketId).upload(objectPath, new Blob([bytes], { type: 'image/png' }), {
     contentType: 'image/png', upsert: true,
   });
-  if (uploaded.error) throw new Error('Restore Storage object through target local Storage API: ' + uploaded.error.message);
-  console.log('PASS: restored actual Storage object bytes through the target local Storage API; SHA-256 ' + hash(bytes));
+  if (uploaded.error) throw new Error('Restore ' + label + ' through target local Storage API: ' + uploaded.error.message);
+  console.log('PASS: restored actual ' + label + ' bytes through the target local Storage API; SHA-256 ' + hash(bytes));
 }
 
 async function cleanupFixture() {
@@ -221,7 +228,9 @@ async function cleanupFixture() {
 
 if (mode === 'create') await createFixture();
 else if (mode === 'verify') await verifyFixture();
-else if (mode === 'export-object') await exportObject();
-else if (mode === 'import-object') await importObject();
+else if (mode === 'export-object') { const m = await getManifest(); await exportObject(m.bucketId, m.objectPath, 'private Storage object'); }
+else if (mode === 'import-object') { const m = await getManifest(); await importObject(m.bucketId, m.objectPath, 'private Storage object'); }
+else if (mode === 'export-public-object') { const m = await getManifest(); await exportObject(m.publicBucketId, m.publishedPublicObjectPath, 'public product photo'); }
+else if (mode === 'import-public-object') { const m = await getManifest(); await importObject(m.publicBucketId, m.publishedPublicObjectPath, 'public product photo'); }
 else if (mode === 'cleanup') await cleanupFixture();
 else throw new Error('Mode must be create, verify, export-object, import-object or cleanup.');
