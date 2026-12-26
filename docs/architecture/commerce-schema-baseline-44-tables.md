@@ -270,7 +270,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 
 ### 37. `kp_production_quotes`
 - Columns: `id uuid PK`, `production_job_id uuid FK kp_production_jobs RESTRICT`, `quote_version integer > 0`, `currency char(3) default 'KES'`, `production_cost_minor bigint >= 0`, `provider_margin_minor bigint >= 0`, `total_quote_minor bigint >= 0`, `line_items jsonb`, `valid_until timestamptz`, `status text` (draft, submitted, accepted, rejected, expired, superseded), `submitted_by uuid FK auth.users`, `creator_decision_by uuid null FK auth.users`, `creator_decision_at null`, `created_at`.
-- Unique (production_job_id, quote_version); index (production_job_id, status). Check total = production cost + disclosed provider margin; quote line items must be validated structured data, not arbitrary executable content.
+- Unique (production_job_id, quote_version) and UNIQUE (production_job_id, id) to support the job's accepted-quote composite FK; index (production_job_id, status). Check total = production cost + disclosed provider margin; quote line items must be validated structured data, not arbitrary executable content.
 - RLS assigned provider staff may submit quotes; only owning creator may accept/reject; marketplace admin can inspect. No creator can accept another creator's quote.
 - Quotes are immutable versions. Job's accepted_quote_id must use a composite FK proving quote belongs to that job; add it after both tables exist. Production job cannot enter in_production without accepted quote.
 
@@ -284,9 +284,10 @@ The following six definitions are now incorporated into this file. This file is 
 
 **Columns**
 - `id uuid primary key default gen_random_uuid()`
-- `product_id uuid not null references public.products(id) on delete restrict`
-- `variant_id uuid null references public.product_variants(id) on delete restrict`
+- `product_id uuid not null`
+- `variant_id uuid null`
 - `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
+- Required composite keys/FKs: `UNIQUE(id,creator_id)` on `public.products`; `UNIQUE(id,product_id)` on `public.product_variants`; `UNIQUE(id,creator_id)` on `kp_digital_assets`; FK `(product_id,creator_id)` to `public.products(id,creator_id) ON DELETE RESTRICT`; nullable FK `(variant_id,product_id)` to `public.product_variants(id,product_id) ON DELETE RESTRICT` (MATCH SIMPLE; null variant means product-level asset).
 - `storage_bucket text not null` (must be the designated private digital-assets bucket)
 - `storage_object_path text not null` (opaque object key; never a public URL)
 - `asset_version integer not null check (asset_version > 0)`
@@ -321,9 +322,10 @@ The following six definitions are now incorporated into this file. This file is 
 
 **Columns**
 - `id uuid primary key default gen_random_uuid()`
-- `order_item_id uuid not null references kp_order_items(id) on delete restrict`
-- `digital_asset_id uuid not null references kp_digital_assets(id) on delete restrict`
+- `order_item_id uuid not null`
+- `digital_asset_id uuid not null`
 - `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
+- Required composite FKs: `(order_item_id,creator_id)` to `kp_order_items(id,creator_id) ON DELETE RESTRICT`; `(digital_asset_id,creator_id)` to `kp_digital_assets(id,creator_id) ON DELETE RESTRICT`.
 - `customer_user_id uuid null references auth.users(id) on delete set null`
 - `guest_access_secret_hash bytea null` (hash only; never raw guest token)
 - `status text not null check (status in ('pending','active','suspended','revoked','expired'))`
@@ -386,7 +388,8 @@ The following six definitions are now incorporated into this file. This file is 
 **Columns**
 - `id uuid primary key default gen_random_uuid()`
 - `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
-- `product_id uuid null references public.products(id) on delete restrict` (NULL means creator-wide policy; non-NULL means product override)
+- `product_id uuid null` (NULL means creator-wide policy; non-NULL means product override)
+- For non-null product scope, composite FK `(product_id,creator_id)` to `public.products(id,creator_id) ON DELETE RESTRICT`; nullable product_id uses MATCH SIMPLE.
 - `currency char(3) not null check (currency = 'KES')`
 - `max_discount_basis_points integer not null check (max_discount_basis_points between 0 and 10000)`
 - `minimum_price_minor bigint null check (minimum_price_minor >= 0)`
@@ -488,9 +491,11 @@ The following six definitions are now incorporated into this file. This file is 
 
 **Columns**
 - `id uuid primary key default gen_random_uuid()`
-- `payment_attempt_id uuid not null references kp_payment_attempts(id) on delete restrict`
-- `order_item_id uuid not null references kp_order_items(id) on delete restrict`
+- `payment_attempt_id uuid not null`
+- `order_id uuid not null references kp_orders(id) on delete restrict` (required allocation order snapshot)
+- `order_item_id uuid not null`
 - `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
+- Required composite FKs: `(payment_attempt_id,order_id)` to `kp_payment_attempts(id,order_id) ON DELETE RESTRICT`; `(order_item_id,creator_id)` to `kp_order_items(id,creator_id) ON DELETE RESTRICT`.
 - `currency char(3) not null check (currency = 'KES')`
 - `allocation_base_minor bigint not null check (allocation_base_minor >= 0)` (actual customer-paid merchandise amount after discount)
 - `provider_charge_total_minor bigint not null check (provider_charge_total_minor >= 0)` (actual provider charge for the payment attempt, repeated as a verified snapshot)
