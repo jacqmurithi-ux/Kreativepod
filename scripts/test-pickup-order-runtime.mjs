@@ -93,8 +93,10 @@ try {
   const stockBefore = await must(await admin.from('inventory').select('quantity_on_hand,quantity_reserved').eq('variant_id', variant.id).single(), 'read reserved stock');
   assert.equal(stockBefore.quantity_reserved, 1, 'one available unit is reserved exactly once');
 
+  const expiredAt = Date.now() - 60_000;
   await must(await admin.from('kp_inventory_reservations').update({
-    expires_at: new Date(Date.now() - 60_000).toISOString(),
+    reserved_at: new Date(expiredAt - 60_000).toISOString(),
+    expires_at: new Date(expiredAt).toISOString(),
   }).eq('id', reservations[0].id), 'expire reservation fixture');
   const processed = await must(await admin.rpc('kp_inventory_expire_pickup_reservations', { p_batch_size: 10 }), 'run service-role expiry worker');
   assert.equal(processed, 1, 'expiry worker processes exactly one expired reservation');
