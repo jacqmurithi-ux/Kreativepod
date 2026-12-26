@@ -221,15 +221,17 @@ export default function App() {
           </div>}
         </section>
 
-        <section className="creator-directory-section" id="creators">
-          {selectedCreator ? <CreatorProfilePage creator={selectedCreator} products={selectedCreatorProducts} onBack={() => { window.location.hash = 'creators'; }} onOpenProduct={(product) => setSelectedProduct(catalogueProducts.find(row => row.id === product.id) ?? null)} /> : <CreatorDirectory creators={creatorProfiles} />}
-        </section>
+
 
 <section className="how-section" id="how-it-works"><p className="eyebrow">SIMPLE BY DESIGN</p><div className="how-grid"><div><span>01</span><h3>Discover</h3><p>Explore one shared collection of independent creativity.</p></div><div><span>02</span><h3>Choose</h3><p>Find physical and digital products from creators you love.</p></div><div><span>03</span><h3>Checkout together</h3><p>A single marketplace checkout is planned. Ordering is not yet available.</p></div></div></section>
 
         <section className="creator-callout" id="creator-invitation">
           <div><p className="eyebrow">YOUR WORK BELONGS HERE</p><h2>Have something<br /><em>to share?</em></h2></div>
           <div className="creator-callout-copy"><p>Build your presence inside one connected marketplace. Manage your products, orders and performance from your own creator workspace.</p><a href="#account" className="text-link">Become a creator <span>↗</span></a></div>
+        </section>
+
+        <section className="creator-directory-section" id="creators">
+          {selectedCreator ? <CreatorProfilePage creator={selectedCreator} products={selectedCreatorProducts} onBack={() => { window.location.hash = 'creators'; }} onOpenProduct={(product) => setSelectedProduct(catalogueProducts.find(row => row.id === product.id) ?? null)} /> : <CreatorDirectory creators={creatorProfiles} />}
         </section>
 
 
