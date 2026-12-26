@@ -289,18 +289,25 @@ Observed results:
 
 The candidate pair checks are **PASS for current data only**, not authorization to add keys. The hosted isolated project is not disposable and must not be used for migration execution or destructive testing. Repeat the preflight against a disposable clone immediately before any separately approved migration, including FK dependencies, key validity, exact types, RLS policies, grants and migration checksums.
 
-### 4.4 Baseline defects and unresolved schema-freeze blockers discovered during reconciliation
+### 4.4 Independent baseline review — closure report
 
-The documentation-only branch now corrects the first seven structural omissions identified in review: table 44 includes `order_id` and the composite payment-attempt/order FK; table 37 declares UNIQUE `(production_job_id,id)`; digital assets, entitlements, fulfilment options, fee entries and creator financial accounts now state the tenant-composite keys they require; and guest entitlement identity has an explicit XOR check. The corrected Wave 3 order also places fulfilments and fulfilment items before handoffs.
+The independent cross-pass is recorded in baseline sections 6.10–6.11. It reconciles all 44 table definitions, the FK/index/RLS/lifecycle/test matrix, candidate parent keys, dependency waves and read-only catalogue evidence.
 
-Remaining blockers before any SQL authoring:
-1. **Independent baseline review:** the baseline corrections on this branch have not yet been independently reviewed/approved. The field definitions remain reconstructed review proposals, not a production-ready specification.
-2. **Complete delete-action closure:** every FK whose action is still unstated in the baseline must receive an explicit ON DELETE rule. In particular, auth actor references in provider staff, production quotes, payout batches/events and creator earning events must be reconciled; do not infer SET NULL or RESTRICT.
-3. **Composite-key consistency audit:** mechanically compare every child tuple and parent unique key, including nullable MATCH SIMPLE semantics, against the revised baseline and matrix. Confirm exact ordered columns for all digital, provider, earning, fee, payout and allocation relationships.
-4. **Business/schema freeze blockers:** chart of accounts and posting maps; earning availability/hold and loss allocation; guest digital recovery/linking; retention/privacy schedule; mixed-fulfilment grouping; provider-margin disclosure. These remain approval decisions, not technical assumptions.
-5. **Preflight environment:** the hosted read-only preflight is evidence only. Repeat on a disposable clone before migration authoring and test execution.
+Closed at design level:
+- Every FK has an explicit ON DELETE action. Required ownership, financial, provider and historical references use RESTRICT; nullable audit actor references use SET NULL.
+- Composite ownership is specified for cart variants, order items, reservations, fulfilment items, refunds, payout destinations/items, earning entries, production jobs/quotes, typed handoffs, digital assets/entitlements, discount policies, platform fees and provider-charge allocations.
+- The quote/job cycle uses one ordered key: UNIQUE quote (production_job_id,id) and deferred job FK (id,accepted_quote_id).
+- Fulfilment handoffs carry order and creator identity, typed party FKs and a required work-item reference.
+- Business design specifies chart-of-accounts categories and posting sequence, pending/available earning timing, hold/refund/chargeback treatment, guest digital recovery, privacy retention defaults, fulfilment grouping and provider-margin treatment.
 
-The hosted catalogue candidate-pair data currently passes duplicate/orphan checks, but neither composite unique key exists yet. No key has been added. PR #16 remains a draft planning proposal; this document does not authorize SQL creation, migration execution or hosted changes.
+Remaining release authorizations (not unresolved schema design):
+1. Finance owner signs account codes, tax treatment and posting maps before financial posting is enabled.
+2. Kenyan privacy/tax adviser or designated compliance owner approves lawful-basis mapping and the proposed retention schedule before commerce personal data is processed.
+3. Creator/provider terms incorporate the disclosed quote and refund/chargeback treatment before production is enabled.
+4. Repeat candidate-key duplicate/orphan/dependency checks on a disposable PostgreSQL 17 clone before migration test application. The hosted project is not the migration test target.
+5. User approval is still required before migration SQL is authored; separate approval is required before applying anything to the isolated hosted project.
+
+Hosted catalogue candidate pairs pass current duplicate/orphan checks, but the composite keys are not installed. No key has been added. PR #16 remains a draft planning proposal and does not authorize SQL creation, migration execution or hosted changes.
 
 ## 5. Cross-migration implementation rules
 
@@ -421,19 +428,16 @@ The CI database job must continue to run:
 
 A green frontend build or a successful migration command alone is not acceptance. Preserve logs, database version, migration list, schema diff, test counts, failure output, backup/restore checksums and commit SHA as review evidence.
 
-## 8. Approval blockers before executable migration drafting
+## 8. Remaining release authorizations before activation
 
-The following baseline questions must be resolved or explicitly scoped out before writing the migration SQL:
-1. Final chart of accounts and balanced posting maps.
-2. Creator earning availability/hold timing and refund/chargeback loss allocation.
-3. Guest digital entitlement recovery and audited account-linking design.
-4. Retention/privacy schedule for addresses, webhook payloads, audit and digital-access events.
-5. Mixed pickup/delivery/digital fulfilment grouping.
-6. Read-only catalogue duplicate/dependency preflight for composite parent keys.
-7. Provider-margin disclosure and recipient treatment in production quotes.
-8. Exact final FK/index/RLS/lifecycle/test mapping for all 44 definitions, including any remaining inconsistencies between the reconstructed table definitions and the matrix.
+The design blockers are closed in the baseline, but these governance gates remain:
+1. Finance owner approval of exact account codes, tax treatment and journal maps before any financial posting is activated.
+2. Kenyan privacy/tax compliance approval of lawful bases and the proposed retention schedule before commerce personal data is processed.
+3. Creator/provider agreement approval of the quote breakdown, provider margin and refund/chargeback terms before production.
+4. A fresh read-only preflight on a disposable PostgreSQL 17 clone before applying migration tests; hosted isolated project is not a disposable test target.
+5. Explicit user authorization before migration SQL is authored, and separate authorization before applying anything to the isolated hosted project.
 
-An unresolved financial or privacy approval must not be hidden by adding permissive defaults. Structural tables may be staged only if their dormant state is secure and their activation dependencies are explicit.
+These are activation/authorization controls, not missing schema design. No permissive defaults may bypass them.
 
 ## 9. Acceptance checklist for this plan
 
