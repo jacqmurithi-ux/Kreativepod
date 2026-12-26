@@ -72,7 +72,10 @@ describe("calculateCreatorSalesPlatformFee", () => {
     (rate) => expect(() => calculateCreatorSalesPlatformFee(1_000, 0, rate)).toThrow(RangeError),
   );
 
-  it("rejects arithmetic that would exceed safe integer precision", () => {
-    expect(() => calculateCreatorSalesPlatformFee(Number.MAX_SAFE_INTEGER, 0, 500)).toThrow(RangeError);
+  it("calculates the largest safe minor-unit sale without floating-point intermediates", () => {
+    expect(calculateCreatorSalesPlatformFee(Number.MAX_SAFE_INTEGER, 0, 500)).toMatchObject({
+      platformFeeMinor: 450_359_962_737_050,
+      creatorAmountBeforeProviderChargesMinor: 8_556_839_292_003_941,
+    });
   });
 });
