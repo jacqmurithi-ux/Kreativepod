@@ -421,7 +421,7 @@ The following six definitions are now incorporated into this file. This file is 
 - `id uuid primary key default gen_random_uuid()`
 - `policy_key text not null` (initial key: `creator_sales_service_fee`)
 - `version integer not null check (version > 0)`
-- `fee_basis_points integer not null check (fee_basis_points between 0 and 10000)` (approved initial value: 500)
+- `fee_basis_points integer not null check (fee_basis_points between 0 and 10000)` (proposed initial value: 500)
 - `fee_base text not null check (fee_base = 'creator_order_item_sale_less_approved_pod_cost')`
 - `rounding_rule text not null check (rounding_rule = 'half_up_minor_unit')`
 - `currency char(3) not null check (currency = 'KES')`
@@ -521,9 +521,9 @@ The following six definitions are now incorporated into this file. This file is 
 4. **Digital asset active version:** use two partial unique indexes: one on product_id where variant_id IS NULL and status='active'; another on (product_id, variant_id) where variant_id IS NOT NULL and status='active'. Do not use a colliding COALESCE UUID sentinel.
 5. **Digital entitlement identity:** enforce exactly one of customer_user_id and guest_access_secret_hash, unless a deliberately designed account-linking transition explicitly supports both. Guest secret hashes must be high entropy and verified server-side.
 6. **Discount policy scope:** product-specific policy must prove product.creator_id = policy.creator_id via composite FK or serialized privileged approval function. Prevent overlapping approved effective periods for the same creator and scope.
-7. **Payout fee:** one fee per payout item, 500 basis points only when an approved policy is effective. Use PostgreSQL numeric arithmetic and explicit half-up minor-unit rounding; never float. Fee = round_half_up(eligible_base * basis_points / 10000); net = base - fee - separately approved provider charge. If no approved policy exists, block payout calculation.
-8. **Payout item policy reference:** a draft payout item may be assembled before fee assessment; require the policy snapshot before approval/processing, not at initial row creation. Fee-entry unique payout_item_id is authoritative; avoid circular mandatory references.
-9. **Earning attribution:** verified payment is the intended credit trigger; deduct only the approved POD production cost attributable to that item. Do not deduct the 5% payout fee until payout. Exact earnings base, hold timing and loss allocation need signed policy before enabling postings.
+7. **Creator sales service charge:** one fee per paid order item, 500 basis points on discounted paid merchandise less that item's approved POD cost. Use PostgreSQL numeric arithmetic and explicit half-up minor-unit rounding; never float. Fee = round_half_up((paid_item_sale - approved_pod_cost) * basis_points / 10000). If POD cost exceeds the sale, hold for finance/loss review.
+8. **Sales-fee policy reference:** the policy snapshot is required when the order-item fee is posted; UNIQUE(platform_fee_entries.order_item_id) is authoritative. Payout items do not reference the sales-fee policy and never recalculate the 5% fee.
+9. **Earning attribution:** verified payment is the intended credit trigger. Deduct the approved POD production cost, 5% sales charge on the post-POD base, and separately allocated creator-borne payment-provider cost. Pending amounts are finalized with append-only adjustments when actual costs are confirmed; do not charge the 5% again at payout.
 10. **Inventory concurrency:** reservation, inventory quantity_reserved update, order placement and expiry must serialize per variant and be idempotent. Never let ordinary creator RLS update published inventory.
 11. **Provider custody:** creator retains ownership. Custody changes only on confirmed handoff. Provider staff access is scoped to provider and assigned work; all membership administration is marketplace-admin only.
 12. **Delivery:** no platform shipping calculation, distance estimate, delivery charge collection or delivery margin. Delivery arrangement and payment occur outside KREATIVE POD.
@@ -593,11 +593,11 @@ This document is a reconstructed design baseline only. It does not create or app
 - Add UNIQUE(source_type,source_id,source_version,entry_type). A reversal is a new linked entry; never edit the original.
 - Verified payment is the intended earning-attribution trigger, but the earning base, POD-cost treatment, hold timing and loss allocation remain unapproved. No earning posting until those policies and the chart of accounts are approved.
 
-### Payout item state-dependent fee snapshots
-- In kp_payout_items, eligible_base_minor, fee_policy_id, fee_basis_points, platform_fee_minor, provider_charge_minor, creator_net_minor and ledger_transaction_id are nullable while draft/preparing/held. Require them before approved, processing or paid. The transition function validates all values and the effective policy.
-- Remove fee_entry_id from payout items. UNIQUE(platform_fee_entries.payout_item_id) is the authoritative one-to-one relation.
-- No approved effective fee policy means block approval/processing; never silently default to 500 basis points.
-- Exact fee: floor((eligible_base_minor::numeric * fee_basis_points + 5000) / 10000)::bigint. Net = base - fee - separately authorized provider charge. Reject negative net. Provider-charge payer remains unresolved.
+### Payout item transfer-cost snapshots
+- `kp_payout_items` stores `eligible_payout_minor`, `provider_transfer_charge_minor` and `creator_net_minor`; it contains no platform-fee policy or 5% fee snapshot.
+- Before approval/processing, a privileged transition requires the eligible payout amount, any actual payout-transfer provider charge, creator net and ledger transaction. Creator net = eligible payout amount - separately disclosed payout-transfer provider charge.
+- Payment-processing provider charges are allocated per order item in `kp_provider_charge_allocations`; payout-transfer provider charges remain separate on the payout item. Both are creator-borne pass-through costs and must reconcile to provider evidence.
+- Payout retries reuse the same transfer idempotency key and ledger posting. No approved sales-fee policy blocks order-item fee posting, not sales service charge calculation.
 
 ### Typed fulfilment custody parties
 - Replace polymorphic from_party_type/from_party_id and to_party_type/to_party_id in kp_fulfilment_handoffs with typed nullable references on each side: creator_id, provider_id, location_id, customer_user_id. CHECK exactly one party reference is populated on each side. Each has a real FK with RESTRICT; retain party label/type snapshots for history.
