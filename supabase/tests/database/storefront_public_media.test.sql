@@ -1,5 +1,5 @@
 begin;
-select plan(8);
+select plan(9);
 
 select ok(exists (
   select 1 from storage.buckets
@@ -27,6 +27,10 @@ select ok(exists (
   where tgname = 'products_require_public_image_before_publish'
     and not tgisinternal
 ), 'product publication is guarded by a database trigger');
+
+select ok(not has_function_privilege('anon', 'private.require_public_product_image_before_publish()', 'EXECUTE')
+  and not has_function_privilege('authenticated', 'private.require_public_product_image_before_publish()', 'EXECUTE'),
+  'publication guard is not directly executable by browser roles');
 
 select ok((select prosecdef from pg_proc
   where oid = 'private.require_public_product_image_before_publish()'::regprocedure),
