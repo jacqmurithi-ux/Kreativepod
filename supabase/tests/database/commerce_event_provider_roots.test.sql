@@ -1,5 +1,5 @@
 begin;
-select plan(28);
+select plan(29);
 
 select has_table('public','kp_outbox_events','transactional outbox exists');
 select has_table('public','kp_commerce_audit_events','commerce audit exists');
@@ -22,6 +22,7 @@ select ok(not has_table_privilege('authenticated','public.kp_commerce_audit_even
 select ok(not has_table_privilege('authenticated','public.kp_provider_staff_memberships','INSERT'),'providers cannot invite staff');
 select ok(not has_table_privilege('authenticated','public.kp_provider_staff_memberships','UPDATE'),'providers cannot change staff roles');
 select ok(not has_table_privilege('anon','public.kp_fulfilment_providers','SELECT'),'provider registry is not public');
+select ok((select pg_get_expr(adbin, adrelid) like '%[[:space:]]+%' from pg_attrdef where adrelid='public.kp_fulfilment_providers'::regclass and adnum=(select attnum from pg_attribute where attrelid='public.kp_fulfilment_providers'::regclass and attname='provider_name_normalized')),'provider names normalize all whitespace runs');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_fulfilment_locations'::regclass and conname='kp_fulfilment_locations_owner_xor'),'location has exactly one owner');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_fulfilment_locations'::regclass and conname='kp_fulfilment_locations_owner_type'),'location type matches owner mode');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_provider_staff_memberships'::regclass and conname='kp_provider_staff_provider_user_uq'),'provider staff identity is unique');
