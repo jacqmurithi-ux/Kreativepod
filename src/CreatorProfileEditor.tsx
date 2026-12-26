@@ -22,7 +22,7 @@ export default function CreatorProfileEditor({ profile, onSaved }: Props) {
       return;
     }
     if ((avatar && (!ALLOWED.includes(avatar.type) || avatar.size > 2 * 1024 * 1024)) || (cover && (!ALLOWED.includes(cover.type) || cover.size > 5 * 1024 * 1024))) {
-      setMessage('Choose a JPEG, PNG, WebP or AVIF image no larger than 2 MB.');
+      setMessage('Profile image: JPEG, PNG, WebP or AVIF up to 2 MB. Cover image: the same formats up to 5 MB.');
       return;
     }
     setBusy(true); setMessage('Saving profile…');
