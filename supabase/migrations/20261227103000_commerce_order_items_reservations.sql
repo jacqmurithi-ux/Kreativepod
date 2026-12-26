@@ -21,6 +21,7 @@ create table public.kp_order_items (
   merchandise_total_minor bigint generated always as
     (list_subtotal_minor - discount_minor) stored,
   currency char(3) not null check (currency = 'KES'),
+  discount_policy_id uuid null,
   created_at timestamptz not null default now(),
   constraint kp_order_items_product_creator_fk
     foreign key (product_id, creator_id)
