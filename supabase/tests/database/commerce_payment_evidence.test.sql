@@ -1,5 +1,5 @@
 begin;
-select plan(18);
+select plan(17);
 
 select has_table('public','kp_payment_attempts','payment attempt records exist');
 select has_table('public','kp_payment_webhook_events','payment webhook evidence exists');
