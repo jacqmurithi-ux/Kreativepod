@@ -1,5 +1,5 @@
 begin;
-select plan(19);
+select plan(21);
 
 select has_table('public','kp_digital_assets','digital asset metadata exists');
 select has_table('public','kp_digital_entitlements','digital entitlements exist');
@@ -15,6 +15,8 @@ select ok(not has_table_privilege('authenticated','public.kp_digital_access_even
 select ok(not has_table_privilege('authenticated','public.kp_digital_access_events','UPDATE'),'access events are immutable to clients');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_digital_assets'::regclass and conname='kp_digital_assets_product_creator_fk'),'asset product belongs to creator');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_digital_assets'::regclass and conname='kp_digital_assets_variant_product_fk'),'asset variant belongs to product');
+select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_digital_assets_one_active_product_level_uq' and indexdef like '%(product_id)%' and indexdef like '%WHERE (variant_id IS NULL) AND (status = ''active''%)'),'only one active product-level digital asset is permitted');
+select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_digital_assets_one_active_variant_uq' and indexdef like '%(product_id, variant_id)%'),'only one active digital asset is permitted per variant');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_digital_entitlements'::regclass and conname='kp_digital_entitlements_order_creator_fk'),'entitlement order item belongs to creator');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_digital_entitlements'::regclass and conname='kp_digital_entitlements_asset_creator_fk'),'entitlement asset belongs to creator');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_digital_entitlements'::regclass and conname='kp_digital_entitlements_identity_xor'),'entitlement identity is exclusive');
