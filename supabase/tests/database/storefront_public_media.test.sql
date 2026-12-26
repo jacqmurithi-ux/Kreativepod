@@ -1,5 +1,5 @@
 begin;
-select plan(9);
+select plan(10);
 
 select ok(exists (
   select 1 from storage.buckets
@@ -27,6 +27,9 @@ select ok(exists (
   where tgname = 'products_require_public_image_before_publish'
     and not tgisinternal
 ), 'product publication is guarded by a database trigger');
+
+select ok((select pg_get_triggerdef(oid) like '%INSERT%' from pg_trigger where tgname = 'products_require_public_image_before_publish'),
+  'the photo publication gate also covers direct published inserts');
 
 select ok(not has_function_privilege('anon', 'private.require_public_product_image_before_publish()', 'EXECUTE')
   and not has_function_privilege('authenticated', 'private.require_public_product_image_before_publish()', 'EXECUTE'),
