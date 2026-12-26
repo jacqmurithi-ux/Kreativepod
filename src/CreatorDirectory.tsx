@@ -50,6 +50,6 @@ export function CreatorProfilePage({ creator, products, onBack, onOpenProduct }:
       <div><p className="eyebrow">CREATOR PROFILE</p><h2>{creator.display_name}</h2><p>{creator.bio || 'An independent creator in the KREATIVE POD marketplace.'}</p></div>
     </div>
     <div className="section-heading creator-products-heading"><div><p className="eyebrow">PUBLISHED WORK</p><h3>Made by <em>{creator.display_name}.</em></h3></div><p>{products.length} published {products.length === 1 ? 'product' : 'products'}</p></div>
-    {products.length ? <div className="marketplace-grid">{products.map(product => <ProductCard key={product.id} product={product} creatorName={creator.display_name} isSaved={false} onOpen={() => onOpenProduct(product)} onToggleSaved={() => undefined} />)}</div> : <div className="catalogue-empty"><h3>New work is on the way.</h3><p>This creator has no published products yet.</p></div>}
+    {products.length ? <div className="marketplace-grid">{products.map(product => <ProductCard key={product.id} product={product} creatorName={creator.display_name} creatorSlug={creator.slug} isSaved={false} onOpen={() => onOpenProduct(product)} onToggleSaved={() => undefined} />)}</div> : <div className="catalogue-empty"><h3>New work is on the way.</h3><p>This creator has no published products yet.</p></div>}
   </div>;
 }
