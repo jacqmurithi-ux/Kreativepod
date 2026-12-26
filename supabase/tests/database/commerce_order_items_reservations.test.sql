@@ -19,5 +19,7 @@ select ok(exists(select 1 from pg_constraint where conrelid='public.kp_inventory
 select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_inventory_reservations_one_live_item_uq'),'one live reservation per order item is enforced');
 select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_inventory_reservations_variant_status_expiry_idx'),'reservation expiry worker lookup is indexed');
 
+select ok(exists(select 1 from pg_constraint where conrelid='public.kp_order_items'::regclass and conname='kp_order_items_discount_policy_creator_fk'),'discount policy is constrained to the order-item creator');
+
 select * from finish();
 rollback;
