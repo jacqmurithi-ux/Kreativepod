@@ -53,7 +53,10 @@ create table public.kp_ledger_entries (
   amount_minor bigint not null check (amount_minor > 0),
   currency char(3) not null check (currency = 'KES'),
   memo text not null default '',
-  created_at timestamptz not null default now()
+  created_at timestamptz not null default now(),
+  constraint kp_ledger_entries_account_creator_fk
+    foreign key (account_id, creator_id)
+    references public.kp_ledger_accounts(id, owner_creator_id) on delete restrict
 );
 create index kp_ledger_entries_transaction_idx on public.kp_ledger_entries(transaction_id);
 create index kp_ledger_entries_account_created_idx on public.kp_ledger_entries(account_id, created_at);
