@@ -21,8 +21,8 @@ export default function CreatorProfileEditor({ profile, onSaved }: Props) {
       setMessage('Use a display name of 1–80 characters and a bio of at most 1,200 characters.');
       return;
     }
-    if ((avatar && (!ALLOWED.includes(avatar.type) || avatar.size > 2 * 1024 * 1024)) || (cover && (!ALLOWED.includes(cover.type) || cover.size > 5 * 1024 * 1024))) {
-      setMessage('Profile image: JPEG, PNG, WebP or AVIF up to 2 MB. Cover image: the same formats up to 5 MB.');
+    if ((avatar && (!ALLOWED.includes(avatar.type) || avatar.size > 2 * 1024 * 1024)) || (cover && (!ALLOWED.includes(cover.type) || cover.size > 2 * 1024 * 1024))) {
+      setMessage('Profile image: JPEG, PNG, WebP or AVIF up to 2 MB. Cover image: the same formats up to 2 MB.');
       return;
     }
     setBusy(true); setMessage('Saving profile…');
@@ -80,7 +80,7 @@ export default function CreatorProfileEditor({ profile, onSaved }: Props) {
       {avatarUrl ? <img src={avatarUrl} alt={`${profile.display_name} profile`} /> : <span aria-hidden="true">{profile.display_name.slice(0, 1).toUpperCase()}</span>}
       <label>Profile image<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={event => setAvatar(event.target.files?.[0] ?? null)} /></label>
       <label>Cover image<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={event => setCover(event.target.files?.[0] ?? null)} /></label>
-      <small>Cover image · JPEG, PNG, WebP or AVIF · max 5 MB</small>
+      <small>Cover image · JPEG, PNG, WebP or AVIF · max 2 MB</small>
       <small>JPEG, PNG, WebP or AVIF · max 2 MB. Your approved profile image is public.</small>
       {profile.avatar_path && <button className="portal-quiet-button" type="button" onClick={() => void removeAvatar()} disabled={busy}>Remove image</button>}
     </div>
