@@ -78,7 +78,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 
 ### 5. `kp_payment_attempts`
 - Columns: `id uuid PK`, `order_id uuid FK kp_orders RESTRICT`, `provider text`, `provider_reference text null`, `idempotency_key text unique`, `amount_minor bigint`, `currency char(3)`, `status text` (created, pending, succeeded, failed, expired, reversed), `request_fingerprint text`, `provider_response jsonb` (redacted), `initiated_at`, `completed_at`, `created_at`.
-- Unique provider/reference where non-null; index (order_id, created_at desc), (status, created_at).
+- Unique provider/reference where non-null; index `(order_id,created_at desc)`, `(status,created_at)`; supporting UNIQUE `(id,order_id)` for composite order-consistency FKs.
 - RLS: no direct client access; customer-safe status through order view/RPC; provider callbacks handled server-side.
 - One active attempt per order unless an explicit retry policy allows a new attempt. Never trust client amount/currency.
 
@@ -274,7 +274,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - RLS assigned provider staff may submit quotes; only owning creator may accept/reject; marketplace admin can inspect. No creator can accept another creator's quote.
 - Quotes are immutable versions. Job's accepted_quote_id must use a composite FK proving quote belongs to that job; add it after both tables exist. Production job cannot enter in_production without accepted quote.
 
-## 5. Additional tables 38–43 — full authoritative definitions
+## 5. Additional tables 38–44 — full authoritative definitions
 
 The following six definitions are now incorporated into this file. This file is the sole source of truth; the former supplement is retained only as a historical pointer.
 
@@ -502,7 +502,7 @@ The following six definitions are now incorporated into this file. This file is 
 
 **Keys and indexes**
 - Unique `(payment_attempt_id, order_item_id)`; indexes `(creator_id, created_at desc)` and `(payment_attempt_id)`.
-- Composite FKs must prove `(order_item_id,creator_id)` ownership and that the payment attempt belongs to the same order as the order item (supporting UNIQUE `(id,order_id)` on payment attempts). For each payment attempt, sum of allocated_charge_minor must equal the actual provider charge exactly, enforced in the posting transaction. Use deterministic largest-remainder allocation weighted by allocation_base_minor; zero-base edge cases are held for finance review.
+- Composite FKs `(order_item_id,creator_id)` -> `kp_order_items(id,creator_id)` and `(payment_attempt_id,order_id)` -> `kp_payment_attempts(id,order_id)` prove creator and order consistency. `order_id` is a required allocation snapshot FK to `kp_orders`; the referenced payment attempt's order must equal this order. For each payment attempt, sum of `allocated_charge_minor` must equal the actual provider charge exactly, enforced in the posting transaction. Use deterministic largest-remainder allocation weighted by allocation_base_minor; zero-base edge cases are held for finance review.
 - Provider charge snapshots are immutable; later adjustments/refunds create linked reversal/adjustment entries.
 
 **RLS and access**
@@ -516,13 +516,13 @@ The following six definitions are now incorporated into this file. This file is 
 ## 6. Cross-table integrity corrections required before schema freeze
 
 1. **Paid order history:** `kp_order_items`, refunds, ledger, earnings and payout records must not be cascade-deleted from catalogue/product changes. Use RESTRICT or nullable archival references with complete snapshots.
-2. **Composite ownership:** add candidate unique keys such as `products(id, creator_id)`, `product_variants(id, product_id)`, `kp_order_items(id, creator_id)`, and `kp_production_quotes(id, production_job_id)` where needed, then composite FKs to enforce parent/child tenant consistency. Do not rely only on application checks.
-3. **Quote/job cycle:** create jobs and quotes first, then add nullable composite FK from (job.id, job.accepted_quote_id) to quote (production_job_id, id), with a unique matching key. The job cannot enter production until accepted quote is set and belongs to that job.
+2. **Composite ownership:** add candidate parent keys `products(id,creator_id)`, `product_variants(id,product_id)`, `kp_order_items(id,creator_id)`, `kp_creator_financial_accounts(id,creator_id)`, `kp_payment_attempts(id,order_id)` and `kp_production_quotes(production_job_id,id)` after read-only duplicate/dependency checks. Enforce composite FKs from every tenant-scoped child to prove creator and order consistency.
+3. **Quote/job cycle:** create jobs and quotes first, then add nullable composite FK from `(job.id,job.accepted_quote_id)` to quote `(production_job_id,id)`, with a unique matching key. The job cannot enter production until an accepted quote belonging to that job is set.
 4. **Digital asset active version:** use two partial unique indexes: one on product_id where variant_id IS NULL and status='active'; another on (product_id, variant_id) where variant_id IS NOT NULL and status='active'. Do not use a colliding COALESCE UUID sentinel.
 5. **Digital entitlement identity:** enforce exactly one of customer_user_id and guest_access_secret_hash, unless a deliberately designed account-linking transition explicitly supports both. Guest secret hashes must be high entropy and verified server-side.
 6. **Discount policy scope:** product-specific policy must prove product.creator_id = policy.creator_id via composite FK or serialized privileged approval function. Prevent overlapping approved effective periods for the same creator and scope.
-7. **Creator sales service charge:** one fee per paid order item, 500 basis points on discounted paid merchandise less that item's approved POD cost. Use PostgreSQL numeric arithmetic and explicit half-up minor-unit rounding; never float. Fee = round_half_up((paid_item_sale - approved_pod_cost) * basis_points / 10000). If POD cost exceeds the sale, hold for finance/loss review.
-8. **Sales-fee policy reference:** the policy snapshot is required when the order-item fee is posted; UNIQUE(platform_fee_entries.order_item_id) is authoritative. Payout items do not reference the sales-fee policy and never recalculate the 5% fee.
+7. **Creator sales service charge:** one fee per paid order item, 500 basis points on discounted paid merchandise less that item's approved POD cost. Use PostgreSQL numeric arithmetic and explicit half-up minor-unit rounding; never float. Fee = round_half_up((paid_item_sale - approved_pod_cost) * 500 / 10000). If POD cost exceeds the sale, hold for finance/loss review; never create negative creator payable.
+8. **Sales-fee policy reference:** the policy snapshot is required when the order-item fee is posted; UNIQUE(`kp_platform_fee_entries.order_item_id`) is authoritative. Fee posting occurs on finalized paid order items, never in a payout transaction. Payout items do not reference the sales-fee policy and never recalculate the 5% fee.
 9. **Earning attribution:** verified payment is the intended credit trigger. Deduct the approved POD production cost, 5% sales charge on the post-POD base, and separately allocated creator-borne payment-provider cost. Pending amounts are finalized with append-only adjustments when actual costs are confirmed; do not charge the 5% again at payout.
 10. **Inventory concurrency:** reservation, inventory quantity_reserved update, order placement and expiry must serialize per variant and be idempotent. Never let ordinary creator RLS update published inventory.
 11. **Provider custody:** creator retains ownership. Custody changes only on confirmed handoff. Provider staff access is scoped to provider and assigned work; all membership administration is marketplace-admin only.
@@ -563,7 +563,7 @@ H. **Payout approval/execution:** maker-checker approval; verify destination own
 
 I. **Digital download:** verify user or guest entitlement, order payment and asset state; create access event; issue short-lived signed URL; never persist URL or expose private storage path. Suspension/revocation is immediate at the entitlement check boundary.
 
-## 9. Unresolved approval gates — block schema freeze
+## 9. Remaining approval gates — block schema freeze
 
 Accepted decisions (not open approval questions): 5% platform sales fee per paid creator order item after approved POD cost; creator-borne payment-processing and payout-transfer charges separately itemized; commission disabled; multiple sequenced production jobs per order item with locked aggregate quantity allocation; creator approval before POD production; payouts on the 15th and 30th in Africa/Nairobi with February's second payout on month-end; creator-authorized discounts within platform caps; digital entitlement after verified payment using private time-limited access.
 
@@ -602,12 +602,12 @@ The matrix below is normative for review. Test IDs are required future acceptanc
 | 1 | kp_carts | auth user SET NULL | partial one-active-cart per user; partial guest hash | owner read; guest server-only; RPC writes | active→converted/abandoned/expired | CART-01..04 |
 | 2 | kp_cart_items | cart CASCADE; product/variant RESTRICT; variant belongs to product | UNIQUE(cart_id,variant_id) | owner read; RPC writes | active cart only; conversion snapshots | CART-05..07 |
 | 3 | kp_orders | auth user SET NULL; address/contact snapshots | UNIQUE(order_number); customer/date; status/date | own safe view; guest verified RPC; admin support | pending_payment→paid/failed/cancelled/expired | ORD-01..08 |
-| 4 | kp_order_items | order/creator/product/variant RESTRICT; composite ownership FKs | order; creator/date; product; supporting composite UNIQUE | customer own order; creator own items; no direct writes | immutable after placement | ORD-09..14 |
-| 5 | kp_payment_attempts | order RESTRICT | UNIQUE(idempotency_key); partial UNIQUE(provider,reference) | service-only; customer safe status view | created/pending→succeeded/failed/expired/reversed | PAY-01..08 |
+| 4 | kp_order_items | order/creator/product/variant RESTRICT; composite product+creator and variant+product FKs | order; creator/date; product; UNIQUE(id,creator_id) supporting key | customer own order; creator own items; no direct writes | immutable after placement; historical snapshot preserved | ORD-09..14 |
+| 5 | kp_payment_attempts | order RESTRICT | UNIQUE(idempotency_key); partial UNIQUE(provider,reference); UNIQUE(id,order_id) supporting key | service-only; customer safe status view | created/pending→succeeded/failed/expired/reversed | PAY-01..08 |
 | 6 | kp_payment_webhook_events | no cascade into payment history | UNIQUE(provider,event_id); status/date; provider ref | service insert; admin/service read; immutable | received→verified→processed/failed; dedupe | PAY-09..14 |
 | 7 | kp_inventory_reservations | order/item/variant RESTRICT | partial UNIQUE active per order item; variant/status/expiry | service writes; creator safe view | reserved→consumed/released/expired exactly once | INV-01..09 |
 | 8 | kp_fulfilments | order/creator/provider/location RESTRICT | order; creator/status/date; provider/status | customer/creator own; assigned provider; admin | requested→preparing→ready→completed/cancelled/disputed | FUL-01..07 |
-| 9 | kp_fulfilment_items | fulfilment/order item RESTRICT | UNIQUE(fulfilment_id,order_item_id); order item | parent-scoped read; privileged writes | allocated quantity <= ordered quantity | FUL-08..11 |
+| 9 | kp_fulfilment_items | fulfilment/order item RESTRICT; same-creator/order consistency FKs | UNIQUE(fulfilment_id,order_item_id); order item | parent-scoped read; privileged writes | aggregate allocated quantity <= ordered quantity across active fulfilments | FUL-08..11 |
 | 10 | kp_refunds | order/payment RESTRICT; actor auth RESTRICT | idempotency; partial provider refund ref; order/date; status/date | customer-safe read; creator allocation view; finance/service write | requested→approved→processing→succeeded/failed/cancelled | REF-01..08 |
 | 11 | kp_refund_items | refund/order item RESTRICT | UNIQUE(refund_id,order_item_id); order item | parent-scoped read; no client writes | allocation equals refund; no over-refund | REF-09..12 |
 | 12 | kp_ledger_accounts | creator RESTRICT | account_code unique; NULL-safe system account key; type/currency | finance/admin; creator safe summary | seeded/versioned; never delete if referenced | LED-01..04 |
@@ -632,7 +632,7 @@ The matrix below is normative for review. Test IDs are required future acceptanc
 | 31 | kp_fulfilment_locations | provider RESTRICT; creator owner RESTRICT if creator-owned | provider/name; creator/status | assigned provider staff; owner creator; admin | active/inactive; historical snapshot | PROV-05..08 |
 | 32 | kp_provider_services | provider RESTRICT | UNIQUE(provider,service_code); type/status | assigned provider read; admin writes | draft→active→suspended/retired; job snapshot | PROV-09..12 |
 | 33 | kp_product_fulfilment_options | product/creator/service/location RESTRICT; product-creator composite FK | product/status; one active default/product | creator own draft read/manage; admin provider linkage | draft→active→retired; snapshot at order | FUL-12..16 |
-| 34 | kp_production_jobs | item/creator/provider/service RESTRICT; item+creator composite FK; accepted quote composite FK | UNIQUE(order_item_id,job_sequence); creator/status; provider/status | creator own; assigned provider staff; admin | multiple sequenced jobs; locked allocator enforces total non-cancelled quantity <= item quantity; accepted quote before production | PROD-01..09 |
+| 34 | kp_production_jobs | item/creator/provider/service RESTRICT; item+creator composite FK; accepted quote composite FK | UNIQUE(order_item_id,job_sequence); creator/status; provider/status | creator own; assigned provider staff; admin | mandatory sequence; locked allocator enforces total non-cancelled quantity <= item quantity; accepted quote before production | PROD-01..09, PROD-16 |
 | 35 | kp_fulfilment_handoffs | typed party FKs RESTRICT; exactly one typed source and destination; fulfilment/item/job RESTRICT | fulfilment/date; job; partial typed-destination indexes | creator/assigned provider; customer-safe status; admin | append-only custody evidence; no ownership transfer; no polymorphic party index | HAND-01..07 |
 | 36 | kp_provider_staff_memberships | provider/user/inviter/activator RESTRICT | UNIQUE(provider_id,user_id); user/status | own membership read; admin-only mutations | invited→active→suspended/revoked | STAFF-01..06 |
 | 37 | kp_production_quotes | job RESTRICT; UNIQUE(job,id) composite target | UNIQUE(job,quote_version); job/status | assigned provider submit; owning creator accept; admin read | immutable versions; revision invalidates acceptance | PROD-10..15 |
@@ -642,7 +642,7 @@ The matrix below is normative for review. Test IDs are required future acceptanc
 | 41 | kp_creator_discount_policies | creator/product composite FK RESTRICT; actors auth RESTRICT | partial unique creator-wide/product scope | creator read approved own; admin mutations | draft→approved→suspended/expired; approved immutable | DISC-01..07 |
 | 42 | kp_platform_fee_policies | actor auth RESTRICT | UNIQUE(policy_key,version); no overlapping approved intervals | finance policy admin; creator applicable summary | draft→approved→retired; approved immutable | FEE-01..05 |
 | 43 | kp_platform_fee_entries | item/policy/account/ledger RESTRICT; composite item+creator and account+creator FKs | UNIQUE(order_item_id); ledger transaction | creator own safe statement; finance read; service insert | one 5% assessment per paid item after approved POD cost; order-item fee posting only, never payout-time | FEE-06..15 |
-| 44 | kp_provider_charge_allocations | payment attempt/order item/creator/ledger RESTRICT; composite item+creator and attempt+order FKs | UNIQUE(payment_attempt,order_item); creator/date | creator own safe statement; finance read; service insert | append-only largest-remainder allocation; sum reconciles exactly to actual provider charge; reversals by adjustment | PCOST-01..08 |
+| 44 | kp_provider_charge_allocations | payment attempt/order item/creator/ledger/order RESTRICT; composite item+creator and attempt+order FKs | UNIQUE(payment_attempt,order_item); creator/date | creator own safe statement; finance read; service insert | append-only largest-remainder allocation; sum reconciles exactly to actual provider charge; reversals by adjustment | PCOST-01..08 |
 
 ### 6.9 Existing catalogue prerequisites for composite ownership
 
