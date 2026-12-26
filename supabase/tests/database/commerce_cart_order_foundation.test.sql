@@ -1,5 +1,5 @@
 begin;
-select plan(22);
+select plan(23);
 
 select has_table('public','kp_carts','cart headers exist');
 select has_table('public','kp_cart_items','cart items exist');
