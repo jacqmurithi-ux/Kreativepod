@@ -236,10 +236,10 @@ export default function App() {
         <CartPanel onCountChange={setCartCount} />
         </>}
 
-        {currentPage === 'account' && !authenticated && <section className="creator-access-section" id="account">
-          <div className="section-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h2>Welcome to <em>KREATIVE POD.</em></h2></div><p>Sign in to manage your saved products, or create an account to join the community.</p></div>
+        {currentPage === 'account' && <section className="creator-access-section" id="account">
+          <div className="section-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h2>{authenticated ? <>Your <em>account.</em></> : <>Welcome to <em>KREATIVE POD.</em></>}</h2></div><p>{authenticated ? 'Manage your member details and creator application.' : 'Sign in to manage your saved products, or create an account to join the community.'}</p></div>
           <div className="creator-access-grid">
-            <form className="access-card" onSubmit={handleAuth}>
+            {!authenticated && <form className="access-card" onSubmit={handleAuth}>
               <p className="eyebrow">{authMode === 'signup' ? 'NEW TO KREATIVE POD' : 'WELCOME BACK'}</p>
               <h3>{authMode === 'signup' ? 'Create your account' : 'Sign in to continue'}</h3>
               <label>Email address<input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" required /></label>
@@ -247,7 +247,7 @@ export default function App() {
               <button className="primary-button" type="submit" disabled={busy || !hasSupabaseConfig}>{busy ? 'Please wait…' : authMode === 'signup' ? 'Create account' : 'Sign in'}</button>
               <button className="mode-switch" type="button" onClick={() => { setAuthMode(authMode === 'signup' ? 'signin' : 'signup'); setFeedback(''); }}>{authMode === 'signup' ? 'Already registered? Sign in' : 'Need an account? Create one'}</button>
               <p className="auth-state">{hasSupabaseConfig ? 'Secure email and password authentication' : 'Account registration and sign-in are not yet available.'}</p>
-            </form>
+            </form>}
             <form className="access-card application-card" id="creator-application" onSubmit={submitApplication}>
               <p className="eyebrow">CREATOR APPLICATION</p><h3>Tell us what you create.</h3>
               <label>Creator / brand name<input value={applicationName} onChange={e => setApplicationName(e.target.value)} minLength={1} maxLength={80} required /></label>
