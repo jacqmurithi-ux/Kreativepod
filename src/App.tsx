@@ -8,7 +8,7 @@ import CartPanel, { AddToCartButton } from './CommerceCart';
 
 const categories = ['All work', 'Art & prints', 'Fashion', 'Home & living', 'Digital', 'Accessories'];
 type CatalogueCategory = { id: string; name: string; slug: string };
-type CatalogueProduct = { id: string; creator_id: string; category_id: string | null; name: string; slug: string; description: string; product_type: 'physical' | 'digital'; currency: string; base_price_minor: number };
+type CatalogueProduct = { id: string; creator_id: string; category_id: string | null; name: string; slug: string; description: string; product_type: 'physical' | 'digital'; currency: string; base_price_minor: number; image_url?: string | null };
 
 export default function App() {
   const [query, setQuery] = useState('');
@@ -21,6 +21,7 @@ export default function App() {
   const [creatorNames, setCreatorNames] = useState<Record<string, string>>({});
   const [creatorProfiles, setCreatorProfiles] = useState<PublicCreator[]>([]);
   const [selectedCreatorSlug, setSelectedCreatorSlug] = useState(() => typeof window !== 'undefined' && window.location.hash.startsWith('#creator/') ? window.location.hash.slice('#creator/'.length) : '');
+  const [currentPage, setCurrentPage] = useState(() => typeof window !== 'undefined' ? window.location.hash.replace(/^#/, '') : 'top');
   const [catalogueLoading, setCatalogueLoading] = useState(Boolean(supabase));
   const [authMode, setAuthMode] = useState<'signin' | 'signup'>('signup');
   const [email, setEmail] = useState('');
@@ -46,7 +47,7 @@ export default function App() {
   }), [catalogueProducts, creatorNames, catalogueCategories, query, activeCategory]);
 
   useEffect(() => {
-    const syncCreatorRoute = () => setSelectedCreatorSlug(window.location.hash.startsWith('#creator/') ? window.location.hash.slice('#creator/'.length) : '');
+    const syncCreatorRoute = () => { setSelectedCreatorSlug(window.location.hash.startsWith('#creator/') ? window.location.hash.slice('#creator/'.length) : ''); setCurrentPage(window.location.hash.replace(/^#/, '') || 'top'); };
     window.addEventListener('hashchange', syncCreatorRoute);
     return () => window.removeEventListener('hashchange', syncCreatorRoute);
   }, []);
@@ -55,13 +56,15 @@ export default function App() {
     if (!supabase) { setCatalogueLoading(false); return; }
     let cancelled = false;
     async function loadPublicCatalogue() {
-      const [{ data: products }, { data: categoryRows }, { data: creatorRows }] = await Promise.all([
+      const [{ data: products }, { data: categoryRows }, { data: creatorRows }, { data: mediaRows }] = await Promise.all([
         supabase!.from('products').select('id,creator_id,category_id,name,slug,description,product_type,currency,base_price_minor').eq('status', 'published').order('published_at', { ascending: false }).limit(60),
         supabase!.from('categories').select('id,name,slug').eq('is_active', true).order('sort_order', { ascending: true }),
-        supabase!.from('creator_profiles').select('user_id,slug,display_name,bio,avatar_path').order('display_name', { ascending: true }),
+        supabase!.from('creator_profiles').select('user_id,slug,display_name,bio,avatar_path,cover_path').order('display_name', { ascending: true }),
+        supabase!.from('product_media').select('product_id,storage_path').eq('is_primary', true),
       ]);
       if (cancelled) return;
-      const productRows = (products ?? []) as CatalogueProduct[];
+      const mediaByProduct = new Map((mediaRows ?? []).map(row => [row.product_id, supabase!.storage.from('kp-product-media-public').getPublicUrl(row.storage_path).data.publicUrl]));
+      const productRows = ((products ?? []) as CatalogueProduct[]).map(product => ({ ...product, image_url: mediaByProduct.get(product.id) ?? null }));
       setCatalogueProducts(productRows);
       setCatalogueCategories((categoryRows ?? []) as CatalogueCategory[]);
       setCreatorProfiles((creatorRows ?? []) as PublicCreator[]);
@@ -173,8 +176,8 @@ export default function App() {
         </nav>
         <div className="header-actions">
           {authenticated
-            ? <button className="sign-in sign-out-header" type="button" onClick={() => void handleSignOut()}>Sign out</button>
-            : <a className="sign-in" href="#creator-access">Sign in</a>}
+            ? <><a className="sign-in" href="#account">Account</a><a className="sign-in" href="#studio">Creator Studio</a><button className="sign-in sign-out-header" type="button" onClick={() => void handleSignOut()}>Sign out</button></>
+            : <a className="sign-in" href="#account">Sign in</a>}
           <a className="cart-button" href="#cart" aria-label={`Shopping cart with ${cartCount} items`}>Bag <span>{cartCount}</span></a>
         </div>
       </header>
@@ -182,27 +185,24 @@ export default function App() {
       <main id="top">
         <section className="hero">
           <div className="hero-copy">
-            <p className="eyebrow">ONE MARKETPLACE. MANY CREATIVE VOICES.</p>
+            <p className="eyebrow">MADE BY PEOPLE WITH IDEAS</p>
             <h1>Good things<br /><em>come from</em> creators.</h1>
             <p className="hero-description">Discover original products, thoughtful designs and digital finds from independent creators — all in one place.</p>
             <a className="primary-button" href="#discover">Explore the marketplace <span aria-hidden="true">↗</span></a>
             <div className="hero-footnote"><span className="dot" /> One shared marketplace. A world of creativity.</div>
           </div>
-          <div className="hero-art" aria-label="Abstract creative marketplace artwork" role="img">
-            <div className="art-card art-card-one"><span>MAKE</span><strong>something<br />meaningful.</strong><small>CREATIVE GOODS / 001</small></div>
-            <div className="art-card art-card-two"><span className="sun-shape" /><strong>Made<br />with intent.</strong></div>
-            <div className="art-sticker">FIND YOUR<br />NEXT FAVOURITE</div><div className="art-orbit" />
-          </div>
+          <div className="hero-art product-collage" aria-label="Featured products from KREATIVE POD creators">{catalogueProducts.filter(product => product.image_url).slice(0, 4).map((product, index) => <a className={'hero-product hero-product-' + (index + 1)} href="#discover" key={product.id} onClick={() => setSelectedProduct(product)}><img src={product.image_url!} alt={product.name} /><span>{product.name}</span></a>)}{catalogueProducts.filter(product => product.image_url).length === 0 && <div className="hero-collage-empty">New work from independent creators, coming into view.</div>}</div>
         </section>
 
         <section className="trust-strip" aria-label="Marketplace benefits"><span>Independent creators</span><i /><span>Physical & digital goods</span><i /><span>One shared marketplace</span></section>
 
         <section className="discover-section" id="discover">
-          <div className="section-heading"><div><p className="eyebrow">THE MARKETPLACE</p><h2>Find something <em>you love.</em></h2></div><p>One catalogue, filled with work worth discovering.</p></div>
+          <div className="section-heading"><div><p className="eyebrow">FRESH FROM THE COMMUNITY</p><h2>New from <em>our creators.</em></h2></div><p>Original work, made by independent people with something to share.</p></div>
           <label className="search-box"><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products, creators and ideas" aria-label="Search marketplace" /><kbd>SEARCH</kbd></label>
-          <div className="category-row" aria-label="Filter by category">{categories.map((category) => <button key={category} className={activeCategory === category ? 'category-chip active' : 'category-chip'} onClick={() => setActiveCategory(category)}>{category}</button>)}</div>
+          
           {catalogueLoading ? <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">THE MARKETPLACE</p><h3>Finding good things…</h3><p>Loading published products from the shared catalogue.</p></div> : visibleProducts.length > 0 ? <div className="marketplace-grid">{visibleProducts.map(product => <ProductCard key={product.id} product={product} creatorName={creatorNames[product.creator_id] ?? 'Independent creator'} isSaved={savedProductIds.includes(product.id)} onOpen={() => setSelectedProduct(product)} onToggleSaved={() => void toggleSavedProduct(product.id)} />)}</div> : <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">A FRESH CANVAS</p><h3>{searchLabel}</h3><p>{catalogueProducts.length ? 'No published products match this search or category yet.' : 'The shared catalogue is ready for approved creators. Products will appear here once they are published.'}</p><span className="status-note">{activeCategory} · {catalogueProducts.length} published products</span></div>}
         </section>
+        <section className="category-section"><div className="section-heading"><div><p className="eyebrow">FIND YOUR KIND OF THING</p><h2>Explore by <em>category.</em></h2></div></div><div className="category-row" aria-label="Filter by category">{categories.map(category => <button key={category} className={activeCategory === category ? 'category-chip active' : 'category-chip'} onClick={() => { setActiveCategory(category); window.location.hash = 'discover'; }}>{category}</button>)}</div></section>
 
         {selectedProduct && <div className="product-dialog-backdrop" onClick={() => setSelectedProduct(null)}><section className="product-dialog" role="dialog" aria-modal="true" aria-labelledby="product-dialog-title" onClick={event => event.stopPropagation()}><button className="product-dialog-close" type="button" aria-label="Close product details" onClick={() => setSelectedProduct(null)}>×</button><p className="eyebrow">CREATIVE GOODS</p><p className="marketplace-creator">{creatorNames[selectedProduct.creator_id] ?? 'Independent creator'}</p><h2 id="product-dialog-title">{selectedProduct.name}</h2><p>{selectedProduct.description || 'Thoughtfully made by an independent creator.'}</p><div className="product-dialog-meta"><strong>{selectedProduct.currency} {(selectedProduct.base_price_minor / 100).toFixed(2)}</strong><span>{selectedProduct.product_type === 'digital' ? 'Digital product' : 'Physical product'}</span></div><AddToCartButton productId={selectedProduct.id} />
           <p className="product-dialog-note">Adding to your bag is available for signed-in members. Checkout, payments and fulfilment remain disabled.</p><button className="primary-button" type="button" onClick={() => setSelectedProduct(null)}>Back to marketplace</button></section></div>}
@@ -216,7 +216,7 @@ export default function App() {
           <div className="creator-callout-copy"><p>Build your presence inside one connected marketplace. Manage your products, orders and performance from your own creator workspace.</p><a href="#creator-application" className="text-link">Become a creator <span>↗</span></a></div>
         </section>
 
-        <section className="creator-access-section" id="creator-access">
+        {currentPage === 'account' && <section className="creator-access-section" id="account">
           <div className="section-heading"><div><p className="eyebrow">CREATOR ACCESS</p><h2>Start with <em>your account.</em></h2></div><p>One account gives you access to your creator application and workspace when approved.</p></div>
           <div className="creator-access-grid">
             <form className="access-card" onSubmit={handleAuth}>
@@ -240,9 +240,10 @@ export default function App() {
             </form>
           </div>
           {feedback && <p className="form-feedback" role="status">{feedback}</p>}
-        </section>
+        </section>}
 
-        {authenticated && <><MemberExperience /><CreatorPortal /></>}
+        {authenticated && currentPage === 'account' && <section className="member-page"><MemberExperience /></section>}
+        {authenticated && currentPage === 'studio' && <CreatorPortal />}
 
         <CartPanel onCountChange={setCartCount} />
 
