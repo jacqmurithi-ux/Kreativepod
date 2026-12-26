@@ -5,6 +5,7 @@ import CreatorPortal from './CreatorPortal';
 import ProductCard from './ProductCard';
 import CreatorDirectory, { CreatorProfilePage } from './CreatorDirectory';
 import CreatorProfileEditor from './CreatorProfileEditor';
+import CartPanel from './CommerceCart';
 
 describe('KREATIVE POD marketplace shell', () => {
   it('presents one unified marketplace without claiming checkout is available', () => {
@@ -14,6 +15,14 @@ describe('KREATIVE POD marketplace shell', () => {
     expect(html).toContain('A single marketplace checkout is planned. Ordering is not yet available.');
     expect(html).not.toContain('One simple checkout');
     expect(html).not.toContain('One cart and one checkout for the whole marketplace.');
+  });
+
+  it('shows the authenticated bag area without enabling checkout', () => {
+    const html = renderToStaticMarkup(<CartPanel />);
+    expect(html).toContain('id=\"cart\"');
+    expect(html).toContain('YOUR BAG');
+    expect(html).not.toContain('Checkout is not yet available');
+    expect(html).toContain('Connect the KREATIVE POD account service');
   });
 
   it('renders an accessible, actionable public product card', () => {

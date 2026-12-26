@@ -1,0 +1,150 @@
+import { useCallback, useEffect, useState } from 'react';
+import { supabase } from './lib/supabase';
+
+type Variant = { id: string; name: string; price_minor: number };
+type CartItem = { id: string; product_id: string; variant_id: string; quantity: number };
+type Product = { id: string; name: string; currency: string; product_type: 'physical' | 'digital' };
+type CartLine = CartItem & { product: Product; variant: Variant };
+
+function announceCartChange() {
+  window.dispatchEvent(new Event('kp-cart-updated'));
+}
+
+export function AddToCartButton({ productId }: { productId: string }) {
+  const [variants, setVariants] = useState<Variant[]>([]);
+  const [variantId, setVariantId] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+
+  useEffect(() => {
+    let active = true;
+    async function loadVariants() {
+      if (!supabase) { setLoading(false); return; }
+      const { data, error } = await supabase.from('product_variants')
+        .select('id,name,price_minor').eq('product_id', productId).eq('is_active', true).order('created_at');
+      if (!active) return;
+      if (error) setMessage('Product options could not be loaded.');
+      const rows = (data ?? []) as Variant[];
+      setVariants(rows);
+      setVariantId(rows[0]?.id ?? '');
+      setLoading(false);
+    }
+    void loadVariants();
+    return () => { active = false; };
+  }, [productId]);
+
+  async function add() {
+    if (!supabase) { setMessage('Cart services are not configured.'); return; }
+    if (!variantId) { setMessage('No active product options are available.'); return; }
+    setBusy(true); setMessage('');
+    const { error } = await supabase.rpc('kp_cart_add_item', {
+      p_product_id: productId, p_variant_id: variantId, p_quantity: 1,
+    });
+    setBusy(false);
+    if (error) {
+      setMessage(error.code === '42501' ? 'Sign in before adding products to your bag.' : error.message);
+      return;
+    }
+    setMessage('Added to your bag.');
+    announceCartChange();
+  }
+
+  if (!supabase) return <p className="cart-inline-note">Cart services are not configured.</p>;
+  return <div className="cart-add-control">
+    {variants.length > 1 && <label>Option
+      <select value={variantId} onChange={event => setVariantId(event.target.value)} disabled={loading || busy}>
+        {variants.map(variant => <option key={variant.id} value={variant.id}>{variant.name} · KES {(variant.price_minor / 100).toFixed(2)}</option>)}
+      </select>
+    </label>}
+    {variants.length === 1 && <p className="cart-inline-note">{variants[0].name} · KES {(variants[0].price_minor / 100).toFixed(2)}</p>}
+    <button className="primary-button" type="button" onClick={() => void add()} disabled={loading || busy || !variantId}>
+      {loading ? 'Loading options…' : busy ? 'Adding…' : 'Add to bag'}
+    </button>
+    {message && <p className="cart-inline-note" role="status">{message}</p>}
+    <p className="cart-inline-note">Adding to your bag does not reserve stock or place an order.</p>
+  </div>;
+}
+
+export default function CartPanel({ onCountChange }: { onCountChange?: (count: number) => void }) {
+  const [lines, setLines] = useState<CartLine[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busyItem, setBusyItem] = useState('');
+  const [message, setMessage] = useState('');
+
+  const load = useCallback(async () => {
+    if (!supabase) { setLoading(false); setLines([]); onCountChange?.(0); return; }
+    const { data: auth } = await supabase.auth.getUser();
+    if (!auth.user) { setLoading(false); setLines([]); onCountChange?.(0); return; }
+    const { data: cart, error: cartError } = await supabase.from('kp_carts')
+      .select('id').eq('customer_user_id', auth.user.id).eq('status', 'active').maybeSingle();
+    if (cartError || !cart) { setLines([]); setLoading(false); onCountChange?.(0); return; }
+    const { data: items, error: itemError } = await supabase.from('kp_cart_items')
+      .select('id,product_id,variant_id,quantity').eq('cart_id', cart.id).order('created_at');
+    if (itemError || !items?.length) { setLines([]); setLoading(false); onCountChange?.(0); return; }
+    const rows = items as CartItem[];
+    const [productsResult, variantsResult] = await Promise.all([
+      supabase.from('products').select('id,name,currency,product_type').in('id', [...new Set(rows.map(row => row.product_id))]),
+      supabase.from('product_variants').select('id,name,price_minor').in('id', [...new Set(rows.map(row => row.variant_id))]),
+    ]);
+    const products = new Map(((productsResult.data ?? []) as Product[]).map(row => [row.id, row]));
+    const variants = new Map(((variantsResult.data ?? []) as Variant[]).map(row => [row.id, row]));
+    const hydrated = rows.flatMap(row => {
+      const product = products.get(row.product_id);
+      const variant = variants.get(row.variant_id);
+      return product && variant ? [{ ...row, product, variant }] : [];
+    });
+    setLines(hydrated);
+    onCountChange?.(hydrated.reduce((sum, row) => sum + row.quantity, 0));
+    setLoading(false);
+  }, [onCountChange]);
+
+  useEffect(() => {
+    void load();
+    const refresh = () => { setLoading(true); void load(); };
+    window.addEventListener('kp-cart-updated', refresh);
+    return () => window.removeEventListener('kp-cart-updated', refresh);
+  }, [load]);
+
+  async function setQuantity(itemId: string, quantity: number) {
+    if (!supabase) return;
+    setBusyItem(itemId); setMessage('');
+    const { error } = await supabase.rpc('kp_cart_set_quantity', { p_cart_item_id: itemId, p_quantity: quantity });
+    setBusyItem('');
+    if (error) { setMessage(error.message); return; }
+    await load();
+  }
+
+  async function remove(itemId: string) {
+    if (!supabase) return;
+    setBusyItem(itemId); setMessage('');
+    const { error } = await supabase.rpc('kp_cart_remove_item', { p_cart_item_id: itemId });
+    setBusyItem('');
+    if (error) { setMessage(error.message); return; }
+    await load();
+  }
+
+  const total = lines.reduce((sum, line) => sum + line.variant.price_minor * line.quantity, 0);
+
+  return <section className="cart-panel" id="cart" aria-labelledby="cart-title">
+    <div className="section-heading"><div><p className="eyebrow">YOUR BAG</p><h2 id="cart-title">A few good <em>choices.</em></h2></div><p>Your bag is saved to your signed-in account. Stock is checked again before any future checkout.</p></div>
+    {!supabase ? <p className="cart-empty">Connect the KREATIVE POD account service to use your bag.</p>
+      : loading ? <p className="cart-empty" aria-live="polite">Loading your bag…</p>
+      : lines.length ? <>
+        <div className="cart-lines">{lines.map(line => <article className="cart-line" key={line.id}>
+          <div className="cart-line-copy"><strong>{line.product.name}</strong><span>{line.variant.name} · {line.product.product_type === 'digital' ? 'Digital' : 'Physical'}</span><small>KES {(line.variant.price_minor / 100).toFixed(2)} each</small></div>
+          <div className="cart-line-actions">
+            <button type="button" aria-label={`Decrease ${line.product.name} quantity`} disabled={busyItem === line.id || line.quantity <= 1} onClick={() => void setQuantity(line.id, line.quantity - 1)}>−</button>
+            <span>{line.quantity}</span>
+            <button type="button" aria-label={`Increase ${line.product.name} quantity`} disabled={busyItem === line.id || line.quantity >= 100} onClick={() => void setQuantity(line.id, line.quantity + 1)}>+</button>
+            <button className="cart-remove" type="button" disabled={busyItem === line.id} onClick={() => void remove(line.id)}>Remove</button>
+          </div>
+          <strong className="cart-line-total">KES {((line.variant.price_minor * line.quantity) / 100).toFixed(2)}</strong>
+        </article>)}</div>
+        <div className="cart-total"><span>Merchandise subtotal</span><strong>KES {(total / 100).toFixed(2)}</strong></div>
+        <button className="primary-button cart-checkout-disabled" type="button" disabled>Checkout is not yet available</button>
+        <p className="cart-inline-note">Your bag does not reserve inventory. No order, payment, fulfilment or payout is started here.</p>
+      </> : <p className="cart-empty">Your bag is empty. Add a product from the marketplace to get started.</p>}
+    {message && <p className="form-feedback" role="status">{message}</p>}
+  </section>;
+}
