@@ -210,13 +210,13 @@ export default function App() {
           <p className="product-dialog-note">Checkout, payments and fulfilment are not available yet.</p><a className="ask-creator-dialog-link" href={"#creator/" + (creatorProfiles.find(creator => creator.user_id === selectedProduct.creator_id)?.slug ?? "")}>Ask the creator ↗</a><button className="primary-button" type="button" onClick={() => setSelectedProduct(null)}>Back to marketplace</button></section></div>}
 
         <section className="creator-spotlight-section" id="creator-spotlight">
-          {creatorProfiles[0] && <div className="creator-spotlight">
-            <div className="creator-spotlight-cover">{creatorProfiles[0].cover_path && supabase ? <img src={supabase.storage.from('kp-creator-avatars').getPublicUrl(creatorProfiles[0].cover_path).data.publicUrl} alt="" /> : <span>Meet the maker</span>}</div>
+          {spotlightCreator && <div className="creator-spotlight">
+            <div className="creator-spotlight-cover">{spotlightCreator.cover_path && supabase ? <img src={supabase.storage.from('kp-creator-avatars').getPublicUrl(spotlightCreator.cover_path).data.publicUrl} alt="" /> : <span>Meet the maker</span>}</div>
             <div className="creator-spotlight-copy">
-              <p className="eyebrow">CREATOR SPOTLIGHT</p><h2>{creatorProfiles[0].display_name}</h2>
-              <p>{creatorProfiles[0].bio || 'A little story behind the work.'}</p>
-              <a className="text-link" href={`#creator/${creatorProfiles[0].slug}`}>Meet this creator ↗</a>
-              <div className="spotlight-products">{catalogueProducts.filter(product => product.creator_id === creatorProfiles[0].user_id).slice(0,3).map(product => <button key={product.id} type="button" onClick={() => setSelectedProduct(product)}>{product.image_url ? <img src={product.image_url} alt={product.name} /> : <span className="product-thumb-empty">Photo coming soon</span>}<span>{product.name}</span><strong>{product.currency} {(product.base_price_minor / 100).toFixed(2)}</strong></button>)}</div>
+              <p className="eyebrow">CREATOR SPOTLIGHT</p><h2>{spotlightCreator.display_name}</h2>
+              <p>{spotlightCreator.bio || 'A little story behind the work.'}</p>
+              <a className="text-link" href={`#creator/${spotlightCreator.slug}`}>Meet this creator ↗</a>
+              <div className="spotlight-products">{catalogueProducts.filter(product => product.creator_id === spotlightCreator.user_id).slice(0,3).map(product => <button key={product.id} type="button" onClick={() => setSelectedProduct(product)}>{product.image_url ? <img src={product.image_url} alt={product.name} /> : <span className="product-thumb-empty">Photo coming soon</span>}<span>{product.name}</span><strong>{product.currency} {(product.base_price_minor / 100).toFixed(2)}</strong></button>)}</div>
             </div>
           </div>}
         </section>
