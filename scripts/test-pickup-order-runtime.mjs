@@ -58,6 +58,13 @@ try {
   ids.variants.push(emptyVariant.id);
   await must(await admin.from('inventory').insert({ variant_id: emptyVariant.id, quantity_on_hand: 0, quantity_reserved: 0 }), 'create zero-stock inventory fixture');
 
+  const { data: secondAvailableVariant, error: secondAvailableError } = await admin.from('product_variants').insert({
+    product_id: product.id, sku: 'EXPIRY-' + suffix, name: 'Second expiry line', price_minor: 18000, is_active: true,
+  }).select('id').single();
+  if (secondAvailableError || !secondAvailableVariant) throw new Error('create second available variant: ' + (secondAvailableError?.message ?? 'missing variant'));
+  ids.variants.push(secondAvailableVariant.id);
+  await must(await admin.from('inventory').insert({ variant_id: secondAvailableVariant.id, quantity_on_hand: 1, quantity_reserved: 0 }), 'create second available inventory fixture');
+
   const memberA = await createMember('kp-order-member-a');
   const memberB = await createMember('kp-order-member-b');
   const cartA = await must(await memberA.client.rpc('kp_cart_add_item', {
@@ -145,7 +152,55 @@ try {
     .eq('customer_user_id', memberC.user.id), 'verify failed order leaves no order');
   assert.equal(rollbackOrders.length, 0, 'failed multi-line order leaves no partial order');
 
-  console.log('PASS: last-unit concurrency, idempotent replay, expiry/release, and multi-line atomic rollback runtime journeys.');
+  // Two expiry workers compete for a two-line order. Each reservation must be released once.
+  const memberD = await createMember('kp-order-member-d');
+  const expiryLineA = await must(await memberD.client.rpc('kp_cart_add_item', {
+    p_product_id: product.id, p_variant_id: variant.id, p_quantity: 1,
+  }), 'add first line to multi-reservation expiry cart');
+  const expiryLineB = await must(await memberD.client.rpc('kp_cart_add_item', {
+    p_product_id: product.id, p_variant_id: secondAvailableVariant.id, p_quantity: 1,
+  }), 'add second line to multi-reservation expiry cart');
+  assert.equal(expiryLineA[0].cart_id, expiryLineB[0].cart_id);
+  ids.carts.push(expiryLineA[0].cart_id);
+  const expiryOrderRows = await must(await memberD.client.rpc('kp_order_create_pickup', {
+    p_idempotency_key: 'pickup-multi-expiry-' + randomUUID(),
+  }), 'create two-line order for competing expiry workers');
+  const expiryOrder = expiryOrderRows[0];
+  ids.orders.push(expiryOrder.order_id);
+  const multiReservations = await must(await admin.from('kp_inventory_reservations')
+    .select('id,variant_id,quantity,status').eq('order_id', expiryOrder.order_id), 'read multi-line expiry reservations');
+  assert.equal(multiReservations.length, 2, 'two-line order creates two independent reservation rows');
+  const past = Date.now() - 120_000;
+  for (const reservation of multiReservations) {
+    await must(await admin.from('kp_inventory_reservations').update({
+      reserved_at: new Date(past - 60_000).toISOString(),
+      expires_at: new Date(past).toISOString(),
+    }).eq('id', reservation.id), 'backdate multi-line reservation');
+  }
+  const workerResults = await Promise.all([
+    admin.rpc('kp_inventory_expire_pickup_reservations', { p_batch_size: 1 }),
+    admin.rpc('kp_inventory_expire_pickup_reservations', { p_batch_size: 1 }),
+  ]);
+  for (const result of workerResults) if (result.error) throw new Error('competing expiry worker: ' + result.error.message);
+  assert.equal(workerResults.reduce((sum, result) => sum + result.data, 0), 2,
+    'competing bounded workers process both expired reservation rows exactly once');
+  const multiAfter = await must(await admin.from('kp_inventory_reservations')
+    .select('status,released_at,variant_id').eq('order_id', expiryOrder.order_id), 'verify multi-line expiry completion');
+  assert(multiAfter.every(row => row.status === 'expired' && row.released_at),
+    'both reservations reach terminal expired state with release timestamps');
+  const multiStock = await must(await admin.from('inventory').select('variant_id,quantity_reserved')
+    .in('variant_id', [variant.id, secondAvailableVariant.id]), 'verify competing workers restored stock');
+  assert(multiStock.every(row => row.quantity_reserved === 0),
+    'competing workers restore both reserved-stock counters without double release');
+  const multiOrderStatus = await must(await admin.from('kp_orders').select('status,payment_status')
+    .eq('id', expiryOrder.order_id).single(), 'verify multi-line order expiry');
+  assert.equal(multiOrderStatus.status, 'expired');
+  assert.equal(multiOrderStatus.payment_status, 'unpaid');
+  const repeatExpiry = await must(await admin.rpc('kp_inventory_expire_pickup_reservations', { p_batch_size: 10 }),
+    'repeat expiry worker after completion');
+  assert.equal(repeatExpiry, 0, 'repeated expiry invocation is idempotent after all rows are released');
+
+  console.log('PASS: last-unit concurrency, idempotent replay, single- and multi-line expiry, competing workers, repeated expiry, and atomic rollback runtime journeys.');
 } finally {
   if (ids.orders.length) {
     await admin.from('kp_inventory_reservations').delete().in('order_id', ids.orders);
