@@ -200,20 +200,34 @@ export default function App() {
           <div className="section-heading"><div><p className="eyebrow">FRESH FROM THE COMMUNITY</p><h2>New from <em>our creators.</em></h2></div><p>Original work, made by independent people with something to share.</p></div>
           <label className="search-box"><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products, creators and ideas" aria-label="Search marketplace" /><kbd>SEARCH</kbd></label>
           
-          {catalogueLoading ? <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">THE MARKETPLACE</p><h3>Finding good things…</h3><p>Loading published products from the shared catalogue.</p></div> : visibleProducts.length > 0 ? <div className="marketplace-grid">{visibleProducts.map(product => <ProductCard key={product.id} product={product} creatorName={creatorNames[product.creator_id] ?? 'Independent creator'} isSaved={savedProductIds.includes(product.id)} onOpen={() => setSelectedProduct(product)} onToggleSaved={() => void toggleSavedProduct(product.id)} />)}</div> : <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">A FRESH CANVAS</p><h3>{searchLabel}</h3><p>{catalogueProducts.length ? 'No published products match this search or category yet.' : 'The shared catalogue is ready for approved creators. Products will appear here once they are published.'}</p><span className="status-note">{activeCategory} · {catalogueProducts.length} published products</span></div>}
+          {catalogueLoading ? <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">THE MARKETPLACE</p><h3>Finding good things…</h3><p>Loading published products from the shared catalogue.</p></div> : visibleProducts.length > 0 ? <div className="marketplace-grid">{visibleProducts.map(product => <ProductCard key={product.id} product={product} creatorName={creatorNames[product.creator_id] ?? 'Independent creator'} creatorSlug={creatorProfiles.find(creator => creator.user_id === product.creator_id)?.slug} isSaved={savedProductIds.includes(product.id)} onOpen={() => setSelectedProduct(product)} onToggleSaved={() => void toggleSavedProduct(product.id)} />)}</div> : <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">A FRESH CANVAS</p><h3>{searchLabel}</h3><p>{catalogueProducts.length ? 'No published products match this search or category yet.' : 'The shared catalogue is ready for approved creators. Products will appear here once they are published.'}</p><span className="status-note">{activeCategory} · {catalogueProducts.length} published products</span></div>}
         </section>
         <section className="category-section"><div className="section-heading"><div><p className="eyebrow">FIND YOUR KIND OF THING</p><h2>Explore by <em>category.</em></h2></div></div><div className="category-row" aria-label="Filter by category">{categories.map(category => <button key={category} className={activeCategory === category ? 'category-chip active' : 'category-chip'} onClick={() => { setActiveCategory(category); window.location.hash = 'discover'; }}>{category}</button>)}</div></section>
 
         {selectedProduct && <div className="product-dialog-backdrop" onClick={() => setSelectedProduct(null)}><section className="product-dialog" role="dialog" aria-modal="true" aria-labelledby="product-dialog-title" onClick={event => event.stopPropagation()}><button className="product-dialog-close" type="button" aria-label="Close product details" onClick={() => setSelectedProduct(null)}>×</button><p className="eyebrow">CREATIVE GOODS</p><p className="marketplace-creator">{creatorNames[selectedProduct.creator_id] ?? 'Independent creator'}</p><h2 id="product-dialog-title">{selectedProduct.name}</h2><p>{selectedProduct.description || 'Thoughtfully made by an independent creator.'}</p><div className="product-dialog-meta"><strong>{selectedProduct.currency} {(selectedProduct.base_price_minor / 100).toFixed(2)}</strong><span>{selectedProduct.product_type === 'digital' ? 'Digital product' : 'Physical product'}</span></div><AddToCartButton productId={selectedProduct.id} />
           <p className="product-dialog-note">Adding to your bag is available for signed-in members. Checkout, payments and fulfilment remain disabled.</p><button className="primary-button" type="button" onClick={() => setSelectedProduct(null)}>Back to marketplace</button></section></div>}
 
+        <section className="creator-spotlight-section" id="creator-spotlight">
+          {creatorProfiles[0] && <div className="creator-spotlight">
+            <div className="creator-spotlight-cover">{creatorProfiles[0].cover_path && supabase ? <img src={supabase.storage.from('kp-creator-avatars').getPublicUrl(creatorProfiles[0].cover_path).data.publicUrl} alt="" /> : <span>Meet the maker</span>}</div>
+            <div className="creator-spotlight-copy">
+              <p className="eyebrow">CREATOR SPOTLIGHT</p><h2>{creatorProfiles[0].display_name}</h2>
+              <p>{creatorProfiles[0].bio || 'A little story behind the work.'}</p>
+              <a className="text-link" href={`#creator/${creatorProfiles[0].slug}`}>Meet this creator ↗</a>
+              <div className="spotlight-products">{catalogueProducts.filter(product => product.creator_id === creatorProfiles[0].user_id).slice(0,3).map(product => <button key={product.id} type="button" onClick={() => setSelectedProduct(product)}><img src={product.image_url || ''} alt={product.name} /><span>{product.name}</span><strong>{product.currency} {(product.base_price_minor / 100).toFixed(2)}</strong></button>)}</div>
+            </div>
+          </div>}
+        </section>
+
         <section className="creator-directory-section" id="creators">
           {selectedCreator ? <CreatorProfilePage creator={selectedCreator} products={selectedCreatorProducts} onBack={() => { window.location.hash = 'creators'; }} onOpenProduct={(product) => setSelectedProduct(catalogueProducts.find(row => row.id === product.id) ?? null)} /> : <CreatorDirectory creators={creatorProfiles} />}
         </section>
 
+<section className="how-section" id="how-it-works"><p className="eyebrow">SIMPLE BY DESIGN</p><div className="how-grid"><div><span>01</span><h3>Discover</h3><p>Explore one shared collection of independent creativity.</p></div><div><span>02</span><h3>Choose</h3><p>Find physical and digital products from creators you love.</p></div><div><span>03</span><h3>Checkout together</h3><p>A single marketplace checkout is planned. Ordering is not yet available.</p></div></div></section>
+
         <section className="creator-callout" id="creator-invitation">
           <div><p className="eyebrow">YOUR WORK BELONGS HERE</p><h2>Have something<br /><em>to share?</em></h2></div>
-          <div className="creator-callout-copy"><p>Build your presence inside one connected marketplace. Manage your products, orders and performance from your own creator workspace.</p><a href="#creator-application" className="text-link">Become a creator <span>↗</span></a></div>
+          <div className="creator-callout-copy"><p>Build your presence inside one connected marketplace. Manage your products, orders and performance from your own creator workspace.</p><a href="#account" className="text-link">Become a creator <span>↗</span></a></div>
         </section>
 
         {currentPage === 'account' && <section className="creator-access-section" id="account">
@@ -247,7 +261,6 @@ export default function App() {
 
         <CartPanel onCountChange={setCartCount} />
 
-        <section className="how-section" id="how-it-works"><p className="eyebrow">SIMPLE BY DESIGN</p><div className="how-grid"><div><span>01</span><h3>Discover</h3><p>Explore one shared collection of independent creativity.</p></div><div><span>02</span><h3>Choose</h3><p>Find physical and digital products from creators you love.</p></div><div><span>03</span><h3>Checkout together</h3><p>A single marketplace checkout is planned. Ordering is not yet available.</p></div></div></section>
       </main>
 
       <footer className="site-footer"><a className="wordmark" href="#top">KREATIVE<span>POD</span></a><p>One marketplace. More ways to create.</p><small>© {new Date().getFullYear()} KREATIVE POD</small></footer>
