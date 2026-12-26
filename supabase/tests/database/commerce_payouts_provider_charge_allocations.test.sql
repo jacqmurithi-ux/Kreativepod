@@ -1,5 +1,5 @@
 begin;
-select plan(25);
+select plan(27);
 
 select has_table('public','kp_payout_destinations','payout destinations exist');
 select has_table('public','kp_payout_batches','payout batches exist');
