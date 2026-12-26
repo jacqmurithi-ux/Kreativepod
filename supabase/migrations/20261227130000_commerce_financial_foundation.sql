@@ -177,6 +177,12 @@ create index kp_creator_discount_creator_status_idx
 create index kp_creator_discount_product_status_idx
   on public.kp_creator_discount_policies(product_id, status, effective_from desc)
   where product_id is not null;
+create unique index kp_creator_discount_one_approved_creator_uq
+  on public.kp_creator_discount_policies(creator_id)
+  where product_id is null and status = 'approved';
+create unique index kp_creator_discount_one_approved_product_uq
+  on public.kp_creator_discount_policies(creator_id, product_id)
+  where product_id is not null and status = 'approved';
 
 -- The policy registry is defined in this migration wave, so attach the deferred
 -- order-item policy reference only after its composite candidate key exists.
@@ -210,6 +216,9 @@ create table public.kp_platform_fee_policies (
 );
 create index kp_platform_fee_policy_status_idx
   on public.kp_platform_fee_policies(policy_key, status, effective_from desc);
+create unique index kp_platform_fee_one_approved_policy_uq
+  on public.kp_platform_fee_policies(policy_key, currency)
+  where status = 'approved';
 
 create table public.kp_platform_fee_entries (
   id uuid primary key default gen_random_uuid(),
