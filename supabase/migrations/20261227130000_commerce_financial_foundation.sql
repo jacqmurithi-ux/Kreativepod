@@ -183,6 +183,12 @@ create unique index kp_creator_discount_one_approved_creator_uq
 create unique index kp_creator_discount_one_approved_product_uq
   on public.kp_creator_discount_policies(creator_id, product_id)
   where product_id is not null and status = 'approved';
+create unique index kp_creator_discount_creator_effective_uq
+  on public.kp_creator_discount_policies(creator_id, effective_from)
+  where product_id is null;
+create unique index kp_creator_discount_product_effective_uq
+  on public.kp_creator_discount_policies(creator_id, product_id, effective_from)
+  where product_id is not null;
 
 -- The policy registry is defined in this migration wave, so attach the deferred
 -- order-item policy reference only after its composite candidate key exists.
