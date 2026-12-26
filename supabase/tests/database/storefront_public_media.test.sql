@@ -45,7 +45,7 @@ select ok(position('is_primary' in pg_get_functiondef(
   'private.require_public_product_image_before_publish()'::regprocedure
 )) > 0, 'publication requires a primary image copy in the public bucket');
 
-select ok(has_column('public', 'creator_profiles', 'cover_path'),
+select ok(exists (select 1 from information_schema.columns where table_schema = 'public' and table_name = 'creator_profiles' and column_name = 'cover_path'),
   'creator profiles support a public cover image path');
 
 select ok(has_column_privilege('authenticated', 'public.creator_profiles', 'cover_path', 'UPDATE'),
