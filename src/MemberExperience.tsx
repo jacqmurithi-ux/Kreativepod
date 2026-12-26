@@ -5,6 +5,7 @@ type Profile = { id: string; display_name: string; avatar_path: string | null };
 type SavedProduct = { product_id: string; created_at: string };
 type Product = { id: string; name: string; slug: string; description: string; currency: string; base_price_minor: number; product_type: string; creator_id: string };
 type Notice = { id: number; title: string; body: string; created_at: string; read_at: string | null };
+type MemberOrder = { id: string; order_number: string; currency: string; merchandise_subtotal_minor: number; discount_total_minor: number; total_minor: number; delivery_method: string; status: string; payment_status: string; created_at: string };
 
 export default function MemberExperience() {
   const [loading, setLoading] = useState(true);
@@ -13,6 +14,7 @@ export default function MemberExperience() {
   const [email, setEmail] = useState('');
   const [saved, setSaved] = useState<Product[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
+  const [orders, setOrders] = useState<MemberOrder[]>([]);
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -21,15 +23,18 @@ export default function MemberExperience() {
     const { data: auth } = await supabase.auth.getUser();
     if (!auth.user) { setLoading(false); return; }
     setEmail(auth.user.email ?? '');
-    const [profileResult, savedResult, noticeResult] = await Promise.all([
+    const [profileResult, savedResult, noticeResult, orderResult] = await Promise.all([
       supabase.from('profiles').select('id,display_name,avatar_path').eq('id', auth.user.id).single(),
       supabase.from('member_saved_products').select('product_id,created_at').eq('user_id', auth.user.id).order('created_at', { ascending: false }),
       supabase.from('user_notifications').select('id,title,body,created_at,read_at').eq('user_id', auth.user.id).order('created_at', { ascending: false }).limit(20),
+      supabase.from('kp_orders').select('id,order_number,currency,merchandise_subtotal_minor,discount_total_minor,total_minor,delivery_method,status,payment_status,created_at').eq('customer_user_id', auth.user.id).order('created_at', { ascending: false }).limit(25),
     ]);
     if (profileResult.error) setFeedback(profileResult.error.message);
     const p = profileResult.data as Profile | null;
     setProfile(p); setName(p?.display_name ?? '');
     setNotices((noticeResult.data ?? []) as Notice[]);
+    if (orderResult.error) setFeedback(orderResult.error.message);
+    setOrders((orderResult.data ?? []) as MemberOrder[]);
     const rows = (savedResult.data ?? []) as SavedProduct[];
     if (rows.length) {
       const { data, error } = await supabase.from('products')
@@ -90,6 +95,14 @@ export default function MemberExperience() {
           <div><strong>{product.name}</strong><p>{product.description || 'A product from the shared marketplace.'}</p><small>{product.currency} {(product.base_price_minor / 100).toFixed(2)} · {product.product_type}</small></div>
           <button className="portal-quiet-button" type="button" onClick={() => void removeSaved(product.id)}>Remove</button>
         </article>)}</div> : <p className="member-note">You have not saved any products yet. Save published products from the marketplace to build your shortlist.</p>}
+      </div>
+      <div className="member-card member-orders">
+        <p className="eyebrow">ORDER HISTORY</p><h3>Your orders <span className="member-count">{orders.length}</span></h3>
+        {orders.length ? <div className="saved-list">{orders.map(order => <article className="saved-item" key={order.id}>
+          <div><strong>{order.order_number}</strong><p>{order.delivery_method === 'digital' ? 'Digital' : order.delivery_method === 'delivery' ? 'Delivery' : 'Pickup'} · {new Date(order.created_at).toLocaleString()}</p>
+            <small>{order.payment_status.replaceAll('_', ' ')} · {order.status.replaceAll('_', ' ')}</small></div>
+          <strong>{order.currency} {(order.total_minor / 100).toFixed(2)}</strong>
+        </article>)}</div> : <p className="member-note">Orders placed through KREATIVE POD will appear here. Your order history is private to your signed-in account.</p>}
       </div>
       <div className="member-card member-notifications">
         <p className="eyebrow">ACCOUNT UPDATES</p><h3>Your notifications <span className="member-count">{notices.filter(item => !item.read_at).length} new</span></h3>
