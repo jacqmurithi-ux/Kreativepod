@@ -1,5 +1,5 @@
 begin;
-select plan(29);
+select plan(32);
 
 select has_table('public','kp_outbox_events','transactional outbox exists');
 select has_table('public','kp_commerce_audit_events','commerce audit exists');
@@ -27,6 +27,9 @@ select ok(exists(select 1 from pg_constraint where conrelid='public.kp_fulfilmen
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_fulfilment_locations'::regclass and conname='kp_fulfilment_locations_owner_type'),'location type matches owner mode');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_provider_staff_memberships'::regclass and conname='kp_provider_staff_provider_user_uq'),'provider staff identity is unique');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_provider_services'::regclass and conname='kp_provider_services_id_provider_uq'),'service has provider composite key');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_fulfilment_providers'::regclass and polname='kp_provider_assigned_staff_read'),'assigned staff can read their provider');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_fulfilment_locations'::regclass and polname='kp_provider_location_owner_or_staff_read'),'location owners and assigned provider staff can read scoped locations');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_provider_services'::regclass and polname='kp_provider_service_assigned_staff_read'),'assigned provider staff can read provider services');
 select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_outbox_pending_delivery_idx'),'outbox worker lookup is indexed');
 select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_commerce_audit_resource_idx'),'audit resource lookup is indexed');
 select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_fulfilment_providers_type_status_idx'),'provider status lookup is indexed');
