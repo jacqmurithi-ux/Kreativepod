@@ -216,6 +216,13 @@ create policy kp_order_status_events_customer_read on public.kp_order_status_eve
     select 1 from public.kp_orders o
     where o.id = order_id and o.customer_user_id = (select auth.uid())
   ));
+create policy kp_order_status_events_creator_read on public.kp_order_status_events
+  for select to authenticated using (exists (
+    select 1 from public.kp_order_items oi
+    where oi.order_id = kp_order_status_events.order_id and oi.creator_id = (select auth.uid())
+  ));
+create policy kp_order_status_events_admin_read on public.kp_order_status_events
+  for select to authenticated using ((select private.is_platform_admin()));
 create policy kp_product_fulfilment_options_creator_read on public.kp_product_fulfilment_options
   for select to authenticated using (creator_id = (select auth.uid()));
 create policy kp_production_jobs_creator_read on public.kp_production_jobs
