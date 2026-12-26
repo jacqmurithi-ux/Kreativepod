@@ -1,7 +1,7 @@
 # KREATIVE POD — consolidated 44-table commerce schema baseline
 
 **Status:** Authoritative consolidated 44-table review baseline; field definitions reconstructed where the earlier 37-table response was not fully recoverable. This file is the single source of truth for all 44 tables and the FK/index/RLS/lifecycle/test matrix.  
-**Repository:** `jacqmurithi-ux/Kreativepod`; PR #14 merged at `8ed3bd1569ac711c8de601c35262824416b39fd5`. This correction is proposed on branch `fix/44-table-schema-reconciliation` and is not yet merged.  
+**Repository:** `jacqmurithi-ux/Kreativepod`; PR #14 merged at `8ed3bd1569ac711c8de601c35262824416b39fd5`. The 44-table reconciliation was merged by PR #15 at `036922de1fa9c09c36aa9f1722269e38e5bdba54`. This document is a review baseline, not an approved executable schema.  
 **Scope:** Isolated KREATIVE POD project only.  
 **Prohibited at this stage:** SQL migrations, hosted database writes, checkout/payment activation, fulfilment activation, earning postings, payout execution, merge, deployment or changes to Timau Union FC.
 
@@ -578,7 +578,7 @@ Remaining approval gates:
 
 ## 10. Release boundary
 
-This is a review-only architecture baseline, not an executable migration. PR #14 merged at `8ed3bd1569ac711c8de601c35262824416b39fd5`; this reconciliation is a separate proposed correction and remains unmerged. No SQL is created/applied; no policy is seeded; checkout, payment, fulfilment, earning posting, digital grants and payout execution remain disabled. Timau Union FC and its existing shop remain untouched. Isolated KREATIVE POD only; Timau Union FC production and its existing shop remain untouched.
+This is a review-only architecture baseline, not an executable migration. PR #14 merged at `8ed3bd1569ac711c8de601c35262824416b39fd5`; PR #15 merged this 44-table reconciliation at `036922de1fa9c09c36aa9f1722269e38e5bdba54`. The original pre-merge status wording in earlier revisions is historical and superseded by this provenance record. The baseline remains subject to review and schema-freeze blockers; it is not authorization to create/apply SQL. No policy is seeded; checkout, payment, fulfilment, earning posting, digital grants and payout execution remain disabled. Timau Union FC and its existing shop remain untouched. Isolated KREATIVE POD only.
 
 ## 6.1 Consolidated binding rules — authoritative across definitions and matrix
 
