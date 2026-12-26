@@ -96,6 +96,14 @@ jobs:
           export SUPABASE_ANON_KEY="$ANON_KEY"
           export SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
           node scripts/test-member-http.mjs
+      - name: Run pickup order concurrency and expiry runtime tests
+        shell: bash
+        run: |
+          eval "$(supabase status -o env)"
+          export SUPABASE_URL="$API_URL"
+          export SUPABASE_ANON_KEY="$ANON_KEY"
+          export SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+          node scripts/test-pickup-order-runtime.mjs
       - name: Run isolated PostgreSQL backup and restore rehearsal
         run: bash scripts/test-backup-restore.sh
       - name: Validate full Supabase recovery rehearsal scripts
