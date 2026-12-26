@@ -183,6 +183,7 @@ export default function App() {
       </header>
 
       <main id="top">
+        {!['account', 'studio'].includes(currentPage) && <>
         <section className="hero">
           <div className="hero-copy">
             <p className="eyebrow">MADE BY PEOPLE WITH IDEAS</p>
@@ -230,34 +231,7 @@ export default function App() {
           <div className="creator-callout-copy"><p>Build your presence inside one connected marketplace. Manage your products, orders and performance from your own creator workspace.</p><a href="#account" className="text-link">Become a creator <span>↗</span></a></div>
         </section>
 
-        {currentPage === 'account' && !authenticated && <section className="creator-access-section" id="account">
-          <div className="section-heading"><div><p className="eyebrow">CREATOR ACCESS</p><h2>Start with <em>your account.</em></h2></div><p>One account gives you access to your creator application and workspace when approved.</p></div>
-          <div className="creator-access-grid">
-            <form className="access-card" onSubmit={handleAuth}>
-              <p className="eyebrow">{authMode === 'signup' ? 'NEW TO KREATIVE POD' : 'WELCOME BACK'}</p>
-              <h3>{authMode === 'signup' ? 'Create your account' : 'Sign in to continue'}</h3>
-              <label>Email address<input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" required /></label>
-              <label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} minLength={8} autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} required /></label>
-              <button className="primary-button" type="submit" disabled={busy || !hasSupabaseConfig}>{busy ? 'Please wait…' : authMode === 'signup' ? 'Create account' : 'Sign in'}</button>
-              <button className="mode-switch" type="button" onClick={() => { setAuthMode(authMode === 'signup' ? 'signin' : 'signup'); setFeedback(''); }}>{authMode === 'signup' ? 'Already registered? Sign in' : 'Need an account? Create one'}</button>
-              <p className="auth-state">{authenticated ? 'Signed in' : hasSupabaseConfig ? 'Secure email and password authentication' : 'Account registration and sign-in are not yet available.'}</p>
-            </form>
 
-            <form className="access-card application-card" id="creator-application" onSubmit={submitApplication}>
-              <p className="eyebrow">CREATOR APPLICATION</p><h3>Tell us what you create.</h3>
-              <label>Creator / brand name<input value={applicationName} onChange={e => setApplicationName(e.target.value)} minLength={1} maxLength={80} required /></label>
-              <label>Preferred profile handle<input value={handle} onChange={e => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={60} placeholder="your-creative-name" required /></label>
-              <label>About your work<textarea value={about} onChange={e => setAbout(e.target.value)} minLength={20} maxLength={1200} rows={4} required placeholder="What do you make, and what should customers know?" /></label>
-              <label>Portfolio link <span className="optional">(optional)</span><input type="url" value={portfolio} onChange={e => setPortfolio(e.target.value)} placeholder="https://" /></label>
-              <button className="primary-button" type="submit" disabled={busy || !authenticated || !hasSupabaseConfig}>{busy ? 'Submitting…' : 'Submit creator application'}</button>
-              {!authenticated && <p className="auth-state">Create an account or sign in before submitting.</p>}
-            </form>
-          </div>
-          {feedback && <p className="form-feedback" role="status">{feedback}</p>}
-        </section>}
-
-        {authenticated && currentPage === 'account' && <section className="member-page"><MemberExperience /></section>}
-        {authenticated && currentPage === 'studio' && <CreatorPortal />}
 
         <CartPanel onCountChange={setCartCount} />
 
