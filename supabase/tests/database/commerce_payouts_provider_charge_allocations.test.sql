@@ -24,7 +24,7 @@ select ok(exists(select 1 from pg_constraint where conrelid='public.kp_payout_it
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_payout_batches'::regclass and conname='kp_payout_batches_maker_checker'),'payout batch enforces maker checker');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_payout_items'::regclass and conname='kp_payout_items_net_nonnegative'),'payout transfer charge cannot exceed eligible payout');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_provider_charge_allocations'::regclass and conname='kp_provider_charge_payment_order_fk'),'provider charge belongs to payment order');
-select ok(exists(select 1 from pg_constraint where conrelid='public.kp_provider_charge_allocations'::regclass and conname='kp_provider_charge_item_creator_fk'),'provider charge item belongs to creator');
+select ok(exists(select 1 from pg_constraint where conrelid='public.kp_provider_charge_allocations'::regclass and conname='kp_provider_charge_item_order_creator_fk'),'provider charge item belongs to creator');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_provider_charge_allocations'::regclass and conname='kp_provider_charge_payment_item_uq'),'provider charge allocation is unique per paid item');
 select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_payout_destinations_one_default_uq'),'one default verified destination per account');
 select ok(not exists(select 1 from public.kp_payout_batches),'no payout batch is created by migration');
