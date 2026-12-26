@@ -216,7 +216,7 @@ export default function App() {
               <p className="eyebrow">CREATOR SPOTLIGHT</p><h2>{creatorProfiles[0].display_name}</h2>
               <p>{creatorProfiles[0].bio || 'A little story behind the work.'}</p>
               <a className="text-link" href={`#creator/${creatorProfiles[0].slug}`}>Meet this creator ↗</a>
-              <div className="spotlight-products">{catalogueProducts.filter(product => product.creator_id === creatorProfiles[0].user_id).slice(0,3).map(product => <button key={product.id} type="button" onClick={() => setSelectedProduct(product)}><img src={product.image_url || ''} alt={product.name} /><span>{product.name}</span><strong>{product.currency} {(product.base_price_minor / 100).toFixed(2)}</strong></button>)}</div>
+              <div className="spotlight-products">{catalogueProducts.filter(product => product.creator_id === creatorProfiles[0].user_id).slice(0,3).map(product => <button key={product.id} type="button" onClick={() => setSelectedProduct(product)}>{product.image_url ? <img src={product.image_url} alt={product.name} /> : <span className="product-thumb-empty">Photo coming soon</span>}<span>{product.name}</span><strong>{product.currency} {(product.base_price_minor / 100).toFixed(2)}</strong></button>)}</div>
             </div>
           </div>}
         </section>
