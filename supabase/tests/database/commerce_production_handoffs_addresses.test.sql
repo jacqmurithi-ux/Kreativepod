@@ -1,5 +1,5 @@
 begin;
-select plan(26);
+select plan(27);
 
 select has_table('public','kp_customer_addresses','customer address records exist');
 select has_table('public','kp_order_status_events','order status event records exist');
