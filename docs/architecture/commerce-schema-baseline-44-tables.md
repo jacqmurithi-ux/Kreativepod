@@ -459,7 +459,7 @@ The following six definitions are now incorporated into this file. This file is 
 - `creator_financial_account_id uuid not null references kp_creator_financial_accounts(id) on delete restrict`
 - `policy_id uuid not null references kp_platform_fee_policies(id) on delete restrict`
 - `currency char(3) not null check (currency = 'KES')`
-- `creator_sales_minor bigint not null check (creator_sales_minor >= 0)`, `approved_pod_cost_minor bigint not null check (approved_pod_cost_minor >= 0)`, `fee_base_minor bigint not null check (fee_base_minor >= 0)`
+- `creator_sales_minor bigint not null check (creator_sales_minor >= 0)` (must equal the order item's discounted paid merchandise total), `approved_pod_cost_minor bigint not null check (approved_pod_cost_minor >= 0)`, `fee_base_minor bigint not null check (fee_base_minor >= 0)`
 - `fee_basis_points integer not null check (fee_basis_points between 0 and 10000)` (snapshot)
 - `fee_minor bigint not null check (fee_minor >= 0)`
 - `ledger_transaction_id uuid not null references kp_ledger_transactions(id) on delete restrict`
@@ -468,7 +468,7 @@ The following six definitions are now incorporated into this file. This file is 
 **Keys and indexes**
 - Unique `order_item_id`: at most one platform service-fee assessment per paid order item.
 - Index `(creator_id, created_at desc)`; index `(policy_id)`; unique `ledger_transaction_id` if each fee has its own posting transaction.
-- Enforce `fee_base_minor = creator_sales_minor - approved_pod_cost_minor`; if approved POD cost exceeds the paid item sale, block posting and route the item to a loss-review hold. Calculate `fee_minor = round_half_up(fee_base_minor * fee_basis_points / 10000)` in a trusted posting function using PostgreSQL numeric arithmetic, never floating point. Verify order item, creator, account, currency, approved POD cost and policy effective date.
+- Enforce `creator_sales_minor = kp_order_items.merchandise_total_minor` and `fee_base_minor = creator_sales_minor - approved_pod_cost_minor`; if approved POD cost exceeds the paid item sale, block posting and route the item to a loss-review hold. Calculate `fee_minor = round_half_up(fee_base_minor * fee_basis_points / 10000)` in a trusted posting function using PostgreSQL numeric arithmetic, never floating point. Verify order item, creator, account, currency, approved POD cost and policy effective date.
 
 **RLS and access**
 - RLS enabled. Creators can read only their own fee statements through a safe view; cannot insert, update or delete.
@@ -695,7 +695,7 @@ The matrix below is normative for review. Test IDs are required future acceptanc
 - Cart/order: CART-01..07 and ORD-01..17 — identity XOR, guest hash, ownership/merge, active published product, price/discount snapshots, KES arithmetic, pickup/delivery location, mixed-creator order, composite ownership, immutable history.
 - Payment/inventory: PAY-01..14 and INV-01..09 — signature/reference/amount/currency, duplicate webhook, replay, unknown reference, 20-minute reservation, last-unit race, exactly-once consume/release, late-payment stock exception.
 - Fulfilment/refunds: FUL-01..16, REF-01..12, HAND-01..07 — creator separation, partial allocation, provider assignment, quote approval, typed custody parties, refund cap/allocation and provider reconciliation.
-- Ledger/earnings/payout: LED-01..14, EARN-01..17, PO-01..18, FEE-01..12 — balanced ledger, immutable reversal, earning trigger (posting disabled until approved), commission disabled; 5% once on paid creator sales after approved POD cost, half-up rounding; provider charges separately allocated, held carry-forward, maker-checker, February date, destination verification, idempotent retries.
+- Ledger/earnings/payout: LED-01..14, EARN-01..17, PO-01..18, FEE-01..15 and PCOST-01..08 — balanced ledger, immutable reversal, earning trigger (posting disabled until approved), commission disabled; 5% once on paid creator sales after approved POD cost, half-up rounding; actual provider charges separately allocated, held carry-forward, maker-checker, February date, destination verification, idempotent retries.
 - Digital/discount: DIG-01..16, DISC-01..07 — private storage, asset ownership/version, identity XOR, verified payment grant, duplicate webhook, guest verification/link audit, refund revocation, no public URL, admin-only discount approval, cap/floor/expiry/overlap.
 - Provider/security: PROV-01..12, STAFF-01..06, PCOST-01..08, SEC-01..10, LIF-01..06 — provider assignment, staff access, admin membership control, RLS matrix, least privilege, append-only events and state transitions.
 
