@@ -60,5 +60,7 @@ update storage.buckets set file_size_limit = 5242880 where id = 'kp-creator-avat
 alter table public.creator_profiles
   add column if not exists cover_path text;
 
+grant update (cover_path) on public.creator_profiles to authenticated;
+
 comment on column public.creator_profiles.cover_path is
   'Optional public creator profile cover image stored in kp-creator-avatars.';
