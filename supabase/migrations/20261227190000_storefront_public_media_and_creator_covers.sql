@@ -29,12 +29,14 @@ create or replace function private.require_public_product_image_before_publish()
 returns trigger
 language plpgsql
 security definer
-set search_path = pg_catalog, public, storage, private
+set search_path = pg_catalog
 as $$
 begin
   if new.status = 'published' then
-    if tg_op = 'UPDATE' and old.status = 'published' then
-      return new;
+    if tg_op = 'UPDATE' then
+      if old.status = 'published' then
+        return new;
+      end if;
     end if;
     if not exists (
       select 1
