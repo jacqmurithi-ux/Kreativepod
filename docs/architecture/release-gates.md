@@ -40,3 +40,21 @@ The current implementation CI is green, but this is not a production approval. T
 Before release, commit a package lockfile and use `npm ci`; review/pin GitHub Actions to immutable SHAs; inspect hosted configuration without changing it; run database security advisors in an approved disposable environment; rehearse restore and frontend rollback; and define RPO/RTO and incident ownership.
 
 The recovery rehearsal has not been run. No hosting target is selected. No hosted Supabase configuration has been inspected or changed. PR #1 remains draft/unmerged and the release decision remains **NO-GO**.
+
+
+## Creator revenue and payout gates
+
+The proposed revenue model is documented in `docs/architecture/creator-revenue-model.md`. It is not an authorization to activate commerce.
+
+Before any financial schema or execution code is approved:
+- Confirm the 5% fee is assessed once against eligible creator earnings included in a scheduled payout; do not also charge a checkout commission.
+- Snapshot the effective fee policy version, eligible payout base, fee amount, separately disclosed provider charges and net transfer on each payout item.
+- Ensure digital products use the same 5% payout fee initially, with no additional digital marketplace percentage.
+- Require immutable creator-approved POD quote versions; isolate production cost to its own order item and creator.
+- Keep any production coordination margin separately disclosed and subject to an approved pricing policy.
+- Exclude held earnings from the current fee base and carry them forward; never assess the fee twice.
+- Require balanced, append-only ledger transactions and idempotent payout/refund processing.
+- Require maker-checker payout approval, verified payout destinations and reconciliation evidence.
+- Test refund/chargeback reversals without rewriting original ledger entries.
+
+The 5% policy is a proposed architecture decision only. Checkout, payment processing, production activation, fulfilment, earning posting, payout execution, subscription billing and paid promotion remain disabled. No hosted migration or deployment is authorized by this document.
