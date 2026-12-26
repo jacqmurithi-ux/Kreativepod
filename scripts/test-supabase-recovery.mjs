@@ -58,11 +58,22 @@ async function createFixture() {
     const publishedResult = await admin.from('products').insert({
       creator_id: creator.id, slug: 'kp-recovery-published-' + suffix.slice(0, 8), name: 'Recovery Published Product',
       description: 'Disposable published catalogue fixture for member bookmarks.', product_type: 'digital',
-      status: 'published', currency: 'KES', base_price_minor: 1500, published_at: new Date().toISOString(),
+      status: 'draft', currency: 'KES', base_price_minor: 1500,
     }).select('id').single();
-    if (publishedResult.error || !publishedResult.data) throw new Error('Create recovery published product: ' + (publishedResult.error?.message ?? 'missing product'));
+    if (publishedResult.error || !publishedResult.data) throw new Error('Create recovery draft published-product fixture: ' + (publishedResult.error?.message ?? 'missing product'));
     const publishedProduct = publishedResult.data;
     createdProductIds.push(publishedProduct.id);
+
+    const publicObjectPath = creator.id + '/' + publishedProduct.id + '/kp-recovery-public-' + suffix + '.png';
+    createdPublicObjectPaths.push(publicObjectPath);
+    const publicUpload = await admin.storage.from('kp-product-media-public').upload(publicObjectPath, new Blob([objectBytes], { type: 'image/png' }), { contentType: 'image/png', upsert: false });
+    if (publicUpload.error) throw new Error('Upload recovery public product photo: ' + publicUpload.error.message);
+    const publicMediaResult = await admin.from('product_media').insert({
+      product_id: publishedProduct.id, storage_path: publicObjectPath, alt_text: 'Recovery published product photo', sort_order: 0, is_primary: true,
+    }).select('id').single();
+    if (publicMediaResult.error || !publicMediaResult.data) throw new Error('Create recovery published product media metadata: ' + (publicMediaResult.error?.message ?? 'missing row'));
+    const publishResult = await admin.from('products').update({ status: 'published', published_at: new Date().toISOString() }).eq('id', publishedProduct.id);
+    must(publishResult, 'Publish recovery product after public primary photo exists');
 
     const variantResult = await admin.from('product_variants').insert({
       product_id: draftProduct.id, name: 'Recovery Default Variant', price_minor: 2500, attributes: { size: 'fixture' },
@@ -96,21 +107,26 @@ async function createFixture() {
       publishedProductId: publishedProduct.id,
       variantId: variant.id,
       mediaId: mediaResult.data.id,
+      publishedMediaId: publicMediaResult.data.id,
+      publishedPublicObjectPath: publicObjectPath,
       savedProductId: publishedProduct.id,
       notificationId: notificationResult.data.id,
       bucketId: 'kp-product-media',
+      publicBucketId: 'kp-product-media-public',
       objectPath,
       objectFileName,
       objectSha256: hash(objectBytes),
       createdUserIds,
       createdProductIds,
       createdObjectPaths,
+      createdPublicObjectPaths,
       createdNotificationIds,
     };
     await writeFile(manifestPath, JSON.stringify(manifest, null, 2), { mode: 0o600 });
     console.log('Created recovery fixtures: 2 Auth users, creator membership/profile, 2 products, variant, inventory, media metadata, saved product, notification and 1 private Storage object.');
   } catch (error) {
     for (const path of createdObjectPaths) await admin.storage.from('kp-product-media').remove([path]).catch(() => {});
+    for (const path of createdPublicObjectPaths) await admin.storage.from('kp-product-media-public').remove([path]).catch(() => {});
     for (const id of createdProductIds) { try { await admin.from('products').delete().eq('id', id); } catch {} }
     for (const id of createdUserIds) await admin.auth.admin.deleteUser(id).catch(() => {});
     throw error;
@@ -197,6 +213,7 @@ async function cleanupFixture() {
   let m;
   try { m = await getManifest(); } catch { return; }
   for (const path of m.createdObjectPaths ?? []) await admin.storage.from(m.bucketId).remove([path]).catch(() => {});
+  for (const path of m.createdPublicObjectPaths ?? []) await admin.storage.from(m.publicBucketId).remove([path]).catch(() => {});
   for (const id of m.createdProductIds ?? []) { try { await admin.from('products').delete().eq('id', id); } catch {} }
   for (const id of m.createdUserIds ?? []) await admin.auth.admin.deleteUser(id).catch(() => {});
   console.log('Cleaned disposable recovery fixture from source Supabase.');
