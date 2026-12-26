@@ -1,5 +1,5 @@
 begin;
-select plan(17);
+select plan(18);
 
 select has_table('public','kp_order_items','order item snapshots exist');
 select has_table('public','kp_inventory_reservations','inventory reservation records exist');
