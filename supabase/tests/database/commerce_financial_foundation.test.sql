@@ -1,5 +1,5 @@
 begin;
-select plan(32);
+select plan(34);
 
 select has_table('public','kp_ledger_accounts','ledger account registry exists');
 select has_table('public','kp_ledger_transactions','ledger transaction registry exists');
@@ -29,6 +29,8 @@ select ok(exists(select 1 from pg_constraint where conrelid='public.kp_platform_
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_creator_financial_accounts'::regclass and conname='kp_creator_financial_accounts_id_creator_uq'),'creator financial account composite key exists');
 select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_creator_discount_one_approved_creator_uq'),'only one approved creator-wide discount policy can be current');
 select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_creator_discount_one_approved_product_uq'),'only one approved product discount policy can be current');
+select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_creator_discount_creator_effective_uq'),'creator-wide discount policy versions are unique by effective time');
+select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_creator_discount_product_effective_uq'),'product discount policy versions are unique by effective time');
 select ok(exists(select 1 from pg_indexes where schemaname='public' and indexname='kp_platform_fee_one_approved_policy_uq'),'only one approved platform fee policy can be current per key');
 select ok(not exists(select 1 from public.kp_ledger_accounts),'no chart-of-accounts rows seeded');
 select ok(not exists(select 1 from public.kp_platform_fee_policies where status='approved'),'no platform fee policy activated');
