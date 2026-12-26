@@ -4,7 +4,8 @@ import App from './App';
 import CreatorPortal from './CreatorPortal';
 import ProductCard from './ProductCard';
 import CreatorDirectory, { CreatorProfilePage } from './CreatorDirectory';
-import CreatorProfileEditor from './CreatorProfileEditor';\nimport CartPanel from './CommerceCart';
+import CreatorProfileEditor from './CreatorProfileEditor';
+import CartPanel from './CommerceCart';
 
 describe('KREATIVE POD marketplace shell', () => {
   it('presents one unified marketplace without claiming checkout is available', () => {
@@ -16,7 +17,15 @@ describe('KREATIVE POD marketplace shell', () => {
     expect(html).not.toContain('One cart and one checkout for the whole marketplace.');
   });
 
-  it('shows the authenticated bag area without enabling checkout', () => {\n    const html = renderToStaticMarkup(<CartPanel />);\n    expect(html).toContain('id=\"cart\"');\n    expect(html).toContain('YOUR BAG');\n    expect(html).not.toContain('Checkout is not yet available');\n    expect(html).toContain('Connect the KREATIVE POD account service');\n  });\n\n  it('renders an accessible, actionable public product card', () => {
+  it('shows the authenticated bag area without enabling checkout', () => {
+    const html = renderToStaticMarkup(<CartPanel />);
+    expect(html).toContain('id=\"cart\"');
+    expect(html).toContain('YOUR BAG');
+    expect(html).not.toContain('Checkout is not yet available');
+    expect(html).toContain('Connect the KREATIVE POD account service');
+  });
+
+  it('renders an accessible, actionable public product card', () => {
     const html = renderToStaticMarkup(<ProductCard product={{ id: 'product-1', name: 'Adventure Tee', description: 'The adventure tee for outdoor lovers', product_type: 'physical', currency: 'KES', base_price_minor: 80000 }} creatorName="MJ-TEES" isSaved={false} onOpen={() => undefined} onToggleSaved={() => undefined} />);
     expect(html).toContain('aria-label="View Adventure Tee"');
     expect(html).toContain('View product');
