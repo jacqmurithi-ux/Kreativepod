@@ -10,46 +10,49 @@ KREATIVE POD's proposed revenue model has the following streams:
 
 | Revenue stream | Rule | Implementation status |
 |---|---|---|
-| Creator payout service fee | 5% of eligible creator earnings included in each scheduled payout; deducted once at payout | Policy proposed; no collection or payout execution |
+| Creator sales service charge | 5% of each creator's paid order-item sale after applicable approved POD production cost; assessed once per item | Policy proposed; no collection or financial posting active |
 | POD production margin | Transparent, separately disclosed margin only where KREATIVE POD coordinates production | Requires provider quote and margin approval; no production activation |
-| Digital products | Included in the 5% payout fee initially; no additional marketplace commission | Digital delivery design only; no access activation |
+| Digital products | Same 5% sales charge; no POD cost means the discounted paid digital sale is the fee base | Digital delivery design only; no access activation |
 | Creator subscriptions | Optional future monthly plans | Deferred; no subscription billing |
 | Featured promotion | Optional, clearly labelled paid placements | Deferred; no advertising billing |
 | Delivery | No platform delivery margin; customer and creator/provider arrange delivery and payment outside platform | No delivery charge calculation |
-| Payment-provider costs | Disclosed separately from the platform fee | Must be itemized; no provider integration active |
+| Payment-provider costs | Borne by creators and disclosed separately from the platform fee | Pro-rata allocation to creator order items; no provider integration active |
 
-There is no additional creator commission on top of the 5% payout fee. Digital products do not incur a second percentage fee under the initial model.
+Commission is disabled. The 5% platform sales service charge is not described or implemented as a second commission. Provider charges are not included in the platform fee.
 
 ## 2. Creator earning and payout calculation
 
-The earning and payout stages are distinct.
+The sales charge and payout transfer are separate stages.
 
-1. Customer payment, when eventually enabled, is verified.
-2. The relevant order item is attributed to its creator.
-3. An approved POD production cost is deducted only from the proceeds of its own order item/job.
-4. The resulting creator entitlement is recorded in the creator earning ledger.
-5. Eligible earnings accumulate until the scheduled payout.
-6. The 5% platform service fee is calculated against the eligible amount actually included in that payout.
-7. The creator receives 95% of that payout amount.
+1. Customer payment is verified.
+2. Each paid order item is attributed to its creator.
+3. Deduct only the approved POD production cost attributable to that same order item; non-POD items have zero POD cost.
+4. Calculate the 5% platform service charge on the remaining order-item sale amount.
+5. Allocate the actual payment-processing provider charge to creator items in proportion to their customer-paid merchandise amounts after discounts, using deterministic largest-remainder rounding. The creator bears this cost.
+6. Record the creator's pending/net entitlement and its separate cost components after payment verification and required cost data are confirmed.
+7. Accumulate eligible creator balances for the scheduled payout dates. No platform percentage is deducted again at payout.
 
-Formula:
+Formula, per order item:
 
-`platform_fee = round(eligible_payout_amount_minor * 500 / 10000)`
+`fee_base_minor = paid_merchandise_minor - approved_pod_cost_minor`
 
-`creator_transfer = eligible_payout_amount_minor - platform_fee - separately_disclosed_provider_charges`
+`platform_fee_minor = round_half_up(fee_base_minor * 500 / 10000)`
 
-Provider charges are not silently folded into the 5% fee. If provider charges are borne by the platform, they are a platform operating expense; if contractually passed through, they must be disclosed and separately recorded.
+`creator_entitlement_minor = fee_base_minor - platform_fee_minor - allocated_payment_provider_charge_minor`
 
-Example: eligible payout KSh 2,000; platform fee KSh 100; creator receives KSh 1,900 before any separately authorized and disclosed provider charge.
+POD cost cannot exceed the paid item sale for a normal earning calculation. If it does, place the item on a finance/loss-review hold; do not create a negative creator balance or assess a negative fee base. If approved POD cost or actual provider charge is not yet known, create a pending earning and finalize it with an append-only adjustment once confirmed.
+
+Example: paid sale KSh 2,000; approved POD cost KSh 800; fee base KSh 1,200; 5% platform charge KSh 60. The creator entitlement is KSh 1,140 before the separately allocated payment-provider charge. For a non-POD sale of KSh 2,000, the platform charge is KSh 100.
+
+Payment-processing provider charges are allocated by actual paid item value after discounts, not by POD cost. This allocation is a separate ledger cost and is not included in the platform-fee base. Any payout-transfer provider charge is also creator-borne, itemized separately, and deducted from the transfer amount. Neither type of provider charge is hidden in the 5% platform service charge.
 
 ### Eligibility and holds
 
-- Held, disputed, unverified, reversed, or otherwise ineligible earnings are excluded from the current payout fee base.
-- Held amounts carry forward and are assessed when they become eligible for a later payout.
-- The fee is charged once per payout item, not at checkout and again at payout.
-- Use integer minor units and a versioned rounding rule.
-- For each payout item, persist the eligible base, policy version, fee amount, any separately disclosed provider charge, and net transfer.
-- If the fee rounds to zero for a very small payout, record the zero result consistently; do not add a hidden minimum fee.
+- Held, disputed, unverified, reversed, or otherwise ineligible earnings do not enter a payout batch; they carry forward.
+- The 5% sales charge is assessed once per paid order item after its approved POD cost is known; it is never assessed again on payout.
+- Use integer minor units and a versioned half-up rounding rule.
+- Persist the order-item sale, discount, approved POD cost, fee base, policy version, platform charge, allocated provider charge and creator entitlement.
+- If the fee rounds to zero for a very small sale, record zero consistently; do not add a hidden minimum fee.
 - Failed payouts are not treated as paid. A retry must be idempotent and reconciled against the provider reference.
 
 ## 3. POD production revenue
@@ -69,7 +72,7 @@ The margin amount/rate and whether it is charged to the creator or customer rema
 
 ## 4. Digital products
 
-Digital products use the same creator payout fee as physical products initially.
+Digital products use the same 5% creator sales service charge; as no POD cost applies, the fee base is the discounted paid digital sale amount.
 
 - Do not impose an additional digital marketplace percentage fee.
 - Digital asset objects must be private; public catalogue responses never expose storage paths or permanent download URLs.
@@ -88,7 +91,7 @@ Creators may authorize discounts only within an active platform-approved agreeme
 - Creators cannot change their own policy limits.
 - The server validates every applied discount against the active policy.
 - Order items snapshot list price, discount amount, discounted paid amount and policy version.
-- The platform payout fee is calculated later against eligible creator payout earnings; it is not calculated as an extra checkout commission.
+- The 5% platform service charge is calculated on the creator's paid order-item sale after approved POD cost; it is not a separate commission and is not charged again at payout.
 
 ## 6. Payout schedule and controls
 
@@ -107,13 +110,9 @@ Creators may authorize discounts only within an active platform-approved agreeme
 
 The append-only ledger is authoritative. Balance snapshots and dashboards are projections.
 
-At payout, for eligible creator payable amount P and platform fee F, the conceptual posting is:
+At sale attribution, for paid merchandise amount S, approved POD cost C, platform charge F and allocated payment-provider cost V, record creator entitlement as `S - C - F - V`, with each component posted to its own account. Provider cost is a creator-borne pass-through, not platform revenue.
 
-- Debit creator payable: P
-- Credit platform fee revenue: F
-- Credit payout clearing/cash: P - F
-
-If separately disclosed provider charges are contractually deducted from the creator transfer, represent them with a separate fee/expense/liability account and distinct ledger entry; never combine them with the platform's 5% fee.
+At payout, debit creator payable for the eligible accumulated entitlement and credit payout clearing/cash for the transfer net of any separately itemized payout-transfer provider charge. There is no additional 5% deduction at payout.
 
 POD production cost and any approved production margin must be posted against the specific order item/job. Refunds and chargebacks create new reversal/adjustment transactions; they never edit or delete the original entries.
 
@@ -121,8 +120,9 @@ Every posted ledger transaction must balance by currency. Each financial posting
 
 ## 8. Required schema responsibilities
 
-- `kp_platform_fee_policies`: versioned payout-fee rate (500 basis points), eligible-base definition, rounding rule, effective period and approver.
-- `kp_platform_fee_entries`: one fee record per creator payout item, linked to the payout item and balanced ledger transaction; records base, policy version and fee.
+- `kp_platform_fee_policies`: versioned creator-sales fee rate (500 basis points), post-POD-cost base definition, rounding rule, effective period and approver.
+- `kp_platform_fee_entries`: one fee record per paid creator order item, linked to the order item and balanced ledger transaction; records paid sale, approved POD cost, fee base, policy version and fee.
+- `kp_provider_charge_allocations`: actual payment-processing provider charges allocated pro rata to creator order items, separately ledgered and reconciled.
 - `kp_production_jobs`: exactly one order item and creator per job.
 - `kp_production_quotes`: immutable quote versions and creator approval of the exact version.
 - `kp_creator_earning_entries`: creator entitlement after applicable approved item-level POD cost, before payout service fee.
@@ -134,9 +134,9 @@ The fee policy must not be stored as a hard-coded UI constant. The server reads 
 
 ## 9. Revenue projections
 
-At a 5% payout service fee, before expenses and taxes:
+At a 5% post-POD creator sales service charge, before expenses and taxes:
 
-| Eligible creator payouts per month | Gross platform payout-fee revenue |
+| Eligible creator sales after approved POD costs per month | Gross platform payout-fee revenue |
 |---:|---:|
 | KSh 100,000 | KSh 5,000 |
 | KSh 500,000 | KSh 25,000 |
@@ -157,8 +157,8 @@ This branch must not activate or implement live execution for:
 - Subscription billing, featured-ad billing or paid promotion.
 
 Before any financial migration is drafted for implementation, review and approve:
-1. Fee base definition and effective-date policy.
-2. Provider-charge allocation.
+1. Fee policy effective dates, sales-base definition and rounding.
+2. Provider-charge allocation/reconciliation and creator-borne treatment.
 3. POD quote/margin and cost allocation rules.
 4. Refund, dispute and chargeback allocation.
 5. Accounting chart of accounts and settlement treatment.
