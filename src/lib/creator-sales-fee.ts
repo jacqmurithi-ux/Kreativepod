@@ -38,11 +38,15 @@ export function calculateCreatorSalesPlatformFee(
   }
 
   const feeBaseMinor = paidMerchandiseMinor - approvedPodCostMinor;
-  const numerator = feeBaseMinor * feeBasisPoints;
-  if (!Number.isSafeInteger(numerator)) {
+  // BigInt keeps the intermediate multiplication exact even when the final
+  // fee is a safe integer but feeBaseMinor * feeBasisPoints is not.
+  const numerator = BigInt(feeBaseMinor) * BigInt(feeBasisPoints);
+  const roundedFee = (numerator + BigInt(BASIS_POINTS_DENOMINATOR / 2)) /
+    BigInt(BASIS_POINTS_DENOMINATOR);
+  const platformFeeMinor = Number(roundedFee);
+  if (!Number.isSafeInteger(platformFeeMinor) || platformFeeMinor > feeBaseMinor) {
     throw new RangeError("Creator sales fee calculation exceeds safe integer precision.");
   }
-  const platformFeeMinor = Math.floor((numerator + BASIS_POINTS_DENOMINATOR / 2) / BASIS_POINTS_DENOMINATOR);
 
   return {
     paidMerchandiseMinor,
