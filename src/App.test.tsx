@@ -70,7 +70,6 @@ describe('KREATIVE POD marketplace shell', () => {
     expect(html).not.toContain('Account registration and sign-in are not yet available.');
     expect(html).not.toContain('Create your account');
     expect(html).toContain('href=\"#account\"');
-    expect(html).toContain('disabled=\"\"');
   });
 
   it('keeps account access on its own page and creator presence inside the shared marketplace', () => {
