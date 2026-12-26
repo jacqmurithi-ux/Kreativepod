@@ -30,7 +30,7 @@ cleanup() {
   if [[ "$TARGET_STARTED" == "1" ]]; then
     supabase stop --workdir "$TARGET_WORKDIR" --no-backup >/dev/null 2>&1
   fi
-  rm -rf "$TARGET_WORKDIR" "$MANIFEST" "${RUNNER_TEMP:-/tmp}/kp-recovery-storage-object.bin" "${RUNNER_TEMP:-/tmp}/kp-full-supabase-recovery.dump" "${RUNNER_TEMP:-/tmp}/kp-graphql-wrapper.sql" "${RUNNER_TEMP:-/tmp}/kp-full-supabase-restore.list" "${RUNNER_TEMP:-/tmp}/kp-full-supabase-restore.list.filtered"
+  rm -rf "$TARGET_WORKDIR" "$MANIFEST" "${RUNNER_TEMP:-/tmp}/kp-recovery-storage-object.bin" "${RUNNER_TEMP:-/tmp}/kp-recovery-public-object.bin" "${RUNNER_TEMP:-/tmp}/kp-full-supabase-recovery.dump" "${RUNNER_TEMP:-/tmp}/kp-graphql-wrapper.sql" "${RUNNER_TEMP:-/tmp}/kp-full-supabase-restore.list" "${RUNNER_TEMP:-/tmp}/kp-full-supabase-restore.list.filtered"
   exit "$status"
 }
 trap cleanup EXIT
@@ -85,7 +85,18 @@ if [[ "$OBJECT_SHA256" != "$EXPECTED_OBJECT_SHA256" ]]; then
   echo "ERROR: exported source Storage object SHA-256 does not match the fixture." >&2
   exit 1
 fi
-echo "Exported Storage object SHA-256: $OBJECT_SHA256"
+echo "Exported private Storage object SHA-256: $OBJECT_SHA256"
+
+PUBLIC_OBJECT_BACKUP="${RUNNER_TEMP:-/tmp}/kp-recovery-public-object.bin"
+SUPABASE_URL="$SOURCE_API_URL" SUPABASE_ANON_KEY="$SOURCE_ANON_KEY" \
+  SUPABASE_SERVICE_ROLE_KEY="$SOURCE_SERVICE_ROLE_KEY" \
+  node scripts/test-supabase-recovery.mjs export-public-object "$MANIFEST" "$PUBLIC_OBJECT_BACKUP"
+PUBLIC_OBJECT_SHA256="$(sha256sum "$PUBLIC_OBJECT_BACKUP" | awk '{print $1}')"
+if [[ "$PUBLIC_OBJECT_SHA256" != "$EXPECTED_OBJECT_SHA256" ]]; then
+  echo "ERROR: exported public product photo SHA-256 does not match the fixture." >&2
+  exit 1
+fi
+echo "Exported public product photo SHA-256: $PUBLIC_OBJECT_SHA256"
 
 echo "Preparing a second, independent local Supabase project on non-overlapping ports."
 mkdir -p "$TARGET_WORKDIR/supabase"
@@ -195,6 +206,9 @@ echo "Restoring actual Storage object bytes through the target local Storage API
 SUPABASE_URL="$TARGET_API_URL" SUPABASE_ANON_KEY="$TARGET_ANON_KEY" \
   SUPABASE_SERVICE_ROLE_KEY="$TARGET_SERVICE_ROLE_KEY" \
   node scripts/test-supabase-recovery.mjs import-object "$MANIFEST" "$OBJECT_BACKUP"
+SUPABASE_URL="$TARGET_API_URL" SUPABASE_ANON_KEY="$TARGET_ANON_KEY" \
+  SUPABASE_SERVICE_ROLE_KEY="$TARGET_SERVICE_ROLE_KEY" \
+  node scripts/test-supabase-recovery.mjs import-public-object "$MANIFEST" "$PUBLIC_OBJECT_BACKUP"
 
 for attempt in $(seq 1 40); do
   if curl --silent --show-error --fail "$TARGET_API_URL/auth/v1/health" >/dev/null 2>&1; then
@@ -217,7 +231,8 @@ echo "  Source project: $SOURCE_PROJECT_ID (local disposable stack)"
 echo "  Recovery project: $TARGET_PROJECT_ID (separate local disposable stack)"
 echo "  Database backup SHA-256: $DUMP_SHA256"
 echo "  Database backup bytes: $DUMP_SIZE"
-echo "  Storage object SHA-256: $OBJECT_SHA256"
+echo "  Private Storage object SHA-256: $OBJECT_SHA256"
+echo "  Public product photo SHA-256: $PUBLIC_OBJECT_SHA256"
 echo "PASS: full local Supabase database and Storage-object recovery completed across independent stacks."
 echo "NOTE: this validates local Supabase stack recovery only. It does not validate hosted PITR,"
 echo "      provider-managed backups, production secrets, email/webhook side effects, or deployment."
