@@ -472,7 +472,7 @@ export default function CreatorPortal() {
           <label>Rejection feedback<textarea rows={2} value={productReviewReasons[product.id] ?? ''} onChange={e => setProductReviewReasons(s => ({ ...s, [product.id]: e.target.value }))} maxLength={1000} placeholder="Required only when rejecting (5–1000 characters)" /></label>
           <div className="review-actions"><button className="portal-primary" type="button" onClick={() => void decideProduct(product, true)}>Approve & publish</button><button className="portal-danger" type="button" onClick={() => void decideProduct(product, false)}>Reject with feedback</button></div>
         </article>)}
-        <p className="portal-footnote">Approval publishes catalogue metadata only. Product artwork remains in private storage; checkout, payments and fulfilment are not enabled.</p>
+        <p className="portal-footnote">Approval publishes catalogue metadata and a public copy of approved photos. Private originals are retained; checkout, payments and fulfilment remain disabled.</p>
       </div>
       <div className="admin-panel">
         <div className="portal-subheading"><div><p className="eyebrow">PLATFORM ADMINISTRATION</p><h3>Creator application review</h3></div><span className="portal-count">{applications.length} pending</span></div>
