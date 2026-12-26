@@ -389,7 +389,7 @@ The following six definitions are now incorporated into this file. This file is 
 - `id uuid primary key default gen_random_uuid()`
 - `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
 - `product_id uuid null` (NULL means creator-wide policy; non-NULL means product override)
-- For non-null product scope, composite FK `(product_id,creator_id)` to `public.products(id,creator_id) ON DELETE RESTRICT`; nullable product_id uses MATCH SIMPLE.
+- For non-null product scope, composite FK `(product_id,creator_id)` to `public.products(id,creator_id) ON DELETE RESTRICT`; nullable product_id uses MATCH SIMPLE. UNIQUE `(id,creator_id)` is the referenced key for order-item discount-policy ownership.
 - `currency char(3) not null check (currency = 'KES')`
 - `max_discount_basis_points integer not null check (max_discount_basis_points between 0 and 10000)`
 - `minimum_price_minor bigint null check (minimum_price_minor >= 0)`
