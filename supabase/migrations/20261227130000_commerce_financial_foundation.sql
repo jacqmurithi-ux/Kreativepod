@@ -316,6 +316,56 @@ alter table public.kp_platform_fee_entries enable row level security;
 alter table public.kp_commission_policies enable row level security;
 alter table public.kp_commission_entries enable row level security;
 
+create policy kp_ledger_accounts_admin_read on public.kp_ledger_accounts
+  for select to authenticated using ((select private.is_platform_admin()));
+create policy kp_ledger_transactions_admin_read on public.kp_ledger_transactions
+  for select to authenticated using ((select private.is_platform_admin()));
+create policy kp_ledger_entries_creator_or_admin_read on public.kp_ledger_entries
+  for select to authenticated using (
+    creator_id = (select auth.uid()) or (select private.is_platform_admin())
+  );
+create policy kp_creator_financial_accounts_owner_or_admin_read on public.kp_creator_financial_accounts
+  for select to authenticated using (
+    creator_id = (select auth.uid()) or (select private.is_platform_admin())
+  );
+create policy kp_creator_earning_entries_owner_or_admin_read on public.kp_creator_earning_entries
+  for select to authenticated using (
+    creator_id = (select auth.uid()) or (select private.is_platform_admin())
+  );
+create policy kp_creator_balance_snapshots_owner_or_admin_read on public.kp_creator_balance_snapshots
+  for select to authenticated using (
+    exists (
+      select 1 from public.kp_creator_financial_accounts a
+      where a.id = creator_financial_account_id
+        and (a.creator_id = (select auth.uid()) or (select private.is_platform_admin()))
+    )
+  );
+create policy kp_creator_earning_events_owner_or_admin_read on public.kp_creator_earning_events
+  for select to authenticated using (
+    exists (
+      select 1 from public.kp_creator_earning_entries e
+      where e.id = earning_entry_id
+        and (e.creator_id = (select auth.uid()) or (select private.is_platform_admin()))
+    )
+  );
+create policy kp_creator_discount_policies_owner_or_admin_read on public.kp_creator_discount_policies
+  for select to authenticated using (
+    (creator_id = (select auth.uid()) and status = 'approved')
+    or (select private.is_platform_admin())
+  );
+create policy kp_platform_fee_policies_admin_or_approved_read on public.kp_platform_fee_policies
+  for select to authenticated using (
+    status = 'approved' or (select private.is_platform_admin())
+  );
+create policy kp_platform_fee_entries_creator_or_admin_read on public.kp_platform_fee_entries
+  for select to authenticated using (
+    creator_id = (select auth.uid()) or (select private.is_platform_admin())
+  );
+create policy kp_commission_policies_admin_read on public.kp_commission_policies
+  for select to authenticated using ((select private.is_platform_admin()));
+create policy kp_commission_entries_admin_read on public.kp_commission_entries
+  for select to authenticated using ((select private.is_platform_admin()));
+
 revoke all on public.kp_ledger_accounts, public.kp_ledger_transactions,
   public.kp_ledger_entries, public.kp_creator_financial_accounts,
   public.kp_creator_earning_entries, public.kp_creator_balance_snapshots,
@@ -323,6 +373,12 @@ revoke all on public.kp_ledger_accounts, public.kp_ledger_transactions,
   public.kp_platform_fee_policies, public.kp_platform_fee_entries,
   public.kp_commission_policies, public.kp_commission_entries
   from anon, authenticated;
+grant select on public.kp_ledger_accounts, public.kp_ledger_transactions,
+  public.kp_ledger_entries, public.kp_creator_financial_accounts,
+  public.kp_creator_earning_entries, public.kp_creator_balance_snapshots,
+  public.kp_creator_earning_events, public.kp_creator_discount_policies,
+  public.kp_platform_fee_policies, public.kp_platform_fee_entries,
+  public.kp_commission_policies, public.kp_commission_entries to authenticated;
 
 comment on table public.kp_ledger_accounts is
   'Chart-of-accounts structure only. No accounts are seeded or activated before finance approval.';
