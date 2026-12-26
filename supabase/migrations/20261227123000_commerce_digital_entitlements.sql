@@ -10,7 +10,7 @@ create table public.kp_digital_assets (
   creator_id uuid not null references public.creator_memberships(user_id) on delete restrict,
   storage_bucket text not null check (storage_bucket = 'kp-digital-assets-private'),
   storage_object_path text not null check (
-    storage_object_path !~* '^https?://' and storage_object_path !~ '(^/|\\.\\.)'
+    storage_object_path !~* '^https?://' and storage_object_path !~ '(^/|\.\.)'
   ),
   asset_version integer not null check (asset_version > 0),
   sha256 text not null check (sha256 ~ '^[0-9a-f]{64}$'),
