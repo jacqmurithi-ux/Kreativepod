@@ -29,6 +29,9 @@ create table public.kp_payment_attempts (
 create unique index kp_payment_attempts_provider_reference_uq
   on public.kp_payment_attempts(provider, provider_reference)
   where provider_reference is not null;
+create unique index kp_payment_attempts_one_active_order_uq
+  on public.kp_payment_attempts(order_id)
+  where status in ('created','pending');
 create index kp_payment_attempts_order_created_idx
   on public.kp_payment_attempts(order_id, created_at desc);
 create index kp_payment_attempts_status_created_idx
