@@ -1,5 +1,5 @@
 begin;
-select plan(27);
+select plan(31);
 
 select has_table('public','kp_payout_destinations','payout destinations exist');
 select has_table('public','kp_payout_batches','payout batches exist');
@@ -13,11 +13,15 @@ select ok((select relrowsecurity from pg_class where oid='public.kp_payout_items
 select ok((select relrowsecurity from pg_class where oid='public.kp_payout_events'::regclass),'payout events enforce RLS');
 select ok((select relrowsecurity from pg_class where oid='public.kp_provider_charge_allocations'::regclass),'provider charge allocations enforce RLS');
 
+select ok(not has_table_privilege('authenticated','public.kp_payout_destinations','SELECT'),'clients cannot read protected payout destination references');
 select ok(not has_table_privilege('authenticated','public.kp_payout_destinations','UPDATE'),'clients cannot verify payout destinations');
 select ok(not has_table_privilege('authenticated','public.kp_payout_batches','INSERT'),'clients cannot create payout batches');
 select ok(not has_table_privilege('authenticated','public.kp_payout_items','UPDATE'),'clients cannot execute payouts');
 select ok(not has_table_privilege('authenticated','public.kp_payout_events','INSERT'),'clients cannot forge payout events');
 select ok(not has_table_privilege('authenticated','public.kp_provider_charge_allocations','INSERT'),'clients cannot allocate provider charges');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_payout_batches'::regclass and polname='kp_payout_batches_admin_read'),'payout batches are admin readable');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_payout_items'::regclass and polname='kp_payout_items_admin_read'),'payout items are admin readable');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_payout_events'::regclass and polname='kp_payout_events_admin_read'),'payout events are admin readable');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_payout_destinations'::regclass and conname='kp_payout_destinations_account_creator_fk'),'destination belongs to creator account');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_payout_items'::regclass and conname='kp_payout_items_account_creator_fk'),'payout item belongs to creator account');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_payout_items'::regclass and conname='kp_payout_items_destination_owner_fk'),'payout destination belongs to same account and creator');
