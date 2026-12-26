@@ -161,19 +161,27 @@ alter table public.kp_provider_charge_allocations enable row level security;
 
 create policy kp_payout_destinations_creator_read on public.kp_payout_destinations
   for select to authenticated using (creator_id = (select auth.uid()));
+create policy kp_payout_batches_admin_read on public.kp_payout_batches
+  for select to authenticated using ((select private.is_platform_admin()));
 create policy kp_payout_items_creator_read on public.kp_payout_items
   for select to authenticated using (creator_id = (select auth.uid()));
+create policy kp_payout_items_admin_read on public.kp_payout_items
+  for select to authenticated using ((select private.is_platform_admin()));
 create policy kp_payout_events_creator_read on public.kp_payout_events
   for select to authenticated using (exists (
     select 1 from public.kp_payout_items p
     where p.id = payout_item_id and p.creator_id = (select auth.uid())
   ));
+create policy kp_payout_events_admin_read on public.kp_payout_events
+  for select to authenticated using ((select private.is_platform_admin()));
 
 revoke all on public.kp_payout_destinations, public.kp_payout_batches,
   public.kp_payout_items, public.kp_payout_events,
   public.kp_provider_charge_allocations from anon, authenticated;
-grant select on public.kp_payout_destinations, public.kp_payout_items,
+grant select on public.kp_payout_batches, public.kp_payout_items,
   public.kp_payout_events to authenticated;
+-- Payout destination references are protected credentials; expose masked metadata
+-- only through a separately reviewed safe view, never through direct table SELECT.
 
 comment on table public.kp_payout_destinations is
   'Protected payout destination references only; verification is performed by a privileged provider workflow.';
