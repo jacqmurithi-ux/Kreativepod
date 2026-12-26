@@ -344,3 +344,62 @@ Avoid a circular hard FK between fee entry and payout item. Keep the payout-item
 - Freeze the complete table register and exact constraints before writing a migration.
 
 **No migrations are created or applied by this supplement. PR #14 remains draft. All commerce and financial operations remain disabled.**
+
+
+## 9. Schema consistency audit — binding corrections
+
+This section supersedes any earlier ambiguous wording in this supplement.
+
+### Catalogue and historical-order integrity
+- The catalogue remains the source of current product, variant and inventory state. Order items must snapshot creator ID, product/variant IDs, product type, SKU, display name, currency, list price, discount and paid merchandise amount.
+- Commerce order-item FKs to products and variants use ON DELETE RESTRICT; catalogue records are archived, not hard-deleted after being referenced by commerce. Cart-item FKs may cascade only while the cart remains unsubmitted; conversion to an order creates independent immutable order-item snapshots.
+- Reservation rows reference variants with deletion restriction. Inventory mutation is performed only by the reservation/consume/release transaction; the transaction locks inventory rows and preserves 0 <= quantity_reserved <= quantity_on_hand.
+- For composite ownership FKs, add unique catalogue keys products(id, creator_id) and product_variants(id, product_id) after checking for duplicates. These are supporting uniqueness guarantees; they do not alter existing catalogue rows or RLS policy semantics.
+
+### Digital asset and entitlement constraints
+- Digital assets use two separate partial unique indexes: one active product-level asset per product where variant_id IS NULL, and one active asset per variant where variant_id IS NOT NULL. Asset versions are unique within their product/variant scope. Do not use a nullable three-column UNIQUE constraint as a substitute for these active-version rules.
+- Bind each digital asset to its actual creator/product and, when present, variant/product pair using composite FKs to the supporting catalogue unique keys. Reject physical products and cross-product variants in the upload function.
+- Digital entitlements enforce exactly one customer identity mode: authenticated customer_user_id XOR non-empty guest_access_secret_hash. Guest-token verification and order-contact verification occur server-side; raw tokens are never stored or logged. A later guest-to-account link is an audited identity transition.
+- Access-event idempotency is unique by entitlement_id, request_id and event_type, so a single request can safely record events for multiple entitlements without collisions.
+
+### Discount-policy constraints
+- Use separate partial unique indexes for creator-wide policy versions (product_id IS NULL) and product-specific versions (product_id IS NOT NULL), including effective_from in each key.
+- A product-specific discount policy must bind (product_id, creator_id) to the same creator in the catalogue using a composite FK.
+- Approval is serialized by a privileged function that locks the policy scope and rejects any overlapping approved effective interval. Approved versions are immutable; changes create new versions.
+
+### Fee and payout constraints
+- Fee arithmetic uses exact non-negative numeric/integer arithmetic. Half-up fee rounding is: floor((eligible_base_minor::numeric * fee_basis_points + 5000) / 10000)::bigint. Do not use floating point or an undefined round_half_up helper.
+- Enforce creator_net_minor = eligible_base_minor - fee_minor - provider_charge_minor and reject fee plus provider charge greater than the eligible base. Cross-row checks for creator/account/currency/policy/effective date belong in the trusted posting function, not a row CHECK.
+- A payout item may exist before fee calculation. Its fee_policy_id, fee_basis_points, platform_fee_minor and creator_net_minor remain nullable until the payout enters fee calculation; they become mandatory before approval/processing/paid states. No active approved policy means the payout is blocked.
+- Remove the optional reverse fee_entry_id FK from payout items. The unique platform_fee_entries.payout_item_id is the authoritative one-to-one relationship and avoids a circular FK.
+- The sole authoritative fee assessment is one fee entry per payout item. A retry of a failed transfer reuses the same fee entry and ledger posting. If a payout is cancelled and creator payable restored, reverse the complete original payout and fee through new balanced ledger entries.
+- At payout, for eligible payable P, platform fee F and separately authorized creator-borne provider charge C: debit creator payable P; credit platform fee revenue F; credit provider-charge clearing/payable C; credit payout clearing P-F-C. If the platform bears provider charges, record them as a separate platform expense and do not subtract them from creator net. The payer remains an approval gate.
+
+### Production quote integrity
+- The accepted quote reference is nullable until creator approval. Quotes have a unique composite key (production_job_id, id); the job has a composite FK (id, accepted_quote_id) to that pair, preventing acceptance of a quote belonging to another job.
+- Create the job first, then quote rows, then add the composite accepted-quote FK. Do not require a deferred FK unless a specific transaction needs it.
+- Confirm whether one order item may have multiple production jobs for split quantities. If exactly one, enforce UNIQUE(order_item_id); otherwise add a job sequence/quantity model and explicit allocation constraints.
+
+### Dependency-safe creation order
+1. Existing Auth, creator membership and catalogue tables.
+2. Commerce identity/order foundations: carts, cart items, orders, order items, customer addresses, idempotency and audit/outbox records.
+3. Ledger accounts, ledger transactions and ledger entries.
+4. Payment attempts, webhook events, inventory reservations and order lifecycle events.
+5. Creator financial accounts, earning entries, earning events and balance projections.
+6. Fulfilment providers, locations, services, provider staff, product fulfilment options and handoffs.
+7. Production jobs, then production quotes; add the composite accepted-quote FK after both exist.
+8. Refunds and refund-item allocations.
+9. Payout destinations, payout batches, payout items and payout events.
+10. Platform fee policies before fee entries; fee entries after payout items and ledger transactions exist.
+11. Digital assets, then digital entitlements, then digital access events.
+12. Discount policies after products and creator memberships exist.
+
+Migration order must follow the dependency graph rather than table numbering. Any unavoidable cycle is resolved with a nullable FK added after both tables exist.
+
+### Remaining design gates
+- The complete original 37-table column register must be present in the same review artifact before schema freeze. This supplement alone does not reproduce every base-table column or all of its RLS policies.
+- Confirm whether one order item may create multiple production jobs (split quantities) or exactly one job.
+- Confirm whether provider charges are borne by KREATIVE POD or deducted from creator payout; no default is assumed.
+- Confirm earning availability/hold timing, refund/chargeback loss allocation and exact chart of accounts.
+- Confirm guest entitlement account-linking and recovery controls.
+- Before migration drafting, validate every FK target has an exact PK/UNIQUE key, every optional FK has defined null-state semantics, every partial unique index matches its lifecycle, and every cross-table invariant has a named privileged function and tests.
