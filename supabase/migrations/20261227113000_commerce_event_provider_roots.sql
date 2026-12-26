@@ -161,7 +161,7 @@ create policy kp_provider_admin_read on public.kp_fulfilment_providers
 create policy kp_provider_assigned_staff_read on public.kp_fulfilment_providers
   for select to authenticated using (exists (
     select 1 from public.kp_provider_staff_memberships m
-    where m.provider_id = id and m.user_id = (select auth.uid()) and m.status = 'active'
+    where m.provider_id = kp_fulfilment_providers.id and m.user_id = (select auth.uid()) and m.status = 'active'
   ));
 create policy kp_provider_location_admin_read on public.kp_fulfilment_locations
   for select to authenticated using ((select private.is_platform_admin()));
@@ -170,7 +170,7 @@ create policy kp_provider_location_owner_or_staff_read on public.kp_fulfilment_l
     creator_id = (select auth.uid())
     or exists (
       select 1 from public.kp_provider_staff_memberships m
-      where m.provider_id = provider_id and m.user_id = (select auth.uid()) and m.status = 'active'
+      where m.provider_id = kp_fulfilment_locations.provider_id and m.user_id = (select auth.uid()) and m.status = 'active'
     )
   );
 create policy kp_provider_service_admin_read on public.kp_provider_services
@@ -178,7 +178,7 @@ create policy kp_provider_service_admin_read on public.kp_provider_services
 create policy kp_provider_service_assigned_staff_read on public.kp_provider_services
   for select to authenticated using (exists (
     select 1 from public.kp_provider_staff_memberships m
-    where m.provider_id = provider_id and m.user_id = (select auth.uid()) and m.status = 'active'
+    where m.provider_id = kp_provider_services.provider_id and m.user_id = (select auth.uid()) and m.status = 'active'
   ));
 create policy kp_provider_staff_own_or_admin_read on public.kp_provider_staff_memberships
   for select to authenticated using (
