@@ -104,7 +104,7 @@ Creators may authorize discounts only within an active platform-approved agreeme
 - Destination ownership must be verified through the protected payout provider; only protected provider references are stored.
 - Destination changes require re-verification.
 - Failed or held transfers remain auditable and carry forward.
-- No creator can edit ledger entries, payout fee entries or payout status.
+- No creator can edit ledger entries, sales fee entries or payout status.
 
 ## 7. Ledger treatment
 
@@ -125,18 +125,18 @@ Every posted ledger transaction must balance by currency. Each financial posting
 - `kp_provider_charge_allocations`: actual payment-processing provider charges allocated pro rata to creator order items, separately ledgered and reconciled.
 - `kp_production_jobs`: exactly one order item and creator per job.
 - `kp_production_quotes`: immutable quote versions and creator approval of the exact version.
-- `kp_creator_earning_entries`: creator entitlement after applicable approved item-level POD cost, before payout service fee.
+- `kp_creator_earning_entries`: creator entitlement after applicable approved item-level POD cost, after the applicable sales service fee.
 - `kp_ledger_entries`: balanced entries for creator payable, platform fee revenue, production payable, and payout settlement.
 - Refund and chargeback records: append-only reversals and adjustments.
-- Payout items: snapshot eligible amount, fee base, fee, separately disclosed charges, net transfer and policy version.
+- Payout items: snapshot eligible payout amount, payout-transfer provider charge and net transfer; sales-fee policy snapshots remain on order-item fee entries.
 
-The fee policy must not be stored as a hard-coded UI constant. The server reads the applicable effective policy and snapshots it to each payout fee entry.
+The fee policy must not be stored as a hard-coded UI constant. The server reads the applicable effective policy and snapshots it to each order-item platform-fee entry.
 
 ## 9. Revenue projections
 
 At a 5% post-POD creator sales service charge, before expenses and taxes:
 
-| Eligible creator sales after approved POD costs per month | Gross platform payout-fee revenue |
+| Eligible creator sales after approved POD costs per month | Gross platform sales-fee revenue |
 |---:|---:|
 | KSh 100,000 | KSh 5,000 |
 | KSh 500,000 | KSh 25,000 |
