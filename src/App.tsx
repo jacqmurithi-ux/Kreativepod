@@ -234,7 +234,34 @@ export default function App() {
 
 
         <CartPanel onCountChange={setCartCount} />
+        </>}
 
+        {currentPage === 'account' && !authenticated && <section className="creator-access-section" id="account">
+          <div className="section-heading"><div><p className="eyebrow">YOUR ACCOUNT</p><h2>Welcome to <em>KREATIVE POD.</em></h2></div><p>Sign in to manage your saved products, or create an account to join the community.</p></div>
+          <div className="creator-access-grid">
+            <form className="access-card" onSubmit={handleAuth}>
+              <p className="eyebrow">{authMode === 'signup' ? 'NEW TO KREATIVE POD' : 'WELCOME BACK'}</p>
+              <h3>{authMode === 'signup' ? 'Create your account' : 'Sign in to continue'}</h3>
+              <label>Email address<input type="email" value={email} onChange={e => setEmail(e.target.value)} autoComplete="email" required /></label>
+              <label>Password<input type="password" value={password} onChange={e => setPassword(e.target.value)} minLength={8} autoComplete={authMode === 'signup' ? 'new-password' : 'current-password'} required /></label>
+              <button className="primary-button" type="submit" disabled={busy || !hasSupabaseConfig}>{busy ? 'Please wait…' : authMode === 'signup' ? 'Create account' : 'Sign in'}</button>
+              <button className="mode-switch" type="button" onClick={() => { setAuthMode(authMode === 'signup' ? 'signin' : 'signup'); setFeedback(''); }}>{authMode === 'signup' ? 'Already registered? Sign in' : 'Need an account? Create one'}</button>
+              <p className="auth-state">{hasSupabaseConfig ? 'Secure email and password authentication' : 'Account registration and sign-in are not yet available.'}</p>
+            </form>
+            <form className="access-card application-card" id="creator-application" onSubmit={submitApplication}>
+              <p className="eyebrow">CREATOR APPLICATION</p><h3>Tell us what you create.</h3>
+              <label>Creator / brand name<input value={applicationName} onChange={e => setApplicationName(e.target.value)} minLength={1} maxLength={80} required /></label>
+              <label>Preferred profile handle<input value={handle} onChange={e => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={60} placeholder="your-creative-name" required /></label>
+              <label>About your work<textarea value={about} onChange={e => setAbout(e.target.value)} minLength={20} maxLength={1200} rows={4} required placeholder="What do you make, and what should customers know?" /></label>
+              <label>Portfolio link <span className="optional">(optional)</span><input type="url" value={portfolio} onChange={e => setPortfolio(e.target.value)} placeholder="https://" /></label>
+              <button className="primary-button" type="submit" disabled={busy || !authenticated || !hasSupabaseConfig}>{busy ? 'Submitting…' : 'Submit creator application'}</button>
+              {!authenticated && <p className="auth-state">Create an account or sign in before submitting.</p>}
+            </form>
+          </div>
+          {feedback && <p className="form-feedback" role="status">{feedback}</p>}
+        </section>}
+        {authenticated && currentPage === 'account' && <section className="member-page"><MemberExperience /></section>}
+        {authenticated && currentPage === 'studio' && <CreatorPortal />}
       </main>
 
       <footer className="site-footer"><a className="wordmark" href="#top">KREATIVE<span>POD</span></a><p>One marketplace. More ways to create.</p><small>© {new Date().getFullYear()} KREATIVE POD</small></footer>
