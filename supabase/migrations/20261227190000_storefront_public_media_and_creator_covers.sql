@@ -50,6 +50,8 @@ begin
 end;
 $$;
 
+revoke all on function private.require_public_product_image_before_publish() from public, anon, authenticated;
+
 drop trigger if exists products_require_public_image_before_publish on public.products;
 create trigger products_require_public_image_before_publish
   before update of status on public.products
