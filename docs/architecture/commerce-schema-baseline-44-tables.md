@@ -107,7 +107,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - Supports partial quantity splits; item quantity cannot exceed unallocated order-item quantity across active fulfilments.
 
 ### 10. `kp_refunds`
-- Columns: `id uuid PK`, `order_id uuid FK kp_orders RESTRICT`, `payment_attempt_id uuid FK kp_payment_attempts RESTRICT`, `provider_refund_reference text null`, `idempotency_key text unique`, `amount_minor bigint > 0`, `currency char(3)`, `reason_code text`, `status text` (requested, approved, processing, succeeded, failed, cancelled), `requested_by uuid FK auth.users`, `approved_by uuid null FK auth.users`, `created_at`, `completed_at null`.
+- Columns: `id uuid PK`, `order_id uuid FK kp_orders RESTRICT`, `payment_attempt_id uuid FK kp_payment_attempts RESTRICT`, `provider_refund_reference text null`, `idempotency_key text unique`, `amount_minor bigint > 0`, `currency char(3)`, `reason_code text`, `status text` (requested, approved, processing, succeeded, failed, cancelled), `requested_by uuid not null FK auth.users ON DELETE RESTRICT`, `approved_by uuid null FK auth.users ON DELETE RESTRICT`, `created_at`, `completed_at null`.
 - Unique provider refund reference where present; indexes (order_id, created_at), (status, created_at).
 - RLS: customer-safe refund status; creator only sees own item allocations; admin/finance controls approve; service executes provider call.
 - Cumulative successful/pending refunds cannot exceed captured amount. Maker-checker for refund approval.
@@ -125,7 +125,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - Chart of accounts is seeded/version-controlled only after finance approval. Accounts are never deleted once referenced.
 
 ### 13. `kp_ledger_transactions`
-- Columns: `id uuid PK`, `transaction_type text`, `source_type text`, `source_id uuid`, `idempotency_key text unique`, `currency char(3)`, `status text` (posted, reversed), `effective_at timestamptz`, `posted_at timestamptz`, `reversal_of uuid null FK self RESTRICT`, `metadata jsonb`, `created_by uuid null FK auth.users`, `created_at`.
+- Columns: `id uuid PK`, `transaction_type text`, `source_type text`, `source_id uuid`, `idempotency_key text unique`, `currency char(3)`, `status text` (posted, reversed), `effective_at timestamptz`, `posted_at timestamptz`, `reversal_of uuid null FK self RESTRICT`, `metadata jsonb`, `created_by uuid null FK auth.users ON DELETE SET NULL`, `created_at`.
 - Indexes (source_type, source_id), (effective_at), (transaction_type, posted_at).
 - RLS: finance/admin read; creators only safe own financial statements; insert via ledger posting function only.
 - A transaction posts atomically with >=2 entries and balanced debits/credits per currency. Reversal is a new linked transaction.
@@ -137,7 +137,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - Sum debits = sum credits per transaction and currency; ledger entries cannot be updated/deleted.
 
 ### 15. `kp_commission_policies`
-- Columns: `id uuid PK`, `policy_key text`, `version integer`, `status text` (draft, approved, retired, disabled), `rate_basis_points integer`, `calculation_base text`, `currency char(3)`, `effective_from timestamptz`, `effective_to timestamptz null`, `created_by uuid FK auth.users`, `approved_by uuid null FK auth.users`, `approved_at null`, `created_at`.
+- Columns: `id uuid PK`, `policy_key text`, `version integer`, `status text` (draft, approved, retired, disabled), `rate_basis_points integer`, `calculation_base text`, `currency char(3)`, `effective_from timestamptz`, `effective_to timestamptz null`, `created_by uuid not null FK auth.users ON DELETE RESTRICT`, `approved_by uuid null FK auth.users ON DELETE RESTRICT`, `approved_at null`, `created_at`.
 - Unique (policy_key, version); prevent overlapping approved intervals.
 - RLS: finance/admin only; creators may see explicit public summary if policy ever enabled; no client writes.
 - Current decision: commission disabled. This table is retained for explicit future policy versioning; no commission row is active and no commission is charged; the 5% sales-based platform service charge is recorded separately.
@@ -155,7 +155,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - Reverify destination changes; store provider reference only, never raw account credentials. A changed destination requires separate authorization.
 
 ### 18. `kp_payout_batches`
-- Columns: `id uuid PK`, `schedule_date date`, `timezone text default 'Africa/Nairobi'`, `currency char(3)`, `status text` (scheduled, preparing, pending_approval, approved, processing, completed, failed, cancelled), `idempotency_key text unique`, `created_by uuid null FK auth.users`, `approved_by uuid null FK auth.users`, `approved_at null`, `started_at null`, `completed_at null`, `created_at`.
+- Columns: `id uuid PK`, `schedule_date date`, `timezone text default 'Africa/Nairobi'`, `currency char(3)`, `status text` (scheduled, preparing, pending_approval, approved, processing, completed, failed, cancelled), `idempotency_key text unique`, `created_by uuid null FK auth.users ON DELETE RESTRICT`, `approved_by uuid null FK auth.users ON DELETE RESTRICT`, `approved_at null`, `started_at null`, `completed_at null`, `created_at`.
 - Unique (schedule_date, currency); index (status, schedule_date).
 - RLS finance/admin only; no creator writes.
 - Batch snapshots eligible balances at schedule cutoff. 15th/30th schedule, February second date = last calendar day. Approval and execution separated.
@@ -167,7 +167,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - The payout item snapshots eligible creator payable and any actual payout-transfer provider charge separately; enforce composite `(creator_financial_account_id,creator_id)` ownership. Creator net equals eligible_payout_minor minus provider_transfer_charge_minor. No 5% platform service fee is calculated at payout: the sales-based fee has already been assessed once per paid order item and is represented by kp_platform_fee_entries. Payout retries reuse the same transfer idempotency key and ledger posting.
 
 ### 20. `kp_idempotency_keys`
-- Columns: `id uuid PK`, `scope text`, `key_hash text`, `actor_user_id uuid null FK auth.users`, `request_hash text`, `resource_type text`, `resource_id uuid null`, `status text` (processing, completed, failed), `response_snapshot jsonb null`, `expires_at timestamptz`, `created_at`, `updated_at`.
+- Columns: `id uuid PK`, `scope text`, `key_hash text`, `actor_user_id uuid null FK auth.users ON DELETE SET NULL`, `request_hash text`, `resource_type text`, `resource_id uuid null`, `status text` (processing, completed, failed), `response_snapshot jsonb null`, `expires_at timestamptz`, `created_at`, `updated_at`.
 - Unique (scope, key_hash); indexes (resource_type, resource_id), (expires_at).
 - RLS service/admin only; raw idempotency secrets not stored. Mutations only in the transaction that owns the operation.
 - Reuse with different request hash is rejected; retries return the recorded result.
@@ -227,7 +227,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - Record approvals, attempts, success, failure, holds, retries and reversals. Never infer payout completion from a request being sent.
 
 ### 30. `kp_fulfilment_providers`
-- Columns: `id uuid PK`, `provider_name text`, `provider_type text` (production, storage, pickup, delivery, digital), `status text` (pending, active, suspended, retired), `contact_snapshot jsonb`, `created_at`, `updated_at`.
+- Columns: `id uuid PK`, `provider_name text`, `provider_type text` (production, storage, pickup, delivery, digital), `status text` (pending, active, suspended, retired), `approved_by uuid null FK auth.users ON DELETE RESTRICT`, `approved_at timestamptz null`, `contact_snapshot jsonb`, `created_at`, `updated_at`.
 - Unique normalized provider name; index (provider_type, status).
 - RLS public none; assigned provider staff see own provider profile; marketplace admins control all provider records.
 - Provider activation is admin-approved; provider has no authority to invite its own staff.
@@ -246,7 +246,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 
 ### 33. `kp_product_fulfilment_options`
 - Columns: `id uuid PK`, `product_id uuid`, `creator_id uuid FK creator_memberships RESTRICT`, `fulfilment_mode text` (creator_stock, provider_stock, made_to_order, digital, pickup, delivery), `provider_service_id uuid null FK kp_provider_services RESTRICT`, `location_id uuid null FK kp_fulfilment_locations RESTRICT`, `is_default boolean`, `status text`, `created_at`, `updated_at`.
-- Composite FK `(product_id,creator_id)` -> `public.products(id,creator_id) ON DELETE RESTRICT`; requires candidate UNIQUE `(id,creator_id)` on products. Index (product_id, status), (creator_id, status); one active default per product. Validate product belongs to creator; digital mode only for digital product; physical options only for physical.
+- Composite FK `(product_id,creator_id)` -> `public.products(id,creator_id) ON DELETE RESTRICT`; requires candidate UNIQUE `(id,creator_id)` on products. `provider_service_id` and `location_id` must resolve to the same approved provider when both are non-null; enforce with a composite provider key/FK or a locked privileged validation function. Index (product_id, status), (creator_id, status); one active default per product. Validate product belongs to creator; digital mode only for digital product; physical options only for physical.
 - RLS creator read/manage own options subject to product lifecycle; provider staff read assigned jobs only; admin controls provider linkage.
 - Option snapshot copied to fulfilment at order time.
 
@@ -257,22 +257,22 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - Creator approval is required before production. Provider custody of creator-owned stock begins only after recorded handoff/receipt. Multiple split jobs are supported; a locked privileged allocator enforces aggregate non-cancelled quantity <= order-item quantity.
 
 ### 35. `kp_fulfilment_handoffs`
-- Columns: `id uuid PK`, `fulfilment_id uuid FK kp_fulfilments RESTRICT`, `fulfilment_item_id uuid null FK kp_fulfilment_items RESTRICT`, `production_job_id uuid null FK kp_production_jobs RESTRICT`, typed from-party refs (`from_creator_id`, `from_provider_id`, `from_location_id`, `from_customer_user_id`) with exactly one populated, typed to-party refs (`to_creator_id`, `to_provider_id`, `to_location_id`, `to_customer_user_id`) with exactly one populated, `from_party_snapshot jsonb`, `to_party_snapshot jsonb`, `quantity integer > 0`, `handoff_type text` (custody_in, custody_out, pickup, dispatch, delivery), `status text`, `proof_reference text null`, `confirmed_by uuid null FK auth.users`, `confirmed_at null`, `created_at`.
+- Columns: `id uuid PK`, `fulfilment_id uuid FK kp_fulfilments RESTRICT`, `fulfilment_item_id uuid null FK kp_fulfilment_items RESTRICT`, `production_job_id uuid null FK kp_production_jobs RESTRICT`, typed from-party refs (`from_creator_id`, `from_provider_id`, `from_location_id`, `from_customer_user_id`) with exactly one populated, typed to-party refs (`to_creator_id`, `to_provider_id`, `to_location_id`, `to_customer_user_id`) with exactly one populated, `from_party_snapshot jsonb`, `to_party_snapshot jsonb`, `quantity integer > 0`, `handoff_type text` (custody_in, custody_out, pickup, dispatch, delivery), `status text`, `proof_reference text null`, `confirmed_by uuid null FK auth.users ON DELETE SET NULL`, `confirmed_at null`, `created_at`.
 - Indexes `(fulfilment_id,created_at)`, `(production_job_id)`, and separate partial indexes for typed destination refs (`to_creator_id`, `to_provider_id`, `to_location_id`, `to_customer_user_id`) where each is non-null. Source party references also receive partial indexes where operational lookups require them. No polymorphic party type/id columns exist.
 - RLS creator and assigned provider staff see relevant handoffs; customer sees customer-safe completion status; append-only confirmations.
 - Custody changes only on bilateral/authorized confirmation; append correction event rather than rewrite proof.
 
 ### 36. `kp_provider_staff_memberships`
-- Columns: `id uuid PK`, `provider_id uuid FK kp_fulfilment_providers RESTRICT`, `user_id uuid FK auth.users RESTRICT`, `role text` (provider_manager, production_operator, fulfilment_operator, read_only), `status text` (invited, active, suspended, revoked), `invited_by uuid FK auth.users`, `activated_by uuid null FK auth.users`, `created_at`, `updated_at`, `revoked_at null`.
+- Columns: `id uuid PK`, `provider_id uuid FK kp_fulfilment_providers RESTRICT`, `user_id uuid FK auth.users RESTRICT`, `role text` (provider_manager, production_operator, fulfilment_operator, read_only), `status text` (invited, active, suspended, revoked), `invited_by uuid not null FK auth.users ON DELETE RESTRICT`, `activated_by uuid null FK auth.users ON DELETE SET NULL`, `created_at`, `updated_at`, `revoked_at null`.
 - Unique (provider_id, user_id); indexes (user_id, status), (provider_id, status).
 - RLS staff can read own membership and assigned provider work; only marketplace admins can invite, activate, suspend, revoke or change role. Provider managers cannot self-manage membership.
 - Each staff identity is an individual auth user; never share credentials. Revocation immediately removes provider-scoped access.
 
 ### 37. `kp_production_quotes`
-- Columns: `id uuid PK`, `production_job_id uuid FK kp_production_jobs RESTRICT`, `quote_version integer > 0`, `currency char(3) default 'KES'`, `production_cost_minor bigint >= 0`, `provider_margin_minor bigint >= 0`, `total_quote_minor bigint >= 0`, `line_items jsonb`, `valid_until timestamptz`, `status text` (draft, submitted, accepted, rejected, expired, superseded), `submitted_by uuid FK auth.users`, `creator_decision_by uuid null FK auth.users`, `creator_decision_at null`, `created_at`.
+- Columns: `id uuid PK`, `production_job_id uuid FK kp_production_jobs RESTRICT`, `quote_version integer > 0`, `currency char(3) default 'KES'`, `production_cost_minor bigint >= 0`, `provider_margin_minor bigint >= 0`, `total_quote_minor bigint >= 0`, `line_items jsonb`, `valid_until timestamptz`, `status text` (draft, submitted, accepted, rejected, expired, superseded), `submitted_by uuid not null FK auth.users ON DELETE RESTRICT`, `creator_decision_by uuid null FK auth.users ON DELETE SET NULL`, `creator_decision_at null`, `created_at`.
 - Unique (production_job_id, quote_version) and UNIQUE (production_job_id, id) to support the job's accepted-quote composite FK; index (production_job_id, status). Check total = production cost + disclosed provider margin; quote line items must be validated structured data, not arbitrary executable content.
 - RLS assigned provider staff may submit quotes; only owning creator may accept/reject; marketplace admin can inspect. No creator can accept another creator's quote.
-- Quotes are immutable versions. Job's accepted_quote_id must use a composite FK proving quote belongs to that job; add it after both tables exist. Production job cannot enter in_production without accepted quote.
+- Quotes are immutable versions. Job's accepted_quote_id must use the deferred composite FK `(id,accepted_quote_id)` -> `kp_production_quotes(production_job_id,id)`, backed by UNIQUE `(production_job_id,id)`. Production job cannot enter `in_production` without an accepted quote belonging to that job.
 
 ## 5. Additional tables 38–44 — full authoritative definitions
 
@@ -336,7 +336,7 @@ The following six definitions are now incorporated into this file. This file is 
 - Unique `(order_item_id, digital_asset_id)` to make grant creation idempotent.
 - Index `(customer_user_id, status, created_at desc)`; index `(creator_id, status)`; index `(expires_at)` for expiry processing.
 - Require exactly one valid customer identity mode with CHECK `((customer_user_id IS NOT NULL AND guest_access_secret_hash IS NULL) OR (customer_user_id IS NULL AND guest_access_secret_hash IS NOT NULL))`: signed-in customer ID, or guest secret hash associated with the verified guest-order access flow. Never store raw guest credentials. Any account-linking transition is a separate audited operation that changes identity mode atomically.
-- Order item, creator and asset ownership consistency must be validated in the privileged grant function; composite FK constraints should be added where the final parent key design supports them.
+- Order-item/creator and asset/creator consistency is enforced by the required composite FKs above; the privileged grant function additionally checks paid state, product type, asset active status and entitlement idempotency.
 
 **RLS and access**
 - RLS enabled; customers can read only their own active entitlements through a safe view/RPC, not arbitrary asset paths.
