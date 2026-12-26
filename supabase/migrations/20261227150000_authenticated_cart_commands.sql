@@ -49,9 +49,9 @@ begin
   insert into public.kp_cart_items as ci(cart_id, product_id, variant_id, quantity)
   values (v_cart_id, p_product_id, p_variant_id, p_quantity)
   on conflict (cart_id, variant_id)
-  do update set quantity = public.kp_cart_items.quantity + excluded.quantity,
+  do update set quantity = ci.quantity + excluded.quantity,
                 updated_at = now()
-  where public.kp_cart_items.quantity + excluded.quantity <= 100
+  where ci.quantity + excluded.quantity <= 100
   returning ci.id, ci.quantity into v_cart_item_id, v_quantity;
 
   if v_cart_item_id is null then
