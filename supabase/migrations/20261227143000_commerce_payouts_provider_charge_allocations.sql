@@ -143,9 +143,9 @@ create table public.kp_provider_charge_allocations (
   constraint kp_provider_charge_payment_order_fk
     foreign key (payment_attempt_id, order_id)
     references public.kp_payment_attempts(id, order_id) on delete restrict,
-  constraint kp_provider_charge_item_creator_fk
-    foreign key (order_item_id, creator_id)
-    references public.kp_order_items(id, creator_id) on delete restrict,
+  constraint kp_provider_charge_item_order_creator_fk
+    foreign key (order_item_id, order_id, creator_id)
+    references public.kp_order_items(id, order_id, creator_id) on delete restrict,
   constraint kp_provider_charge_payment_item_uq unique(payment_attempt_id, order_item_id)
 );
 create index kp_provider_charge_creator_created_idx
