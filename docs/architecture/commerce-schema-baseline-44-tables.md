@@ -477,7 +477,7 @@ The following six definitions are now incorporated into this file. This file is 
 
 **Lifecycle**
 - Append-only; corrections use linked reversal/adjustment ledger transactions and a new adjustment record, never update/delete the original fee.
-- Failed transfer does not automatically reverse the fee if the payout item remains reserved for retry. If the payout is cancelled and funds return to creator payable, reverse the entire payout posting and fee atomically.
+- A payout failure or cancellation does not reverse the order-item sales fee. If a payout is cancelled and funds return to creator payable, reverse only the payout settlement/transfer posting; reverse the sales fee only when the underlying order-item sale is refunded or otherwise reversed.
 - Fee is assessed once when the paid order item's post-POD-cost base is finalized; payout batches and later transfers never reassess it. Example: KSh 2,000 paid sale less KSh 800 approved POD cost = KSh 1,200 fee base; 5% charge = KSh 60. Payment-provider charges are a separate creator-borne allocation, not part of this fee base.
 
 
@@ -557,9 +557,9 @@ E. **Custody handoff:** confirm source/destination, quantity and proof; record i
 
 F. **Refund:** validate captured/refundable amount and item allocation; reserve refund idempotency; provider refund call is external; only authoritative provider result posts ledger reversal and updates earning/entitlement state. Use outbox/reconciliation for timeout ambiguity.
 
-G. **Payout preparation:** snapshot eligible available creator balance at cutoff; exclude held amounts; create one item per creator account and scheduled batch; reserve payable amount atomically. Fee policy and exact fee snapshot required before approval.
+G. **Payout preparation:** snapshot eligible available creator balance at cutoff; exclude held amounts; create one item per creator account and scheduled batch; reserve payable amount atomically. The 5% sales fee is already recorded per paid order item and is not recalculated in the payout batch.
 
-H. **Payout approval/execution:** maker-checker approval; verify destination ownership/status; calculate 5% fee once using integer numeric half-up rounding; create balanced ledger posting and fee entry idempotently; execute provider transfer; reconcile authoritative transfer result. Failure/retry must not double debit or double assess fee.
+H. **Payout approval/execution:** maker-checker approval; verify destination ownership/status; snapshot any payout-transfer provider charge separately; create balanced ledger posting idempotently; execute provider transfer; reconcile authoritative transfer result. Failure/retry must not double debit or reassess the order-item sales fee.
 
 I. **Digital download:** verify user or guest entitlement, order payment and asset state; create access event; issue short-lived signed URL; never persist URL or expose private storage path. Suspension/revocation is immediate at the entitlement check boundary.
 
@@ -597,7 +597,7 @@ This document is a reconstructed design baseline only. It does not create or app
 - `kp_payout_items` stores `eligible_payout_minor`, `provider_transfer_charge_minor` and `creator_net_minor`; it contains no platform-fee policy or 5% fee snapshot.
 - Before approval/processing, a privileged transition requires the eligible payout amount, any actual payout-transfer provider charge, creator net and ledger transaction. Creator net = eligible payout amount - separately disclosed payout-transfer provider charge.
 - Payment-processing provider charges are allocated per order item in `kp_provider_charge_allocations`; payout-transfer provider charges remain separate on the payout item. Both are creator-borne pass-through costs and must reconcile to provider evidence.
-- Payout retries reuse the same transfer idempotency key and ledger posting. No approved sales-fee policy blocks order-item fee posting, not sales service charge calculation.
+- Payout retries reuse the same transfer idempotency key and ledger posting. No approved sales-fee policy blocks order-item fee posting; payout preparation does not assess the sales charge.
 
 ### Typed fulfilment custody parties
 - Replace polymorphic from_party_type/from_party_id and to_party_type/to_party_id in kp_fulfilment_handoffs with typed nullable references on each side: creator_id, provider_id, location_id, customer_user_id. CHECK exactly one party reference is populated on each side. Each has a real FK with RESTRICT; retain party label/type snapshots for history.
