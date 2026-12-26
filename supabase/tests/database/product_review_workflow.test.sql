@@ -91,6 +91,10 @@ insert into public.product_media (
   'Regression test image', true
 );
 
+insert into storage.objects (bucket_id, name)
+values ('kp-product-media-public', '51000000-0000-0000-0000-000000000001/52000000-0000-0000-0000-000000000001/review.jpg')
+on conflict (bucket_id, name) do nothing;
+
 select set_config('request.jwt.claim.sub', '51000000-0000-0000-0000-000000000001', true);
 select set_config('request.jwt.claims',
   '{"sub":"51000000-0000-0000-0000-000000000001","role":"authenticated"}', true);

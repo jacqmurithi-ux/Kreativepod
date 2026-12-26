@@ -6,7 +6,7 @@ type Application = {
   id: string; user_id: string; display_name: string; requested_handle: string;
   about: string; portfolio_url: string | null; status: string; submitted_at: string;
 };
-type CreatorProfile = { user_id: string; slug: string; display_name: string; bio: string; avatar_path: string | null };
+type CreatorProfile = { user_id: string; slug: string; display_name: string; bio: string; avatar_path: string | null; cover_path?: string | null };
 type Product = {
   id: string; slug: string; name: string; description: string; product_type: 'physical' | 'digital';
   status: string; currency: string; base_price_minor: number; created_at: string;
@@ -76,7 +76,7 @@ export default function CreatorPortal() {
     setApplication((ownApplication as Application | null) ?? null);
     if (member?.status === 'active') {
       const [{ data: creatorProfile }, { data: creatorProducts }] = await Promise.all([
-        supabase.from('creator_profiles').select('user_id,slug,display_name,bio,avatar_path').eq('user_id', user.id).maybeSingle(),
+        supabase.from('creator_profiles').select('user_id,slug,display_name,bio,avatar_path,cover_path').eq('user_id', user.id).maybeSingle(),
         supabase.from('products').select('id,slug,name,description,product_type,status,currency,base_price_minor,created_at').eq('creator_id', user.id).order('created_at', { ascending: false }),
       ]);
       const p = (creatorProfile as CreatorProfile | null) ?? null;
@@ -209,6 +209,9 @@ export default function CreatorPortal() {
 
   async function submitProduct(product: Product) {
     if (!supabase) return;
+    const { count, error: mediaError } = await supabase.from('product_media').select('id', { count: 'exact', head: true }).eq('product_id', product.id);
+    if (mediaError) { setMessage(mediaError.message); return; }
+    if (!count) { setMessage('Add at least one product photo before submitting this product for review.'); return; }
     setMessage('Submitting product for review…');
     const { error } = await supabase.rpc('submit_product_for_review', { p_product_id: product.id });
     setMessage(error ? error.message : 'Product submitted. It is now locked while the platform team reviews it.');
@@ -222,14 +225,70 @@ export default function CreatorPortal() {
       setMessage('Enter a rejection reason of at least 5 characters.');
       return;
     }
-    setMessage(approveProduct ? 'Approving product…' : 'Rejecting product…');
+    setMessage(approveProduct ? 'Preparing approved product photos…' : 'Rejecting product…');
+    const publishedPaths: string[] = [];
+    if (approveProduct) {
+      const { data: rows, error: rowsError } = await supabase.from('product_media')
+        .select('storage_path,is_primary').eq('product_id', product.id);
+      if (rowsError || !rows?.some(row => row.is_primary)) {
+        setMessage(rowsError?.message ?? 'A primary product photo is required before publication.');
+        return;
+      }
+      for (const row of rows) {
+        const { data: signed, error: signedError } = await supabase.storage.from(MEDIA_BUCKET).createSignedUrl(row.storage_path, 300);
+        if (signedError || !signed?.signedUrl) {
+          await supabase.storage.from('kp-product-media-public').remove(publishedPaths);
+          setMessage(signedError?.message ?? 'Could not read a private product photo.');
+          return;
+        }
+        const response = await fetch(signed.signedUrl);
+        if (!response.ok) {
+          await supabase.storage.from('kp-product-media-public').remove(publishedPaths);
+          setMessage('Could not prepare a product photo for public display.');
+          return;
+        }
+        const blob = await response.blob();
+        const { error: uploadError } = await supabase.storage.from('kp-product-media-public')
+          .upload(row.storage_path, blob, { contentType: blob.type || 'image/jpeg', upsert: true });
+        if (uploadError) {
+          await supabase.storage.from('kp-product-media-public').remove(publishedPaths);
+          setMessage(uploadError.message);
+          return;
+        }
+        publishedPaths.push(row.storage_path);
+      }
+    }
     const { error } = await supabase.rpc('admin_review_product', {
       p_product_id: product.id, approve: approveProduct, reason: approveProduct ? null : reason,
     });
+    if (error && publishedPaths.length) await supabase.storage.from('kp-product-media-public').remove(publishedPaths);
     setMessage(error ? error.message : approveProduct
-      ? `Approved ${product.name}. Catalogue information is now public; artwork delivery remains private.`
+      ? `Approved ${product.name}. Product photos are now publicly available; checkout remains disabled.`
       : `Rejected ${product.name}. The creator has received your feedback.`);
     if (!error) await loadPortal();
+  }
+
+  async function publishExistingProductImages() {
+    if (!supabase || !isAdmin) return;
+    setMessage('Preparing photos for existing published products…');
+    const { data: published, error: productsError } = await supabase.from('products').select('id').eq('status', 'published');
+    if (productsError) { setMessage(productsError.message); return; }
+    const productIds = (published ?? []).map(row => row.id);
+    if (!productIds.length) { setMessage('There are no published products to update.'); return; }
+    const { data: rows, error: mediaError } = await supabase.from('product_media').select('storage_path').in('product_id', productIds);
+    if (mediaError) { setMessage(mediaError.message); return; }
+    let copied = 0;
+    for (const row of rows ?? []) {
+      const { data: signed, error: signedError } = await supabase.storage.from(MEDIA_BUCKET).createSignedUrl(row.storage_path, 300);
+      if (signedError || !signed?.signedUrl) { setMessage(signedError?.message ?? 'Could not read an existing product photo.'); return; }
+      const response = await fetch(signed.signedUrl);
+      if (!response.ok) { setMessage('Could not read an existing product photo.'); return; }
+      const blob = await response.blob();
+      const { error: uploadError } = await supabase.storage.from('kp-product-media-public').upload(row.storage_path, blob, { contentType: blob.type || 'image/jpeg', upsert: true });
+      if (uploadError) { setMessage(uploadError.message); return; }
+      copied += 1;
+    }
+    setMessage(copied ? `Published ${copied} existing product photo copies. Private originals remain unchanged.` : 'No product photos were found on existing published products.');
   }
 
   async function changeCreatorAccess(creator: CreatorSummary) {
@@ -401,6 +460,11 @@ export default function CreatorPortal() {
         <p className="portal-footnote">Notifications are private to the signed-in account. Creator approval and access changes create in-app notices from audited events; external delivery is not enabled.</p>
       </div>
       <div className="admin-panel">
+        <div className="portal-subheading"><div><p className="eyebrow">STOREFRONT IMAGES</p><h3>Existing published product photos</h3></div></div>
+        <p className="portal-intro">Copy approved product photos into the public storefront bucket. Private originals are retained; only already-published products are included.</p>
+        <button className="portal-primary" type="button" onClick={() => void publishExistingProductImages()}>Prepare existing product photos</button>
+      </div>
+      <div className="admin-panel">
         <div className="portal-subheading"><div><p className="eyebrow">PRODUCT MODERATION</p><h3>Products awaiting review</h3></div><span className="portal-count">{reviewProducts.length} pending</span></div>
         {reviewProducts.length === 0 ? <p className="portal-empty">No products awaiting review.</p> : reviewProducts.map(product => <article className="review-card" key={product.id}>
           <div className="review-card-head"><div><h4>{product.name}</h4><span className="portal-meta">{product.currency} {(product.base_price_minor / 100).toFixed(2)} · {product.product_type} · submitted {new Date(product.created_at).toLocaleDateString()}</span></div><span className="review-status">PENDING REVIEW</span></div>
@@ -408,7 +472,7 @@ export default function CreatorPortal() {
           <label>Rejection feedback<textarea rows={2} value={productReviewReasons[product.id] ?? ''} onChange={e => setProductReviewReasons(s => ({ ...s, [product.id]: e.target.value }))} maxLength={1000} placeholder="Required only when rejecting (5–1000 characters)" /></label>
           <div className="review-actions"><button className="portal-primary" type="button" onClick={() => void decideProduct(product, true)}>Approve & publish</button><button className="portal-danger" type="button" onClick={() => void decideProduct(product, false)}>Reject with feedback</button></div>
         </article>)}
-        <p className="portal-footnote">Approval publishes catalogue metadata only. Product artwork remains in private storage; checkout, payments and fulfilment are not enabled.</p>
+        <p className="portal-footnote">Approval publishes catalogue metadata and a public copy of approved photos. Private originals are retained; checkout, payments and fulfilment remain disabled.</p>
       </div>
       <div className="admin-panel">
         <div className="portal-subheading"><div><p className="eyebrow">PLATFORM ADMINISTRATION</p><h3>Creator application review</h3></div><span className="portal-count">{applications.length} pending</span></div>

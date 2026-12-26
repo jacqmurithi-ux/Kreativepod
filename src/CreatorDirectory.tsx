@@ -7,6 +7,7 @@ export type PublicCreator = {
   display_name: string;
   bio: string;
   avatar_path: string | null;
+  cover_path?: string | null;
 };
 
 type DirectoryProps = { creators: PublicCreator[] };
@@ -43,11 +44,14 @@ export default function CreatorDirectory({ creators }: DirectoryProps) {
 export function CreatorProfilePage({ creator, products, onBack, onOpenProduct }: ProfileProps) {
   return <div className="creator-profile-page">
     <a className="creator-back-link" href="#creators" onClick={onBack}>← Back to creators</a>
+    <div className="creator-profile-cover">{creator.cover_path && supabase ? <img src={supabase.storage.from('kp-creator-avatars').getPublicUrl(creator.cover_path).data.publicUrl} alt="" /> : null}</div>
     <div className="creator-profile-heading">
       <CreatorAvatar creator={creator} large />
       <div><p className="eyebrow">CREATOR PROFILE</p><h2>{creator.display_name}</h2><p>{creator.bio || 'An independent creator in the KREATIVE POD marketplace.'}</p></div>
     </div>
+    <div className="creator-profile-story"><p>{creator.bio || 'An independent creator sharing original work with the KREATIVE POD community.'}</p></div>
+    {products.length > 0 && <div className="creator-profile-thumbnails" aria-label="Selected creator products">{products.slice(0,3).map(product => <button key={product.id} type="button" onClick={() => onOpenProduct(product)}>{product.image_url ? <img src={product.image_url} alt={product.name} /> : <span className="product-thumb-empty">Photo coming soon</span>}<span>{product.name}</span><strong>{product.currency} {(product.base_price_minor / 100).toFixed(2)}</strong></button>)}</div>}
     <div className="section-heading creator-products-heading"><div><p className="eyebrow">PUBLISHED WORK</p><h3>Made by <em>{creator.display_name}.</em></h3></div><p>{products.length} published {products.length === 1 ? 'product' : 'products'}</p></div>
-    {products.length ? <div className="marketplace-grid">{products.map(product => <ProductCard key={product.id} product={product} creatorName={creator.display_name} isSaved={false} onOpen={() => onOpenProduct(product)} onToggleSaved={() => undefined} />)}</div> : <div className="catalogue-empty"><h3>New work is on the way.</h3><p>This creator has no published products yet.</p></div>}
+    {products.length ? <div className="marketplace-grid">{products.map(product => <ProductCard key={product.id} product={product} creatorName={creator.display_name} creatorSlug={creator.slug} isSaved={false} onOpen={() => onOpenProduct(product)} onToggleSaved={() => undefined} />)}</div> : <div className="catalogue-empty"><h3>New work is on the way.</h3><p>This creator has no published products yet.</p></div>}
   </div>;
 }

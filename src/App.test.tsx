@@ -10,8 +10,8 @@ import CartPanel from './CommerceCart';
 describe('KREATIVE POD marketplace shell', () => {
   it('presents one unified marketplace without claiming checkout is available', () => {
     const html = renderToStaticMarkup(<App />);
-    expect(html).toContain('ONE MARKETPLACE. MANY CREATIVE VOICES.');
-    expect(html).toContain('One catalogue, filled with work worth discovering.');
+    expect(html).toContain('MADE BY PEOPLE WITH IDEAS');
+    expect(html).toContain('Original work, made by independent people with something to share.');
     expect(html).toContain('A single marketplace checkout is planned. Ordering is not yet available.');
     expect(html).not.toContain('One simple checkout');
     expect(html).not.toContain('One cart and one checkout for the whole marketplace.');
@@ -67,16 +67,17 @@ describe('KREATIVE POD marketplace shell', () => {
   it('does not publish local development setup instructions or enable disconnected auth', () => {
     const html = renderToStaticMarkup(<App />);
     expect(html).not.toContain('Development setup:');
-    expect(html).toContain('Account registration and sign-in are not yet available.');
-    expect(html).toContain('disabled=""');
+    expect(html).not.toContain('Account registration and sign-in are not yet available.');
+    expect(html).not.toContain('Create your account');
+    expect(html).toContain('href=\"#account\"');
   });
 
-  it('keeps creator presence inside the shared marketplace', () => {
+  it('keeps account access on its own page and creator presence inside the shared marketplace', () => {
     const html = renderToStaticMarkup(<App />);
     expect(html).toContain('creator workspace');
     expect(html).not.toContain('separate storefront website');
-    expect(html).toContain('CREATOR APPLICATION');
-    expect(html).toContain('Submit creator application');
+    expect(html).toContain('href=\"#account\"');
+    expect(html).not.toContain('Create your account');
   });
 
   it('renders the private portal loading state before account checks finish', () => {
@@ -96,6 +97,7 @@ describe('KREATIVE POD marketplace shell', () => {
     expect(html).toContain('Display name');
     expect(html).toContain('About your work');
     expect(html).toContain('Profile image');
+    expect(html).toContain('Cover image');
     expect(html).toContain('accept="image/jpeg,image/png,image/webp,image/avif"');
     expect(html).toContain('max 2 MB');
     expect(html).toContain('Save profile');

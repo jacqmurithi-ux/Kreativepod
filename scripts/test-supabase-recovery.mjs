@@ -26,6 +26,7 @@ async function createFixture() {
   const createdUserIds = [];
   const createdProductIds = [];
   const createdObjectPaths = [];
+  const createdPublicObjectPaths = [];
   const createdNotificationIds = [];
   const objectBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b49444154789c636000020000050001a5f645400000000049454e44ae426082', 'hex');
   const objectFileName = 'kp-recovery-' + suffix + '.png';
@@ -58,11 +59,22 @@ async function createFixture() {
     const publishedResult = await admin.from('products').insert({
       creator_id: creator.id, slug: 'kp-recovery-published-' + suffix.slice(0, 8), name: 'Recovery Published Product',
       description: 'Disposable published catalogue fixture for member bookmarks.', product_type: 'digital',
-      status: 'published', currency: 'KES', base_price_minor: 1500, published_at: new Date().toISOString(),
+      status: 'draft', currency: 'KES', base_price_minor: 1500,
     }).select('id').single();
-    if (publishedResult.error || !publishedResult.data) throw new Error('Create recovery published product: ' + (publishedResult.error?.message ?? 'missing product'));
+    if (publishedResult.error || !publishedResult.data) throw new Error('Create recovery draft published-product fixture: ' + (publishedResult.error?.message ?? 'missing product'));
     const publishedProduct = publishedResult.data;
     createdProductIds.push(publishedProduct.id);
+
+    const publicObjectPath = creator.id + '/' + publishedProduct.id + '/kp-recovery-public-' + suffix + '.png';
+    createdPublicObjectPaths.push(publicObjectPath);
+    const publicUpload = await admin.storage.from('kp-product-media-public').upload(publicObjectPath, new Blob([objectBytes], { type: 'image/png' }), { contentType: 'image/png', upsert: false });
+    if (publicUpload.error) throw new Error('Upload recovery public product photo: ' + publicUpload.error.message);
+    const publicMediaResult = await admin.from('product_media').insert({
+      product_id: publishedProduct.id, storage_path: publicObjectPath, alt_text: 'Recovery published product photo', sort_order: 0, is_primary: true,
+    }).select('id').single();
+    if (publicMediaResult.error || !publicMediaResult.data) throw new Error('Create recovery published product media metadata: ' + (publicMediaResult.error?.message ?? 'missing row'));
+    const publishResult = await admin.from('products').update({ status: 'published', published_at: new Date().toISOString() }).eq('id', publishedProduct.id);
+    must(publishResult, 'Publish recovery product after public primary photo exists');
 
     const variantResult = await admin.from('product_variants').insert({
       product_id: draftProduct.id, name: 'Recovery Default Variant', price_minor: 2500, attributes: { size: 'fixture' },
@@ -96,21 +108,26 @@ async function createFixture() {
       publishedProductId: publishedProduct.id,
       variantId: variant.id,
       mediaId: mediaResult.data.id,
+      publishedMediaId: publicMediaResult.data.id,
+      publishedPublicObjectPath: publicObjectPath,
       savedProductId: publishedProduct.id,
       notificationId: notificationResult.data.id,
       bucketId: 'kp-product-media',
+      publicBucketId: 'kp-product-media-public',
       objectPath,
       objectFileName,
       objectSha256: hash(objectBytes),
       createdUserIds,
       createdProductIds,
       createdObjectPaths,
+      createdPublicObjectPaths,
       createdNotificationIds,
     };
     await writeFile(manifestPath, JSON.stringify(manifest, null, 2), { mode: 0o600 });
-    console.log('Created recovery fixtures: 2 Auth users, creator membership/profile, 2 products, variant, inventory, media metadata, saved product, notification and 1 private Storage object.');
+    console.log('Created recovery fixtures: 2 Auth users, creator membership/profile, 2 products, variant, inventory, private and public media metadata/objects, saved product and notification.');
   } catch (error) {
     for (const path of createdObjectPaths) await admin.storage.from('kp-product-media').remove([path]).catch(() => {});
+    for (const path of createdPublicObjectPaths) await admin.storage.from('kp-product-media-public').remove([path]).catch(() => {});
     for (const id of createdProductIds) { try { await admin.from('products').delete().eq('id', id); } catch {} }
     for (const id of createdUserIds) await admin.auth.admin.deleteUser(id).catch(() => {});
     throw error;
@@ -152,6 +169,10 @@ async function verifyFixture() {
   const media = must(await admin.from('product_media').select('id,product_id,storage_path').eq('id', m.mediaId).single(), 'Read restored product media metadata');
   assert.equal(media.product_id, m.draftProductId);
   assert.equal(media.storage_path, m.objectPath);
+  const publishedMedia = must(await admin.from('product_media').select('id,product_id,storage_path,is_primary').eq('id', m.publishedMediaId).single(), 'Read restored published product media metadata');
+  assert.equal(publishedMedia.product_id, m.publishedProductId);
+  assert.equal(publishedMedia.storage_path, m.publishedPublicObjectPath);
+  assert.equal(publishedMedia.is_primary, true);
 
   const saved = must(await admin.from('member_saved_products').select('user_id,product_id').eq('user_id', m.member.id).eq('product_id', m.savedProductId).single(), 'Read restored member saved-product relationship');
   assert.equal(saved.user_id, m.member.id);
@@ -162,41 +183,45 @@ async function verifyFixture() {
 
   const bucket = must(await admin.storage.getBucket(m.bucketId), 'Read restored private Storage bucket metadata');
   assert.equal(bucket.public, false, 'restored product media bucket remains private');
-  const downloaded = must(await admin.storage.from(m.bucketId).download(m.objectPath), 'Download restored Storage object bytes');
+  const downloaded = must(await admin.storage.from(m.bucketId).download(m.objectPath), 'Download restored private Storage object bytes');
   const bytes = Buffer.from(await downloaded.arrayBuffer());
-  assert.equal(hash(bytes), m.objectSha256, 'restored Storage object bytes match the original SHA-256');
+  assert.equal(hash(bytes), m.objectSha256, 'restored private Storage object bytes match the original SHA-256');
+  const publicDownloaded = must(await admin.storage.from(m.publicBucketId).download(m.publishedPublicObjectPath), 'Download restored public product photo bytes');
+  const publicBytes = Buffer.from(await publicDownloaded.arrayBuffer());
+  assert.equal(hash(publicBytes), m.objectSha256, 'restored public product photo bytes match the original SHA-256');
 
   console.log('PASS: Supabase Auth identities and password login, profile, creator membership/profile, product ownership/status, variant, inventory, media metadata, member bookmark, notification, private bucket and actual object bytes reconcile.');
 }
 
-async function exportObject() {
+async function exportObject(bucketId, objectPath, label) {
   const m = await getManifest();
   const outputPath = process.argv[4];
   assert(outputPath, 'An output path for the Storage object backup is required.');
-  const downloaded = must(await admin.storage.from(m.bucketId).download(m.objectPath), 'Download source Storage object');
+  const downloaded = must(await admin.storage.from(bucketId).download(objectPath), 'Download source ' + label);
   const bytes = Buffer.from(await downloaded.arrayBuffer());
-  assert.equal(hash(bytes), m.objectSha256, 'source Storage object bytes match fixture SHA-256');
+  assert.equal(hash(bytes), m.objectSha256, 'source ' + label + ' bytes match fixture SHA-256');
   await writeFile(outputPath, bytes, { mode: 0o600 });
-  console.log('PASS: exported actual Storage object bytes through the source local Storage API; SHA-256 ' + hash(bytes));
+  console.log('PASS: exported actual ' + label + ' bytes through the source local Storage API; SHA-256 ' + hash(bytes));
 }
 
-async function importObject() {
+async function importObject(bucketId, objectPath, label) {
   const m = await getManifest();
   const inputPath = process.argv[4];
   assert(inputPath, 'An input path for the Storage object backup is required.');
   const bytes = await readFile(inputPath);
-  assert.equal(hash(bytes), m.objectSha256, 'Storage object backup file matches fixture SHA-256');
-  const uploaded = await admin.storage.from(m.bucketId).upload(m.objectPath, new Blob([bytes], { type: 'image/png' }), {
+  assert.equal(hash(bytes), m.objectSha256, label + ' backup file matches fixture SHA-256');
+  const uploaded = await admin.storage.from(bucketId).upload(objectPath, new Blob([bytes], { type: 'image/png' }), {
     contentType: 'image/png', upsert: true,
   });
-  if (uploaded.error) throw new Error('Restore Storage object through target local Storage API: ' + uploaded.error.message);
-  console.log('PASS: restored actual Storage object bytes through the target local Storage API; SHA-256 ' + hash(bytes));
+  if (uploaded.error) throw new Error('Restore ' + label + ' through target local Storage API: ' + uploaded.error.message);
+  console.log('PASS: restored actual ' + label + ' bytes through the target local Storage API; SHA-256 ' + hash(bytes));
 }
 
 async function cleanupFixture() {
   let m;
   try { m = await getManifest(); } catch { return; }
   for (const path of m.createdObjectPaths ?? []) await admin.storage.from(m.bucketId).remove([path]).catch(() => {});
+  for (const path of m.createdPublicObjectPaths ?? []) await admin.storage.from(m.publicBucketId).remove([path]).catch(() => {});
   for (const id of m.createdProductIds ?? []) { try { await admin.from('products').delete().eq('id', id); } catch {} }
   for (const id of m.createdUserIds ?? []) await admin.auth.admin.deleteUser(id).catch(() => {});
   console.log('Cleaned disposable recovery fixture from source Supabase.');
@@ -204,7 +229,9 @@ async function cleanupFixture() {
 
 if (mode === 'create') await createFixture();
 else if (mode === 'verify') await verifyFixture();
-else if (mode === 'export-object') await exportObject();
-else if (mode === 'import-object') await importObject();
+else if (mode === 'export-object') { const m = await getManifest(); await exportObject(m.bucketId, m.objectPath, 'private Storage object'); }
+else if (mode === 'import-object') { const m = await getManifest(); await importObject(m.bucketId, m.objectPath, 'private Storage object'); }
+else if (mode === 'export-public-object') { const m = await getManifest(); await exportObject(m.publicBucketId, m.publishedPublicObjectPath, 'public product photo'); }
+else if (mode === 'import-public-object') { const m = await getManifest(); await importObject(m.publicBucketId, m.publishedPublicObjectPath, 'public product photo'); }
 else if (mode === 'cleanup') await cleanupFixture();
 else throw new Error('Mode must be create, verify, export-object, import-object or cleanup.');

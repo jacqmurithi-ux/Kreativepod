@@ -11,7 +11,7 @@ const admin = createClient(url, serviceRoleKey, { auth: { autoRefreshToken: fals
 const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
 const password = 'KP-order-' + randomUUID() + '-Aa9!';
 const users = [];
-const ids = { orders: [], carts: [], products: [], creator: null, variants: [] };
+const ids = { orders: [], carts: [], products: [], creator: null, variants: [], publicPhotos: [] };
 
 async function must(result, label) {
   if (result.error) throw new Error(label + ': ' + result.error.message + ' [' + (result.error.code ?? 'no-code') + ']');
@@ -38,11 +38,27 @@ try {
   const { data: product, error: productError } = await admin.from('products').insert({
     creator_id: creator.user.id, slug: 'pickup-stock-' + suffix, name: 'Pickup stock race fixture',
     description: 'Temporary physical product for isolated order integration tests.',
-    product_type: 'physical', status: 'published', currency: 'KES',
-    base_price_minor: 25000, published_at: new Date().toISOString(),
+    product_type: 'physical', status: 'draft', currency: 'KES',
+    base_price_minor: 25000,
   }).select('id').single();
-  if (productError || !product) throw new Error('create fixture product: ' + (productError?.message ?? 'missing product'));
+  if (productError || !product) throw new Error('create draft fixture product: ' + (productError?.message ?? 'missing product'));
   ids.products.push(product.id);
+
+  const publicPhotoPath = `${creator.user.id}/${product.id}/pickup-runtime-${suffix}.png`;
+  ids.publicPhotos.push(publicPhotoPath);
+  const imageBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b49444154789c636000020000050001a5f645400000000049454e44ae426082', 'hex');
+  const uploadedPhoto = await admin.storage.from('kp-product-media-public').upload(
+    publicPhotoPath, new Blob([imageBytes], { type: 'image/png' }), { contentType: 'image/png', upsert: false },
+  );
+  if (uploadedPhoto.error) throw new Error('upload pickup runtime public photo: ' + uploadedPhoto.error.message);
+  await must(await admin.from('product_media').insert({
+    product_id: product.id, storage_path: publicPhotoPath, alt_text: 'Pickup runtime test product photo',
+    sort_order: 0, is_primary: true,
+  }), 'create primary public product photo metadata');
+  const { data: publishedProduct, error: publishError } = await admin.from('products').update({
+    status: 'published', published_at: new Date().toISOString(),
+  }).eq('id', product.id).select('id').single();
+  if (publishError || !publishedProduct) throw new Error('publish photo-backed fixture product: ' + (publishError?.message ?? 'missing product'));
 
   const { data: variant, error: variantError } = await admin.from('product_variants').insert({
     product_id: product.id, sku: 'RACE-' + suffix, name: 'Single unit', price_minor: 25000, is_active: true,
@@ -217,6 +233,8 @@ try {
     await admin.from('inventory').delete().in('variant_id', ids.variants);
     await admin.from('product_variants').delete().in('id', ids.variants);
   }
+  if (ids.products.length) await admin.from('product_media').delete().in('product_id', ids.products);
+  if (ids.publicPhotos.length) await admin.storage.from('kp-product-media-public').remove(ids.publicPhotos);
   if (ids.products.length) await admin.from('products').delete().in('id', ids.products);
   if (ids.creator) {
     await admin.from('creator_profiles').delete().eq('user_id', ids.creator);

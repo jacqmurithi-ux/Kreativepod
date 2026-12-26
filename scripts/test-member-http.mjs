@@ -12,6 +12,7 @@ const password = 'KP-member-' + randomUUID() + '-Aa9!';
 const suffix = randomUUID().slice(0, 8);
 const createdUsers = [];
 const createdProducts = [];
+const uploadedPublicPaths = [];
 
 async function must(result, label) {
   if (result.error) throw new Error(label + ': ' + result.error.message + ' [' + (result.error.code ?? 'no-code') + ']');
@@ -41,10 +42,28 @@ try {
   const { data: published, error: publishedError } = await admin.from('products').insert({
     creator_id: creator.user.id, slug: 'member-http-published-' + suffix, name: 'Member HTTP published product',
     description: 'Published product for authenticated member integration.', product_type: 'digital',
-    status: 'published', currency: 'KES', base_price_minor: 125000, published_at: new Date().toISOString(),
+    status: 'draft', currency: 'KES', base_price_minor: 125000,
   }).select('id').single();
-  if (publishedError || !published) throw new Error('create published product: ' + (publishedError?.message ?? 'missing product'));
+  if (publishedError || !published) throw new Error('create draft product for publication: ' + (publishedError?.message ?? 'missing product'));
   createdProducts.push(published.id);
+
+  // The publication guard requires both primary media metadata and its public
+  // Storage object. Use a tiny valid PNG fixture, matching the storefront gate.
+  const publicPhotoPath = `${creator.user.id}/${published.id}/member-http-${suffix}.png`;
+  uploadedPublicPaths.push(publicPhotoPath);
+  const imageBytes = Buffer.from('89504e470d0a1a0a0000000d49484452000000010000000108060000001f15c4890000000b49444154789c636000020000050001a5f645400000000049454e44ae426082', 'hex');
+  const publicUpload = await admin.storage.from('kp-product-media-public').upload(
+    publicPhotoPath, new Blob([imageBytes], { type: 'image/png' }), { contentType: 'image/png', upsert: false },
+  );
+  if (publicUpload.error) throw new Error('upload public product photo fixture: ' + publicUpload.error.message);
+  await must(await admin.from('product_media').insert({
+    product_id: published.id, storage_path: publicPhotoPath, alt_text: 'Member HTTP test product photo',
+    sort_order: 0, is_primary: true,
+  }), 'create primary public product photo metadata');
+  const { data: publishedProduct, error: publishError } = await admin.from('products').update({
+    status: 'published', published_at: new Date().toISOString(),
+  }).eq('id', published.id).select('id').single();
+  if (publishError || !publishedProduct) throw new Error('publish photo-backed product: ' + (publishError?.message ?? 'missing product'));
 
   const { data: draft, error: draftError } = await admin.from('products').insert({
     creator_id: creator.user.id, slug: 'member-http-draft-' + suffix, name: 'Member HTTP draft product',
@@ -103,5 +122,6 @@ try {
   console.log('PASS: authenticated member profile, saved-product, published-product, notification inbox and notification ownership journeys.');
 } finally {
   if (createdProducts.length) await admin.from('products').delete().in('id', createdProducts);
+  for (const path of uploadedPublicPaths) await admin.storage.from('kp-product-media-public').remove([path]);
   for (const id of createdUsers) await admin.auth.admin.deleteUser(id);
 }

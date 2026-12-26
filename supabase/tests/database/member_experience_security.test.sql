@@ -18,10 +18,25 @@ on conflict (user_id) do nothing;
 
 insert into public.products (id, creator_id, slug, name, description, product_type, status, currency, base_price_minor, published_at)
 values
-  ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'member-a-public', 'Member A public product', '', 'physical', 'published', 'KES', 1000, now()),
-  ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000002', 'member-b-public', 'Member B public product', '', 'physical', 'published', 'KES', 2000, now()),
+  ('20000000-0000-0000-0000-000000000001', '10000000-0000-0000-0000-000000000001', 'member-a-public', 'Member A public product', '', 'physical', 'draft', 'KES', 1000, null),
+  ('20000000-0000-0000-0000-000000000002', '10000000-0000-0000-0000-000000000002', 'member-b-public', 'Member B public product', '', 'physical', 'draft', 'KES', 2000, null),
   ('20000000-0000-0000-0000-000000000003', '10000000-0000-0000-0000-000000000001', 'member-a-draft', 'Member A draft product', '', 'physical', 'draft', 'KES', 3000, null)
 on conflict (id) do nothing;
+
+-- Published fixture products must satisfy the public-photo publication invariant.
+insert into public.product_media (id, product_id, storage_path, alt_text, is_primary)
+values
+  ('21000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000001', 'member-a/one.jpg', 'Member A photo', true),
+  ('21000000-0000-0000-0000-000000000002', '20000000-0000-0000-0000-000000000002', 'member-b/two.jpg', 'Member B photo', true)
+on conflict (id) do nothing;
+
+insert into storage.objects (bucket_id, name)
+values ('kp-product-media-public', 'member-a/one.jpg'),
+       ('kp-product-media-public', 'member-b/two.jpg')
+on conflict (bucket_id, name) do nothing;
+
+update public.products set status = 'published', published_at = now()
+where id in ('20000000-0000-0000-0000-000000000001', '20000000-0000-0000-0000-000000000002');
 
 insert into public.member_saved_products (user_id, product_id)
 values
