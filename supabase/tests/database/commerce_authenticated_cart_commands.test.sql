@@ -1,5 +1,5 @@
 begin;
-select plan(13);
+select plan(14);
 
 select has_function('public','kp_cart_add_item',array['uuid','uuid','integer'],'authenticated add-to-cart RPC exists');
 select has_function('public','kp_cart_set_quantity',array['uuid','integer'],'authenticated quantity RPC exists');
