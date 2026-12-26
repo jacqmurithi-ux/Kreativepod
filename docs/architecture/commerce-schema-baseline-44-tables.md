@@ -1,7 +1,7 @@
 # KREATIVE POD — consolidated 44-table commerce schema baseline
 
 **Status:** Authoritative consolidated 44-table review baseline; field definitions reconstructed where the earlier 37-table response was not fully recoverable. This file is the single source of truth for all 44 tables and the FK/index/RLS/lifecycle/test matrix.  
-**Repository:** `jacqmurithi-ux/Kreativepod`; PR #14 merged at `8ed3bd1569ac711c8de601c35262824416b39fd5`. This correction is proposed on branch `fix/44-table-schema-reconciliation` and is not yet merged.  
+**Repository:** `jacqmurithi-ux/Kreativepod`; PR #14 merged at `8ed3bd1569ac711c8de601c35262824416b39fd5`. The 44-table reconciliation was merged by PR #15 at `036922de1fa9c09c36aa9f1722269e38e5bdba54`. This document is a review baseline, not an approved executable schema.  
 **Scope:** Isolated KREATIVE POD project only.  
 **Prohibited at this stage:** SQL migrations, hosted database writes, checkout/payment activation, fulfilment activation, earning postings, payout execution, merge, deployment or changes to Timau Union FC.
 
@@ -59,7 +59,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 
 ### 2. `kp_cart_items`
 - Columns: `id uuid PK`, `cart_id uuid FK kp_carts ON DELETE CASCADE`, `product_id uuid FK products ON DELETE RESTRICT`, `variant_id uuid FK product_variants ON DELETE RESTRICT`, `quantity integer > 0`, `created_at`, `updated_at`.
-- Unique (cart_id, variant_id); index (product_id). Validate variant belongs to product and product remains purchasable.
+- Composite FK `(variant_id,product_id)` -> `public.product_variants(id,product_id) ON DELETE RESTRICT`, backed by candidate UNIQUE `(id,product_id)` on product_variants. Unique (cart_id, variant_id); index (product_id). Validate product remains purchasable.
 - RLS: no direct guest access; signed-in owner may read; mutations through cart RPC. Lifecycle is cart-scoped; conversion snapshots items into order_items and never references cart rows as financial history.
 
 ### 3. `kp_orders`
@@ -70,8 +70,8 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - Lifecycle: pending_payment -> paid/failed/cancelled/expired; fulfilment status is tracked separately. One order can contain multiple creators.
 
 ### 4. `kp_order_items`
-- Columns: `id uuid PK`, `order_id uuid FK kp_orders RESTRICT`, `creator_id uuid FK creator_memberships RESTRICT`, `product_id uuid null FK products RESTRICT`, `variant_id uuid null FK product_variants RESTRICT`, `product_name_snapshot text`, `product_type_snapshot text`, `sku_snapshot text null`, `variant_name_snapshot text`, `quantity integer > 0`, `unit_price_minor bigint`, `list_subtotal_minor bigint`, `discount_minor bigint`, `merchandise_total_minor bigint`, `currency char(3)`, `discount_policy_id uuid null FK kp_creator_discount_policies RESTRICT`, `created_at`.
-- Checks: monetary arithmetic reconciles; product/variant snapshot required even if catalogue references later become null under an approved archival policy. Prefer RESTRICT FKs; never cascade-delete order history.
+- Columns: `id uuid PK`, `order_id uuid FK kp_orders RESTRICT`, `creator_id uuid FK creator_memberships RESTRICT`, `product_id uuid not null`, `variant_id uuid null`, `product_name_snapshot text`, `product_type_snapshot text`, `sku_snapshot text null`, `variant_name_snapshot text`, `quantity integer > 0`, `unit_price_minor bigint`, `list_subtotal_minor bigint`, `discount_minor bigint`, `merchandise_total_minor bigint`, `currency char(3)`, `discount_policy_id uuid null FK kp_creator_discount_policies RESTRICT`, `created_at`.
+- Required composite FKs: `(product_id,creator_id)` -> `public.products(id,creator_id) ON DELETE RESTRICT`; nullable `(variant_id,product_id)` -> `public.product_variants(id,product_id) ON DELETE RESTRICT` (MATCH SIMPLE; variant null only for a genuine product-level SKU); nullable `(discount_policy_id,creator_id)` -> `kp_creator_discount_policies(id,creator_id) ON DELETE RESTRICT` (MATCH SIMPLE). Add UNIQUE `(id,creator_id)`, `(id,order_id)`, `(id,variant_id)` and `(id,order_id,creator_id)` as supporting parent keys. `discount_policy_id` FK is deferred until Wave 8. Checks: monetary arithmetic reconciles; catalogue snapshots are immutable; never cascade-delete order history.
 - Indexes: (order_id), (creator_id, created_at desc), (product_id).
 - RLS: customer reads via own order; creator reads own item snapshots only; no direct writes.
 - Immutable after order placement except audited correction/reversal records.
@@ -90,31 +90,31 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 
 ### 7. `kp_inventory_reservations`
 - Columns: `id uuid PK`, `order_id uuid FK kp_orders RESTRICT`, `order_item_id uuid FK kp_order_items RESTRICT`, `variant_id uuid FK product_variants RESTRICT`, `quantity integer > 0`, `status text` (reserved, consumed, released, expired), `reserved_at`, `expires_at`, `consumed_at null`, `released_at null`, `release_reason text null`.
-- Indexes (variant_id, status, expires_at), (order_id), unique active reservation per order item.
+- Composite FKs `(order_item_id,order_id)` -> `kp_order_items(id,order_id) ON DELETE RESTRICT` and `(order_item_id,variant_id)` -> `kp_order_items(id,variant_id) ON DELETE RESTRICT`; both are non-null and must match the purchased item. Indexes (variant_id, status, expires_at), (order_id), unique active reservation per order item.
 - RLS: no client writes; creator may see own stock movement through safe view; server only mutates.
 - Reserve atomically against inventory in same transaction as order placement; 20-minute expiry; consume on verified success; release on failure/cancel/expiry. Late payment requires fresh stock validation and exception handling.
 
 ### 8. `kp_fulfilments`
 - Columns: `id uuid PK`, `order_id uuid FK kp_orders RESTRICT`, `creator_id uuid FK creator_memberships RESTRICT`, `provider_id uuid null FK kp_fulfilment_providers RESTRICT`, `location_id uuid null FK kp_fulfilment_locations RESTRICT`, `delivery_method text` (pickup/delivery/digital), `status text`, `customer_location_snapshot jsonb null`, `customer_instructions text null`, `ready_at null`, `completed_at null`, `created_at`, `updated_at`.
-- Indexes (order_id), (creator_id, status, created_at), (provider_id, status).
+- UNIQUE `(id,order_id,creator_id)` supports same-order/creator fulfilment-item FKs. Indexes (order_id), (creator_id, status, created_at), (provider_id, status).
 - RLS: customer reads own fulfilment; creator reads own; assigned provider staff only assigned provider records; admin oversight. Writes via fulfilment functions.
 - One order may have separate fulfilments per creator and delivery mode.
 
 ### 9. `kp_fulfilment_items`
-- Columns: `id uuid PK`, `fulfilment_id uuid FK kp_fulfilments RESTRICT`, `order_item_id uuid FK kp_order_items RESTRICT`, `quantity integer > 0`, `status text`, `created_at`, `updated_at`.
-- Unique (fulfilment_id, order_item_id); index (order_item_id).
+- Columns: `id uuid PK`, `fulfilment_id uuid FK kp_fulfilments RESTRICT`, `order_item_id uuid FK kp_order_items RESTRICT`, `order_id uuid not null`, `creator_id uuid not null FK creator_memberships RESTRICT`, `quantity integer > 0`, `status text`, `created_at`, `updated_at`.
+- Parent keys: `UNIQUE(id,order_id,creator_id)` on `kp_fulfilments` and `kp_order_items`; composite FKs `(fulfilment_id,order_id,creator_id)` -> fulfilments and `(order_item_id,order_id,creator_id)` -> order items, both ON DELETE RESTRICT. Unique (fulfilment_id, order_item_id); also UNIQUE `(id,fulfilment_id)` and `(id,order_item_id)` for typed handoff references; index (order_item_id).
 - RLS inherited from parent fulfilment and creator ownership; no client writes.
 - Supports partial quantity splits; item quantity cannot exceed unallocated order-item quantity across active fulfilments.
 
 ### 10. `kp_refunds`
-- Columns: `id uuid PK`, `order_id uuid FK kp_orders RESTRICT`, `payment_attempt_id uuid FK kp_payment_attempts RESTRICT`, `provider_refund_reference text null`, `idempotency_key text unique`, `amount_minor bigint > 0`, `currency char(3)`, `reason_code text`, `status text` (requested, approved, processing, succeeded, failed, cancelled), `requested_by uuid FK auth.users`, `approved_by uuid null FK auth.users`, `created_at`, `completed_at null`.
-- Unique provider refund reference where present; indexes (order_id, created_at), (status, created_at).
+- Columns: `id uuid PK`, `order_id uuid FK kp_orders RESTRICT`, `payment_attempt_id uuid FK kp_payment_attempts RESTRICT`, `provider_refund_reference text null`, `idempotency_key text unique`, `amount_minor bigint > 0`, `currency char(3)`, `reason_code text`, `status text` (requested, approved, processing, succeeded, failed, cancelled), `requested_by uuid not null FK auth.users ON DELETE RESTRICT`, `approved_by uuid null FK auth.users ON DELETE RESTRICT`, `created_at`, `completed_at null`.
+- Composite FK `(payment_attempt_id,order_id)` -> `kp_payment_attempts(id,order_id) ON DELETE RESTRICT`; UNIQUE `(id,order_id)` supports refund-item consistency. Unique provider refund reference where present; indexes (order_id, created_at), (status, created_at).
 - RLS: customer-safe refund status; creator only sees own item allocations; admin/finance controls approve; service executes provider call.
 - Cumulative successful/pending refunds cannot exceed captured amount. Maker-checker for refund approval.
 
 ### 11. `kp_refund_items`
-- Columns: `id uuid PK`, `refund_id uuid FK kp_refunds RESTRICT`, `order_item_id uuid FK kp_order_items RESTRICT`, `quantity integer > 0`, `amount_minor bigint > 0`, `currency char(3)`, `created_at`.
-- Unique (refund_id, order_item_id); index (order_item_id).
+- Columns: `id uuid PK`, `refund_id uuid FK kp_refunds RESTRICT`, `order_item_id uuid FK kp_order_items RESTRICT`, `order_id uuid not null`, `quantity integer > 0`, `amount_minor bigint > 0`, `currency char(3)`, `created_at`.
+- Composite FKs `(refund_id,order_id)` -> `kp_refunds(id,order_id)` and `(order_item_id,order_id)` -> `kp_order_items(id,order_id)`, both ON DELETE RESTRICT. Unique (refund_id, order_item_id); index (order_item_id).
 - RLS inherited from refund/order ownership; no client writes.
 - Allocation totals must equal refund amount and not exceed refundable balance for each item. Reversals use ledger entries, not deletion.
 
@@ -125,7 +125,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - Chart of accounts is seeded/version-controlled only after finance approval. Accounts are never deleted once referenced.
 
 ### 13. `kp_ledger_transactions`
-- Columns: `id uuid PK`, `transaction_type text`, `source_type text`, `source_id uuid`, `idempotency_key text unique`, `currency char(3)`, `status text` (posted, reversed), `effective_at timestamptz`, `posted_at timestamptz`, `reversal_of uuid null FK self RESTRICT`, `metadata jsonb`, `created_by uuid null FK auth.users`, `created_at`.
+- Columns: `id uuid PK`, `transaction_type text`, `source_type text`, `source_id uuid`, `idempotency_key text unique`, `currency char(3)`, `status text` (posted, reversed), `effective_at timestamptz`, `posted_at timestamptz`, `reversal_of uuid null FK self RESTRICT`, `metadata jsonb`, `created_by uuid null FK auth.users ON DELETE SET NULL`, `created_at`.
 - Indexes (source_type, source_id), (effective_at), (transaction_type, posted_at).
 - RLS: finance/admin read; creators only safe own financial statements; insert via ledger posting function only.
 - A transaction posts atomically with >=2 entries and balanced debits/credits per currency. Reversal is a new linked transaction.
@@ -137,37 +137,37 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - Sum debits = sum credits per transaction and currency; ledger entries cannot be updated/deleted.
 
 ### 15. `kp_commission_policies`
-- Columns: `id uuid PK`, `policy_key text`, `version integer`, `status text` (draft, approved, retired, disabled), `rate_basis_points integer`, `calculation_base text`, `currency char(3)`, `effective_from timestamptz`, `effective_to timestamptz null`, `created_by uuid FK auth.users`, `approved_by uuid null FK auth.users`, `approved_at null`, `created_at`.
+- Columns: `id uuid PK`, `policy_key text`, `version integer`, `status text` (draft, approved, retired, disabled), `rate_basis_points integer`, `calculation_base text`, `currency char(3)`, `effective_from timestamptz`, `effective_to timestamptz null`, `created_by uuid not null FK auth.users ON DELETE RESTRICT`, `approved_by uuid null FK auth.users ON DELETE RESTRICT`, `approved_at null`, `created_at`.
 - Unique (policy_key, version); prevent overlapping approved intervals.
 - RLS: finance/admin only; creators may see explicit public summary if policy ever enabled; no client writes.
 - Current decision: commission disabled. This table is retained for explicit future policy versioning; no commission row is active and no commission is charged; the 5% sales-based platform service charge is recorded separately.
 
 ### 16. `kp_commission_entries`
 - Columns: `id uuid PK`, `order_item_id uuid FK kp_order_items RESTRICT`, `creator_id uuid FK creator_memberships RESTRICT`, `policy_id uuid FK kp_commission_policies RESTRICT`, `ledger_transaction_id uuid FK kp_ledger_transactions RESTRICT`, `base_minor bigint`, `rate_basis_points integer`, `commission_minor bigint`, `currency char(3)`, `status text` (pending, posted, reversed), `created_at`.
-- Unique (order_item_id, policy_id); indexes (creator_id, created_at), (ledger_transaction_id).
+- Unique (order_item_id, policy_id); composite FK `(order_item_id,creator_id)` -> `kp_order_items(id,creator_id) ON DELETE RESTRICT`; indexes (creator_id, created_at), (ledger_transaction_id).
 - RLS finance/admin only; append-only; no creator/client writes.
 - Dormant while commission policy is disabled. Must not be used to implement the 5% sales-based platform service charge.
 
 ### 17. `kp_payout_destinations`
-- Columns: `id uuid PK`, `creator_financial_account_id uuid FK kp_creator_financial_accounts RESTRICT`, `provider text`, `protected_destination_reference text`, `ownership_verified boolean`, `verified_at null`, `status text` (pending_verification, verified, suspended, retired), `is_default boolean`, `created_at`, `updated_at`.
-- Unique (provider, protected_destination_reference); one default verified destination per creator account (partial unique index).
+- Columns: `id uuid PK`, `creator_financial_account_id uuid FK kp_creator_financial_accounts RESTRICT`, `creator_id uuid not null FK creator_memberships RESTRICT`, `provider text`, `protected_destination_reference text`, `ownership_verified boolean`, `verified_at null`, `status text` (pending_verification, verified, suspended, retired), `is_default boolean`, `created_at`, `updated_at`.
+- Composite FK `(creator_financial_account_id,creator_id)` -> `kp_creator_financial_accounts(id,creator_id) ON DELETE RESTRICT`; UNIQUE `(id,creator_financial_account_id,creator_id)` supports payout-item ownership. Unique (provider, protected_destination_reference); one default verified destination per creator account (partial unique index).
 - RLS: creator can see masked destination metadata and request changes; only privileged provider verification functions set verified state; finance/admin oversight.
 - Reverify destination changes; store provider reference only, never raw account credentials. A changed destination requires separate authorization.
 
 ### 18. `kp_payout_batches`
-- Columns: `id uuid PK`, `schedule_date date`, `timezone text default 'Africa/Nairobi'`, `currency char(3)`, `status text` (scheduled, preparing, pending_approval, approved, processing, completed, failed, cancelled), `idempotency_key text unique`, `created_by uuid null FK auth.users`, `approved_by uuid null FK auth.users`, `approved_at null`, `started_at null`, `completed_at null`, `created_at`.
+- Columns: `id uuid PK`, `schedule_date date`, `timezone text default 'Africa/Nairobi'`, `currency char(3)`, `status text` (scheduled, preparing, pending_approval, approved, processing, completed, failed, cancelled), `idempotency_key text unique`, `created_by uuid null FK auth.users ON DELETE RESTRICT`, `approved_by uuid null FK auth.users ON DELETE RESTRICT`, `approved_at null`, `started_at null`, `completed_at null`, `created_at`.
 - Unique (schedule_date, currency); index (status, schedule_date).
 - RLS finance/admin only; no creator writes.
 - Batch snapshots eligible balances at schedule cutoff. 15th/30th schedule, February second date = last calendar day. Approval and execution separated.
 
 ### 19. `kp_payout_items`
 - Columns: `id uuid PK`, `batch_id uuid FK kp_payout_batches RESTRICT`, `creator_financial_account_id uuid not null FK kp_creator_financial_accounts RESTRICT`, `creator_id uuid not null FK creator_memberships RESTRICT`, `destination_id uuid FK kp_payout_destinations RESTRICT`, `currency char(3)`, `eligible_payout_minor bigint`, `provider_transfer_charge_minor bigint default 0`, `creator_net_minor bigint`, `status text` (draft, pending_approval, approved, processing, paid, failed, held, cancelled, reversed), `provider_transfer_reference text null`, `idempotency_key text unique`, `ledger_transaction_id uuid null FK kp_ledger_transactions RESTRICT`, `created_at`, `paid_at null`.
-- Unique (batch_id, creator_financial_account_id); unique provider reference where non-null. Index (creator_id, status).
+- Composite FK `(creator_financial_account_id,creator_id)` -> `kp_creator_financial_accounts(id,creator_id) ON DELETE RESTRICT`; composite FK `(destination_id,creator_financial_account_id,creator_id)` -> `kp_payout_destinations(id,creator_financial_account_id,creator_id) ON DELETE RESTRICT` (destination_id is nullable only before destination selection; MATCH SIMPLE). Unique (batch_id, creator_financial_account_id); unique provider reference where non-null. Index (creator_id, status).
 - RLS finance/admin; creator reads own payout statement; no client writes.
 - The payout item snapshots eligible creator payable and any actual payout-transfer provider charge separately; enforce composite `(creator_financial_account_id,creator_id)` ownership. Creator net equals eligible_payout_minor minus provider_transfer_charge_minor. No 5% platform service fee is calculated at payout: the sales-based fee has already been assessed once per paid order item and is represented by kp_platform_fee_entries. Payout retries reuse the same transfer idempotency key and ledger posting.
 
 ### 20. `kp_idempotency_keys`
-- Columns: `id uuid PK`, `scope text`, `key_hash text`, `actor_user_id uuid null FK auth.users`, `request_hash text`, `resource_type text`, `resource_id uuid null`, `status text` (processing, completed, failed), `response_snapshot jsonb null`, `expires_at timestamptz`, `created_at`, `updated_at`.
+- Columns: `id uuid PK`, `scope text`, `key_hash text`, `actor_user_id uuid null FK auth.users ON DELETE SET NULL`, `request_hash text`, `resource_type text`, `resource_id uuid null`, `status text` (processing, completed, failed), `response_snapshot jsonb null`, `expires_at timestamptz`, `created_at`, `updated_at`.
 - Unique (scope, key_hash); indexes (resource_type, resource_id), (expires_at).
 - RLS service/admin only; raw idempotency secrets not stored. Mutations only in the transaction that owns the operation.
 - Reuse with different request hash is rejected; retries return the recorded result.
@@ -198,13 +198,13 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 
 ### 25. `kp_creator_financial_accounts`
 - Columns: `id uuid PK`, `creator_id uuid FK creator_memberships RESTRICT`, `currency char(3) default 'KES'`, `status text` (inactive, active, suspended, closed), `opened_at`, `closed_at null`, `created_at`, `updated_at`.
-- Unique (creator_id, currency); index (status, creator_id).
+- Unique (creator_id, currency) and supporting UNIQUE `(id,creator_id)` for tenant-consistent child FKs; index (status, creator_id).
 - RLS creator reads own summary; finance/admin controls status; no client writes.
 - Account is a financial identity, not the balance authority; balances reconcile to immutable ledger/earning entries.
 
 ### 26. `kp_creator_earning_entries`
 - Columns: `id uuid PK`, `creator_financial_account_id uuid FK kp_creator_financial_accounts RESTRICT`, `creator_id uuid FK creator_memberships RESTRICT`, `order_item_id uuid null FK kp_order_items RESTRICT`, `ledger_transaction_id uuid not null FK kp_ledger_transactions RESTRICT`, `entry_type text`, `source_type text`, `source_id uuid`, `source_version integer default 1`, `reversal_of_entry_id uuid null FK kp_creator_earning_entries RESTRICT`, `currency char(3)`, `gross_merchandise_minor bigint`, `discount_minor bigint`, `approved_pod_cost_minor bigint default 0`, `platform_fee_minor bigint`, `payment_provider_charge_minor bigint`, `creator_entitlement_minor bigint`, `status text` (pending, held, available, paid, reversed), `eligible_at null`, `created_at`.
-- UNIQUE(source_type,source_id,source_version,entry_type); indexes (creator_financial_account_id,created_at), (creator_id,status,created_at), (order_item_id). Add supporting UNIQUE `(id,creator_id)` to `kp_creator_financial_accounts` and `kp_order_items` and composite FKs from `(creator_financial_account_id,creator_id)` and nullable `(order_item_id,creator_id)`. Reversal is a new entry linked by reversal_of_entry_id; original entry remains immutable.
+- UNIQUE(source_type,source_id,source_version,entry_type); composite FK `(creator_financial_account_id,creator_id)` -> `kp_creator_financial_accounts(id,creator_id) ON DELETE RESTRICT`; nullable composite FK `(order_item_id,creator_id)` -> `kp_order_items(id,creator_id) ON DELETE RESTRICT` using MATCH SIMPLE; indexes (creator_financial_account_id,created_at), (creator_id,status,created_at), (order_item_id). Reversal is a new entry linked by reversal_of_entry_id; original entry remains immutable.
 - RLS creator reads own entries; no direct writes; finance/admin read. Immutable; adjustments/reversals are separate linked entries.
 - Attribution trigger is verified payment. Arithmetic: creator entitlement before later refunds/holds = discounted paid merchandise less approved item-level POD cost, less the 5% platform fee on that post-POD base, less separately allocated actual payment-processing charge. If approved POD cost exceeds the sale, hold for finance/loss review and do not create a negative creator balance. If POD cost or actual provider charge is not final, keep the earning pending and finalize by append-only adjustment. The fee is assessed once per paid item, never at payout. Earning ledger posting and availability remain disabled until chart of accounts, posting map, hold timing and refund/chargeback policy are approved.
 
@@ -227,7 +227,7 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 - Record approvals, attempts, success, failure, holds, retries and reversals. Never infer payout completion from a request being sent.
 
 ### 30. `kp_fulfilment_providers`
-- Columns: `id uuid PK`, `provider_name text`, `provider_type text` (production, storage, pickup, delivery, digital), `status text` (pending, active, suspended, retired), `contact_snapshot jsonb`, `created_at`, `updated_at`.
+- Columns: `id uuid PK`, `provider_name text`, `provider_type text` (production, storage, pickup, delivery, digital), `status text` (pending, active, suspended, retired), `approved_by uuid null FK auth.users ON DELETE RESTRICT`, `approved_at timestamptz null`, `contact_snapshot jsonb`, `created_at`, `updated_at`.
 - Unique normalized provider name; index (provider_type, status).
 - RLS public none; assigned provider staff see own provider profile; marketplace admins control all provider records.
 - Provider activation is admin-approved; provider has no authority to invite its own staff.
@@ -240,39 +240,39 @@ Conventions: UUID PKs default to `gen_random_uuid()`; timestamps are `timestampt
 
 ### 32. `kp_provider_services`
 - Columns: `id uuid PK`, `provider_id uuid FK kp_fulfilment_providers RESTRICT`, `service_code text`, `name text`, `service_type text` (print_on_demand, storage, pickup, packing, digital_support), `description text`, `status text`, `created_at`, `updated_at`.
-- Unique (provider_id, service_code); index (service_type, status).
+- UNIQUE `(id,provider_id)` supports provider-consistent job and fulfilment-option references. Unique (provider_id, service_code); index (service_type, status).
 - RLS provider staff read own services; only marketplace admins create/approve/change provider services.
 - Changes version or retire services; existing jobs retain service snapshot.
 
 ### 33. `kp_product_fulfilment_options`
-- Columns: `id uuid PK`, `product_id uuid FK products RESTRICT`, `creator_id uuid FK creator_memberships RESTRICT`, `fulfilment_mode text` (creator_stock, provider_stock, made_to_order, digital, pickup, delivery), `provider_service_id uuid null FK kp_provider_services RESTRICT`, `location_id uuid null FK kp_fulfilment_locations RESTRICT`, `is_default boolean`, `status text`, `created_at`, `updated_at`.
-- Index (product_id, status), (creator_id, status); one active default per product. Validate product belongs to creator; digital mode only for digital product; physical options only for physical.
+- Columns: `id uuid PK`, `product_id uuid`, `creator_id uuid FK creator_memberships RESTRICT`, `fulfilment_mode text` (creator_stock, provider_stock, made_to_order, digital, pickup, delivery), `provider_service_id uuid null FK kp_provider_services RESTRICT`, `location_id uuid null FK kp_fulfilment_locations RESTRICT`, `is_default boolean`, `status text`, `created_at`, `updated_at`.
+- Composite FK `(product_id,creator_id)` -> `public.products(id,creator_id) ON DELETE RESTRICT`; requires candidate UNIQUE `(id,creator_id)` on products. `provider_service_id` and `location_id` must resolve to the same approved provider when both are non-null; enforce with a composite provider key/FK or a locked privileged validation function. Index (product_id, status), (creator_id, status); one active default per product. Validate product belongs to creator; digital mode only for digital product; physical options only for physical.
 - RLS creator read/manage own options subject to product lifecycle; provider staff read assigned jobs only; admin controls provider linkage.
 - Option snapshot copied to fulfilment at order time.
 
 ### 34. `kp_production_jobs`
 - Columns: `id uuid PK`, `order_item_id uuid FK kp_order_items RESTRICT`, `creator_id uuid FK creator_memberships RESTRICT`, `provider_id uuid FK kp_fulfilment_providers RESTRICT`, `provider_service_id uuid FK kp_provider_services RESTRICT`, `job_sequence integer not null`, `quantity integer > 0`, `specification_snapshot jsonb`, `status text` (requested, quoted, awaiting_creator_approval, approved, in_production, quality_check, completed, cancelled, disputed), `accepted_quote_id uuid null`, `received_at null`, `started_at null`, `completed_at null`, `created_at`, `updated_at`.
-- UNIQUE `(order_item_id,job_sequence)`; indexes `(order_item_id)`, `(creator_id,status)`, `(provider_id,status)`. Add composite FK `(id,accepted_quote_id)` -> `kp_production_quotes(production_job_id,id)` after both tables exist. Add UNIQUE `(id,creator_id)` to `kp_order_items` and FK `(order_item_id,creator_id)` -> that key. Split jobs are accepted: locked privileged allocator validates aggregate non-cancelled quantity <= item quantity.
+- Composite FK `(order_item_id,creator_id)` -> `kp_order_items(id,creator_id) ON DELETE RESTRICT`; composite FK `(provider_service_id,provider_id)` -> `kp_provider_services(id,provider_id) ON DELETE RESTRICT`. Add UNIQUE `(id,order_item_id)` for handoff references. UNIQUE `(order_item_id,job_sequence)`; indexes `(order_item_id)`, `(creator_id,status)`, `(provider_id,status)`. Add deferred composite FK `(id,accepted_quote_id)` -> `kp_production_quotes(production_job_id,id)` after both tables exist; quote-side UNIQUE `(production_job_id,id)`. Split jobs are accepted: locked privileged allocator validates aggregate non-cancelled quantity <= item quantity.
 - RLS creator sees own jobs and approves own quote; provider staff see assigned provider jobs and update operational stages only; admin oversight. No provider can approve creator quotation.
 - Creator approval is required before production. Provider custody of creator-owned stock begins only after recorded handoff/receipt. Multiple split jobs are supported; a locked privileged allocator enforces aggregate non-cancelled quantity <= order-item quantity.
 
 ### 35. `kp_fulfilment_handoffs`
-- Columns: `id uuid PK`, `fulfilment_id uuid FK kp_fulfilments RESTRICT`, `fulfilment_item_id uuid null FK kp_fulfilment_items RESTRICT`, `production_job_id uuid null FK kp_production_jobs RESTRICT`, typed from-party refs (`from_creator_id`, `from_provider_id`, `from_location_id`, `from_customer_user_id`) with exactly one populated, typed to-party refs (`to_creator_id`, `to_provider_id`, `to_location_id`, `to_customer_user_id`) with exactly one populated, `from_party_snapshot jsonb`, `to_party_snapshot jsonb`, `quantity integer > 0`, `handoff_type text` (custody_in, custody_out, pickup, dispatch, delivery), `status text`, `proof_reference text null`, `confirmed_by uuid null FK auth.users`, `confirmed_at null`, `created_at`.
-- Indexes `(fulfilment_id,created_at)`, `(production_job_id)`, and separate partial indexes for typed destination refs (`to_creator_id`, `to_provider_id`, `to_location_id`, `to_customer_user_id`) where each is non-null. Source party references also receive partial indexes where operational lookups require them. No polymorphic party type/id columns exist.
+- Columns: `id uuid PK`, `fulfilment_id uuid FK kp_fulfilments RESTRICT`, `fulfilment_item_id uuid null FK kp_fulfilment_items RESTRICT`, `production_job_id uuid null FK kp_production_jobs RESTRICT`, `order_item_id uuid not null FK kp_order_items RESTRICT`, `order_id uuid not null FK kp_orders RESTRICT`, `creator_id uuid not null FK creator_memberships RESTRICT`, typed from-party refs (`from_creator_id uuid null FK creator_memberships ON DELETE RESTRICT`, `from_provider_id uuid null FK kp_fulfilment_providers ON DELETE RESTRICT`, `from_location_id uuid null FK kp_fulfilment_locations ON DELETE RESTRICT`, `from_customer_user_id uuid null FK auth.users ON DELETE RESTRICT`) with exactly one populated, typed to-party refs (`to_creator_id uuid null FK creator_memberships ON DELETE RESTRICT`, `to_provider_id uuid null FK kp_fulfilment_providers ON DELETE RESTRICT`, `to_location_id uuid null FK kp_fulfilment_locations ON DELETE RESTRICT`, `to_customer_user_id uuid null FK auth.users ON DELETE RESTRICT`) with exactly one populated, `from_party_snapshot jsonb`, `to_party_snapshot jsonb`, `quantity integer > 0`, `handoff_type text` (custody_in, custody_out, pickup, dispatch, delivery), `status text`, `proof_reference text null`, `confirmed_by uuid null FK auth.users ON DELETE SET NULL`, `confirmed_at null`, `created_at`.
+- Require `UNIQUE(id,fulfilment_id)` and `UNIQUE(id,order_item_id)` on `kp_fulfilment_items`, and `UNIQUE(id,order_item_id)` on `kp_production_jobs`. Composite FKs `(fulfilment_id,order_id,creator_id)` -> `kp_fulfilments(id,order_id,creator_id) ON DELETE RESTRICT` and `(order_item_id,order_id,creator_id)` -> `kp_order_items(id,order_id,creator_id) ON DELETE RESTRICT` enforce same-order/creator ownership; `(fulfilment_item_id,fulfilment_id)` -> `kp_fulfilment_items(id,fulfilment_id) ON DELETE RESTRICT` and `(production_job_id,order_item_id)` -> `kp_production_jobs(id,order_item_id) ON DELETE RESTRICT` enforce the referenced work item. CHECK at least one of `fulfilment_item_id` or `production_job_id` is non-null. If both references are populated, they must point to the same order item; enforce in the locked handoff function. Indexes `(fulfilment_id,created_at)`, `(production_job_id)`, and separate partial indexes for typed destination refs (`to_creator_id`, `to_provider_id`, `to_location_id`, `to_customer_user_id`) where each is non-null. Source party references also receive partial indexes where operational lookups require them. No polymorphic party type/id columns exist.
 - RLS creator and assigned provider staff see relevant handoffs; customer sees customer-safe completion status; append-only confirmations.
 - Custody changes only on bilateral/authorized confirmation; append correction event rather than rewrite proof.
 
 ### 36. `kp_provider_staff_memberships`
-- Columns: `id uuid PK`, `provider_id uuid FK kp_fulfilment_providers RESTRICT`, `user_id uuid FK auth.users RESTRICT`, `role text` (provider_manager, production_operator, fulfilment_operator, read_only), `status text` (invited, active, suspended, revoked), `invited_by uuid FK auth.users`, `activated_by uuid null FK auth.users`, `created_at`, `updated_at`, `revoked_at null`.
+- Columns: `id uuid PK`, `provider_id uuid FK kp_fulfilment_providers RESTRICT`, `user_id uuid FK auth.users RESTRICT`, `role text` (provider_manager, production_operator, fulfilment_operator, read_only), `status text` (invited, active, suspended, revoked), `invited_by uuid not null FK auth.users ON DELETE RESTRICT`, `activated_by uuid null FK auth.users ON DELETE SET NULL`, `created_at`, `updated_at`, `revoked_at null`.
 - Unique (provider_id, user_id); indexes (user_id, status), (provider_id, status).
 - RLS staff can read own membership and assigned provider work; only marketplace admins can invite, activate, suspend, revoke or change role. Provider managers cannot self-manage membership.
 - Each staff identity is an individual auth user; never share credentials. Revocation immediately removes provider-scoped access.
 
 ### 37. `kp_production_quotes`
-- Columns: `id uuid PK`, `production_job_id uuid FK kp_production_jobs RESTRICT`, `quote_version integer > 0`, `currency char(3) default 'KES'`, `production_cost_minor bigint >= 0`, `provider_margin_minor bigint >= 0`, `total_quote_minor bigint >= 0`, `line_items jsonb`, `valid_until timestamptz`, `status text` (draft, submitted, accepted, rejected, expired, superseded), `submitted_by uuid FK auth.users`, `creator_decision_by uuid null FK auth.users`, `creator_decision_at null`, `created_at`.
-- Unique (production_job_id, quote_version); index (production_job_id, status). Check total = production cost + disclosed provider margin; quote line items must be validated structured data, not arbitrary executable content.
+- Columns: `id uuid PK`, `production_job_id uuid FK kp_production_jobs RESTRICT`, `quote_version integer > 0`, `currency char(3) default 'KES'`, `production_cost_minor bigint >= 0`, `provider_margin_minor bigint >= 0`, `total_quote_minor bigint >= 0`, `line_items jsonb`, `valid_until timestamptz`, `status text` (draft, submitted, accepted, rejected, expired, superseded), `submitted_by uuid not null FK auth.users ON DELETE RESTRICT`, `creator_decision_by uuid null FK auth.users ON DELETE SET NULL`, `creator_decision_at null`, `created_at`.
+- UNIQUE `(production_job_id,id)` is the referenced key for `kp_production_jobs(id,accepted_quote_id)`; unique (production_job_id, quote_version); index (production_job_id, status). Check total = production cost + disclosed provider margin; quote line items must be validated structured data, not arbitrary executable content.
 - RLS assigned provider staff may submit quotes; only owning creator may accept/reject; marketplace admin can inspect. No creator can accept another creator's quote.
-- Quotes are immutable versions. Job's accepted_quote_id must use a composite FK proving quote belongs to that job; add it after both tables exist. Production job cannot enter in_production without accepted quote.
+- Quotes are immutable versions. Job's accepted_quote_id must use the deferred composite FK `(id,accepted_quote_id)` -> `kp_production_quotes(production_job_id,id) ON DELETE RESTRICT`, backed by UNIQUE `(production_job_id,id)`. Production job cannot enter `in_production` without an accepted quote belonging to that job.
 
 ## 5. Additional tables 38–44 — full authoritative definitions
 
@@ -284,9 +284,10 @@ The following six definitions are now incorporated into this file. This file is 
 
 **Columns**
 - `id uuid primary key default gen_random_uuid()`
-- `product_id uuid not null references public.products(id) on delete restrict`
-- `variant_id uuid null references public.product_variants(id) on delete restrict`
+- `product_id uuid not null`
+- `variant_id uuid null`
 - `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
+- Required composite keys/FKs: `UNIQUE(id,creator_id)` on `public.products`; `UNIQUE(id,product_id)` on `public.product_variants`; `UNIQUE(id,creator_id)` on `kp_digital_assets`; FK `(product_id,creator_id)` to `public.products(id,creator_id) ON DELETE RESTRICT`; nullable FK `(variant_id,product_id)` to `public.product_variants(id,product_id) ON DELETE RESTRICT` (MATCH SIMPLE; null variant means product-level asset).
 - `storage_bucket text not null` (must be the designated private digital-assets bucket)
 - `storage_object_path text not null` (opaque object key; never a public URL)
 - `asset_version integer not null check (asset_version > 0)`
@@ -321,9 +322,10 @@ The following six definitions are now incorporated into this file. This file is 
 
 **Columns**
 - `id uuid primary key default gen_random_uuid()`
-- `order_item_id uuid not null references kp_order_items(id) on delete restrict`
-- `digital_asset_id uuid not null references kp_digital_assets(id) on delete restrict`
+- `order_item_id uuid not null`
+- `digital_asset_id uuid not null`
 - `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
+- Required composite FKs: `(order_item_id,creator_id)` to `kp_order_items(id,creator_id) ON DELETE RESTRICT`; `(digital_asset_id,creator_id)` to `kp_digital_assets(id,creator_id) ON DELETE RESTRICT`.
 - `customer_user_id uuid null references auth.users(id) on delete set null`
 - `guest_access_secret_hash bytea null` (hash only; never raw guest token)
 - `status text not null check (status in ('pending','active','suspended','revoked','expired'))`
@@ -333,8 +335,8 @@ The following six definitions are now incorporated into this file. This file is 
 **Keys and indexes**
 - Unique `(order_item_id, digital_asset_id)` to make grant creation idempotent.
 - Index `(customer_user_id, status, created_at desc)`; index `(creator_id, status)`; index `(expires_at)` for expiry processing.
-- Require exactly one valid customer identity mode: signed-in customer ID, or guest secret hash associated with the verified guest-order access flow. Never store raw guest credentials.
-- Order item, creator and asset ownership consistency must be validated in the privileged grant function; composite FK constraints should be added where the final parent key design supports them.
+- Require exactly one valid customer identity mode with CHECK `((customer_user_id IS NOT NULL AND guest_access_secret_hash IS NULL) OR (customer_user_id IS NULL AND guest_access_secret_hash IS NOT NULL))`: signed-in customer ID, or guest secret hash associated with the verified guest-order access flow. Never store raw guest credentials. Any account-linking transition is a separate audited operation that changes identity mode atomically.
+- Order-item/creator and asset/creator consistency is enforced by the required composite FKs above; the privileged grant function additionally checks paid state, product type, asset active status and entitlement idempotency.
 
 **RLS and access**
 - RLS enabled; customers can read only their own active entitlements through a safe view/RPC, not arbitrary asset paths.
@@ -386,7 +388,8 @@ The following six definitions are now incorporated into this file. This file is 
 **Columns**
 - `id uuid primary key default gen_random_uuid()`
 - `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
-- `product_id uuid null references public.products(id) on delete restrict` (NULL means creator-wide policy; non-NULL means product override)
+- `product_id uuid null` (NULL means creator-wide policy; non-NULL means product override)
+- For non-null product scope, composite FK `(product_id,creator_id)` to `public.products(id,creator_id) ON DELETE RESTRICT`; nullable product_id uses MATCH SIMPLE. UNIQUE `(id,creator_id)` is the referenced key for order-item discount-policy ownership.
 - `currency char(3) not null check (currency = 'KES')`
 - `max_discount_basis_points integer not null check (max_discount_basis_points between 0 and 10000)`
 - `minimum_price_minor bigint null check (minimum_price_minor >= 0)`
@@ -454,9 +457,10 @@ The following six definitions are now incorporated into this file. This file is 
 
 **Columns**
 - `id uuid primary key default gen_random_uuid()`
-- `order_item_id uuid not null references kp_order_items(id) on delete restrict`
+- `order_item_id uuid not null`
 - `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
-- `creator_financial_account_id uuid not null references kp_creator_financial_accounts(id) on delete restrict`
+- `creator_financial_account_id uuid not null`
+- Required composite FKs: `(order_item_id,creator_id)` to `kp_order_items(id,creator_id) ON DELETE RESTRICT`; `(creator_financial_account_id,creator_id)` to `kp_creator_financial_accounts(id,creator_id) ON DELETE RESTRICT`.
 - `policy_id uuid not null references kp_platform_fee_policies(id) on delete restrict`
 - `currency char(3) not null check (currency = 'KES')`
 - `creator_sales_minor bigint not null check (creator_sales_minor >= 0)` (must equal the order item's discounted paid merchandise total), `approved_pod_cost_minor bigint not null check (approved_pod_cost_minor >= 0)`, `fee_base_minor bigint not null check (fee_base_minor >= 0)`
@@ -466,7 +470,7 @@ The following six definitions are now incorporated into this file. This file is 
 - `created_at timestamptz not null default now()`
 
 **Keys and indexes**
-- Unique `order_item_id`: at most one platform service-fee assessment per paid order item.
+- Unique `order_item_id`: at most one platform service-fee assessment per paid order item. The approved POD cost snapshot equals the creator-approved quote total (`production_cost_minor + disclosed provider_margin_minor`) for the relevant production jobs; any split jobs are summed once by order item.
 - Index `(creator_id, created_at desc)`; index `(policy_id)`; unique `ledger_transaction_id` if each fee has its own posting transaction.
 - Enforce `creator_sales_minor = kp_order_items.merchandise_total_minor` and `fee_base_minor = creator_sales_minor - approved_pod_cost_minor`; if approved POD cost exceeds the paid item sale, block posting and route the item to a loss-review hold. Calculate `fee_minor = round_half_up(fee_base_minor * fee_basis_points / 10000)` in a trusted posting function using PostgreSQL numeric arithmetic, never floating point. Verify order item, creator, account, currency, approved POD cost and policy effective date.
 
@@ -488,9 +492,11 @@ The following six definitions are now incorporated into this file. This file is 
 
 **Columns**
 - `id uuid primary key default gen_random_uuid()`
-- `payment_attempt_id uuid not null references kp_payment_attempts(id) on delete restrict`
-- `order_item_id uuid not null references kp_order_items(id) on delete restrict`
+- `payment_attempt_id uuid not null`
+- `order_id uuid not null references kp_orders(id) on delete restrict` (required allocation order snapshot)
+- `order_item_id uuid not null`
 - `creator_id uuid not null references public.creator_memberships(user_id) on delete restrict`
+- Required composite FKs: `(payment_attempt_id,order_id)` to `kp_payment_attempts(id,order_id) ON DELETE RESTRICT`; `(order_item_id,creator_id)` to `kp_order_items(id,creator_id) ON DELETE RESTRICT`.
 - `currency char(3) not null check (currency = 'KES')`
 - `allocation_base_minor bigint not null check (allocation_base_minor >= 0)` (actual customer-paid merchandise amount after discount)
 - `provider_charge_total_minor bigint not null check (provider_charge_total_minor >= 0)` (actual provider charge for the payment attempt, repeated as a verified snapshot)
@@ -502,7 +508,7 @@ The following six definitions are now incorporated into this file. This file is 
 
 **Keys and indexes**
 - Unique `(payment_attempt_id, order_item_id)`; indexes `(creator_id, created_at desc)` and `(payment_attempt_id)`.
-- Composite FKs `(order_item_id,creator_id)` -> `kp_order_items(id,creator_id)` and `(payment_attempt_id,order_id)` -> `kp_payment_attempts(id,order_id)` prove creator and order consistency. `order_id` is a required allocation snapshot FK to `kp_orders`; the referenced payment attempt's order must equal this order. For each payment attempt, sum of `allocated_charge_minor` must equal the actual provider charge exactly, enforced in the posting transaction. Use deterministic largest-remainder allocation weighted by allocation_base_minor; zero-base edge cases are held for finance review.
+- Composite FKs `(order_item_id,creator_id)` -> `kp_order_items(id,creator_id) ON DELETE RESTRICT` and `(payment_attempt_id,order_id)` -> `kp_payment_attempts(id,order_id) ON DELETE RESTRICT` prove creator and order consistency. `order_id` is a required allocation snapshot FK to `kp_orders`; the referenced payment attempt's order must equal this order. For each payment attempt, sum of `allocated_charge_minor` must equal the actual provider charge exactly, enforced in the posting transaction. Use deterministic largest-remainder allocation weighted by allocation_base_minor; zero-base edge cases are held for finance review.
 - Provider charge snapshots are immutable; later adjustments/refunds create linked reversal/adjustment entries.
 
 **RLS and access**
@@ -517,10 +523,10 @@ The following six definitions are now incorporated into this file. This file is 
 
 1. **Paid order history:** `kp_order_items`, refunds, ledger, earnings and payout records must not be cascade-deleted from catalogue/product changes. Use RESTRICT or nullable archival references with complete snapshots.
 2. **Composite ownership:** add candidate parent keys `products(id,creator_id)`, `product_variants(id,product_id)`, `kp_order_items(id,creator_id)`, `kp_creator_financial_accounts(id,creator_id)`, `kp_payment_attempts(id,order_id)` and `kp_production_quotes(production_job_id,id)` after read-only duplicate/dependency checks. Enforce composite FKs from every tenant-scoped child to prove creator and order consistency.
-3. **Quote/job cycle:** create jobs and quotes first, then add nullable composite FK from `(job.id,job.accepted_quote_id)` to quote `(production_job_id,id)`, with a unique matching key. The job cannot enter production until an accepted quote belonging to that job is set.
+3. **Quote/job cycle:** create jobs and quotes first, then add nullable composite FK `(job.id,job.accepted_quote_id)` to quote `(production_job_id,id) ON DELETE RESTRICT`, backed by UNIQUE `(production_job_id,id)`. The job cannot enter production until an accepted quote belonging to that job is set.
 4. **Digital asset active version:** use two partial unique indexes: one on product_id where variant_id IS NULL and status='active'; another on (product_id, variant_id) where variant_id IS NOT NULL and status='active'. Do not use a colliding COALESCE UUID sentinel.
 5. **Digital entitlement identity:** enforce exactly one of customer_user_id and guest_access_secret_hash, unless a deliberately designed account-linking transition explicitly supports both. Guest secret hashes must be high entropy and verified server-side.
-6. **Discount policy scope:** product-specific policy must prove product.creator_id = policy.creator_id via composite FK or serialized privileged approval function. Prevent overlapping approved effective periods for the same creator and scope.
+6. **Discount policy scope:** product-specific policy proves product.creator_id = policy.creator_id through the composite FK `(product_id,creator_id)` to products; order items prove the policy creator matches the order-item creator through `(discount_policy_id,creator_id)` to discount policies. Prevent overlapping approved effective periods for the same creator and scope.
 7. **Creator sales service charge:** one fee per paid order item, 500 basis points on discounted paid merchandise less that item's approved POD cost. Use PostgreSQL numeric arithmetic and explicit half-up minor-unit rounding; never float. Fee = round_half_up((paid_item_sale - approved_pod_cost) * 500 / 10000). If POD cost exceeds the sale, hold for finance/loss review; never create negative creator payable.
 8. **Sales-fee policy reference:** the policy snapshot is required when the order-item fee is posted; UNIQUE(`kp_platform_fee_entries.order_item_id`) is authoritative. Fee posting occurs on finalized paid order items, never in a payout transaction. Payout items do not reference the sales-fee policy and never recalculate the 5% fee.
 9. **Earning attribution:** verified payment is the intended credit trigger. Deduct the approved POD production cost, 5% sales charge on the post-POD base, and separately allocated creator-borne payment-provider cost. Pending amounts are finalized with append-only adjustments when actual costs are confirmed; do not charge the 5% again at payout.
@@ -578,7 +584,7 @@ Remaining approval gates:
 
 ## 10. Release boundary
 
-This is a review-only architecture baseline, not an executable migration. PR #14 merged at `8ed3bd1569ac711c8de601c35262824416b39fd5`; this reconciliation is a separate proposed correction and remains unmerged. No SQL is created/applied; no policy is seeded; checkout, payment, fulfilment, earning posting, digital grants and payout execution remain disabled. Timau Union FC and its existing shop remain untouched. Isolated KREATIVE POD only; Timau Union FC production and its existing shop remain untouched.
+This is a review-only architecture baseline, not an executable migration. PR #14 merged at `8ed3bd1569ac711c8de601c35262824416b39fd5`; PR #15 merged this 44-table reconciliation at `036922de1fa9c09c36aa9f1722269e38e5bdba54`. The original pre-merge status wording in earlier revisions is historical and superseded by this provenance record. The baseline remains subject to review and schema-freeze blockers; it is not authorization to create/apply SQL. No policy is seeded; checkout, payment, fulfilment, earning posting, digital grants and payout execution remain disabled. Timau Union FC and its existing shop remain untouched. Isolated KREATIVE POD only.
 
 ## 6.1 Consolidated binding rules — authoritative across definitions and matrix
 
@@ -635,7 +641,7 @@ The matrix below is normative for review. Test IDs are required future acceptanc
 | 34 | kp_production_jobs | item/creator/provider/service RESTRICT; item+creator composite FK; accepted quote composite FK | UNIQUE(order_item_id,job_sequence); creator/status; provider/status | creator own; assigned provider staff; admin | mandatory sequence; locked allocator enforces total non-cancelled quantity <= item quantity; accepted quote before production | PROD-01..09, PROD-16 |
 | 35 | kp_fulfilment_handoffs | typed party FKs RESTRICT; exactly one typed source and destination; fulfilment/item/job RESTRICT | fulfilment/date; job; partial typed-destination indexes | creator/assigned provider; customer-safe status; admin | append-only custody evidence; no ownership transfer; no polymorphic party index | HAND-01..07 |
 | 36 | kp_provider_staff_memberships | provider/user/inviter/activator RESTRICT | UNIQUE(provider_id,user_id); user/status | own membership read; admin-only mutations | invited→active→suspended/revoked | STAFF-01..06 |
-| 37 | kp_production_quotes | job RESTRICT; UNIQUE(job,id) composite target | UNIQUE(job,quote_version); job/status | assigned provider submit; owning creator accept; admin read | immutable versions; revision invalidates acceptance | PROD-10..15 |
+| 37 | kp_production_quotes | job RESTRICT; UNIQUE(production_job_id,id) target for job(id,accepted_quote_id) | UNIQUE(job,quote_version); job/status | assigned provider submit; owning creator accept; admin read | immutable versions; revision invalidates acceptance | PROD-10..15 |
 | 38 | kp_digital_assets | product/creator/variant composite FKs RESTRICT | unique object path; two partial active indexes; version scope | creator own metadata; admin quarantine; no anon/customer reads | draft→active→superseded/quarantined/tombstone | DIG-01..06 |
 | 39 | kp_digital_entitlements | item/asset/creator composite FKs RESTRICT; audited guest link | UNIQUE(item,asset); customer/status; expiry | customer safe view; guest verified RPC; creator aggregate only | pending→active→suspended/revoked/expired | DIG-07..12 |
 | 40 | kp_digital_access_events | entitlement RESTRICT; actor SET NULL | UNIQUE(entitlement,request,event_type) | safe customer history; creator aggregate; service insert | append-only; same transaction as transition | DIG-13..16 |
@@ -653,11 +659,68 @@ The following are required candidate unique keys on the already-existing catalog
 | `public.products` | UNIQUE (`id`, `creator_id`) | PostgreSQL needs a matching unique referenced key to enforce product and creator ownership together. | `kp_order_items(product_id, creator_id)`; also digital assets and creator discount policy scopes where applicable. |
 | `public.product_variants` | UNIQUE (`id`, `product_id`) | Enforces that the chosen variant belongs to the selected product. | `kp_order_items(variant_id, product_id)`; cart items and digital assets where variant-scoped. |
 | `kp_order_items` | UNIQUE (`id`, `creator_id`) | Carries the order item's creator boundary into dependent fulfilment, earnings, provider-cost and fee rows. | `kp_production_jobs(order_item_id,creator_id)`, `kp_creator_earning_entries(order_item_id,creator_id)`, `kp_platform_fee_entries(order_item_id,creator_id)`, and `kp_provider_charge_allocations(order_item_id,creator_id)`. |
-| `kp_production_quotes` | UNIQUE (`id`, `production_job_id`) | Ensures the accepted quote belongs to the same production job. | `kp_production_jobs(accepted_quote_id, id)` to quote `(id, production_job_id)`, or the equivalent ordered composite key. |
+| `kp_production_quotes` | UNIQUE (`production_job_id`, `id`) | Ensures the accepted quote belongs to the same production job. | `kp_production_jobs(id, accepted_quote_id)` to quote `(production_job_id, id)`. |
 
 For `kp_order_items`, require non-null `creator_id` and `product_id` for catalogue-backed rows. Require `variant_id` when the order was for a variant; allow `variant_id IS NULL` only for a product model that genuinely has no variant. The composite product FK is `(product_id, creator_id) REFERENCES public.products(id, creator_id) ON DELETE RESTRICT`. The variant FK is `(variant_id, product_id) REFERENCES public.product_variants(id, product_id) ON DELETE RESTRICT`. Avoid overlapping constraints with contradictory NULL semantics.
 
 The existing catalogue currently exposes unique `products(creator_id, slug)`, `product_variants(product_id, sku)`, and primary keys on `id`; those do **not** satisfy the composite referenced-key requirement. Add the required candidate keys before commerce FKs are installed. Check duplicates and existing FK dependencies in a read-only preflight first.
+
+### 6.10 Independent structural review — resolved integrity rules
+
+A fresh cross-pass compared all 44 table definitions, the 44-row matrix, the dependency waves, the candidate-key register and the actual catalogue preflight. These corrections are now normative:
+
+1. **Actor deletion rules:** required actor/provenance references use ON DELETE RESTRICT. Nullable event/audit actor references use ON DELETE SET NULL so evidence survives account deletion. Explicit mappings: refunds requested/approved, commission and fee policy creators/approvers, payout batch creators/approvers, provider staff inviters, quote submitters and provider approvals = RESTRICT; ledger transaction created_by, idempotency actor, handoff confirmer, staff activator, quote decision actor and event actors = SET NULL. No FK is allowed to omit an explicit action.
+2. **Order-item ownership keys:** `kp_order_items` exposes UNIQUE `(id,creator_id)`, `(id,order_id)` and `(id,variant_id)`. Product/creator and variant/product references are composite RESTRICT FKs. Nullable variant uses MATCH SIMPLE; a reservation cannot reference a product-level item without a variant.
+3. **Cart and reservation integrity:** cart items use `(variant_id,product_id)` → product_variants `(id,product_id)`; reservations use `(order_item_id,order_id)` and `(order_item_id,variant_id)` → matching order-item keys.
+4. **Fulfilment integrity:** fulfilment items carry order_id and creator_id and reference both fulfilment and order item using matching `(id,order_id,creator_id)` keys. Partial splits are allowed, but a locked allocator enforces aggregate active quantity not exceeding purchased quantity.
+5. **Refund integrity:** refunds reference the same order as their payment attempt using `(payment_attempt_id,order_id)`; refund items carry order_id and reference both their refund and order item in that same order.
+6. **Payout integrity:** payout destinations carry creator_id and composite-reference their creator financial account. Payout items composite-reference the same account/creator and destination/account/creator tuple.
+7. **Provider integrity:** provider services expose UNIQUE `(id,provider_id)`; production jobs composite-reference the service and provider. A fulfilment option's service and location must resolve to the same approved provider, or to a creator-owned location, enforced in a locked privileged function.
+8. **Quote integrity:** the sole quote parent key is UNIQUE `(production_job_id,id)`; the deferred job FK is `(id,accepted_quote_id)` → `(production_job_id,id)`. The former alternative ordering in the candidate-key note is superseded.
+9. **Handoff integrity:** every typed source and destination party column has its own RESTRICT FK; exactly one source and one destination are populated. Handoffs carry order_item_id and composite-reference the fulfilment item and production job. If both are supplied, a locked function verifies both identify the same order item.
+10. **Digital and fee integrity:** digital asset product/creator and nullable variant/product FKs are composite; digital assets expose UNIQUE `(id,creator_id)`; entitlements composite-reference item/creator and asset/creator. Fee entries composite-reference item/creator and financial-account/creator. Provider charge allocations composite-reference payment-attempt/order and item/creator.
+11. **Nullable composite semantics:** MATCH SIMPLE is explicit whenever any child FK component may be NULL. Mandatory ownership tuples are NOT NULL. No partial null tuple may bypass a required tenant check.
+12. **No undeclared polymorphic FK:** audit/outbox logical resource references remain deliberately non-FK and must be treated as opaque typed references; all typed ownership and party columns are real FKs.
+
+### 6.11 Business-rule resolutions for schema freeze
+
+These are the proposed implementation rules that close the previous design ambiguities. They do not activate any financial or operational feature.
+
+**Chart of accounts and posting map**
+- Use a versioned, finance-approved chart with separate accounts for processor clearing, bank cash, unallocated customer funds, creator payable, provider payable, platform service-fee revenue, provider-processing-charge clearing and refund/chargeback suspense. Do not seed accounts in the migration.
+- On verified capture, debit processor clearing and credit unallocated customer funds for the gross captured amount.
+- On item allocation, debit unallocated customer funds and credit creator payable before the separately allocated actual provider-processing charge, approved provider payable and platform service-fee revenue. The provider payable equals the creator-approved quote total; the platform fee is 5% of discounted paid merchandise less that same approved quote total. Once the actual provider charge is known, a separate balanced entry debits creator payable and credits processor clearing for the creator's allocated charge.
+- The provider-charge entry is posted exactly once when the provider's actual charge is reconciled; if it was already included in the creator-payable allocation, do not post the separate debit again. When processor settlement arrives, debit bank cash and credit processor clearing. Payout and provider settlement debit the respective payable and credit bank cash. Refunds/chargebacks use linked reversing transactions and suspense; no posted entry is edited.
+- Every posting map must balance per currency and reconcile to processor settlement and bank evidence. Exact account codes, tax treatment and finance sign-off are a pre-activation control, not a schema blocker.
+
+**Creator earning timing, availability and loss**
+- Verified payment immediately creates a pending creator earning/account event so the creator account updates after payment; it does not imply immediate payout.
+- An item becomes payout-eligible only after all its fulfilment quantity is completed (digital entitlement active counts as completed), approved POD quote cost and actual payment-provider charges are final, and no refund/dispute/chargeback hold is open. It then enters the next 15th/30th Africa/Nairobi batch; February's second batch is the last calendar day. No arbitrary extra post-delivery hold is added.
+- Refund/dispute/chargeback immediately places the affected item balance on hold. Confirmed refunds reverse the related fee and creator earning proportionally using compensating entries. Approved POD cost already incurred after creator approval remains a separately evidenced provider obligation; provider-caused rework is not charged to the creator.
+- Never create a negative creator balance or automatically debit a creator's unrelated funds. Any unrecovered cost or disputed allocation goes to finance suspense and requires an audited human decision under the creator/provider terms. Failed/held amounts carry forward.
+
+**Guest digital entitlement recovery**
+- A guest grant uses the order's high-entropy secret hash plus a one-time verification challenge sent to the order's verified email or telephone; email address alone is never sufficient to claim or download.
+- Challenge codes are single-use, expire after 10 minutes, are rate-limited (maximum five failed attempts per challenge and bounded resend), and are never stored in plaintext. Use the verified Supabase Auth OTP flow or an equivalent protected challenge service; do not create a new public table for OTPs.
+- Linking a guest entitlement to a signed-in account requires proof of the guest secret and a fresh verified challenge, then an atomic audited identity transition. Preserve the original order/entitlement evidence; no direct client update.
+
+**Retention and privacy schedule**
+- Tax/accounting source records and supporting transaction evidence: retain at least five years from the end of the relevant reporting period where required by Tax Procedures Act section 23; extend for amended assessments, open proceedings, legal holds or other applicable law. Keep only minimum identity data required to support the record.
+- Delivery addresses and operational contact details: retain while fulfilment/dispute handling requires them; review 90 days after order closure, then delete or irreversibly anonymise unless a documented legal, tax or dispute hold applies. Historical order snapshots must not be retained with unnecessary personal detail.
+- Raw payment webhook payloads and temporary provider diagnostics: retain 90 days after successful reconciliation, then delete/redact; retain event IDs, hashes, status and non-sensitive reconciliation evidence with accounting records as required.
+- Digital access/security events: retain 12 months for abuse investigation, then aggregate or pseudonymise; extend only for a documented incident/legal hold.
+- Privileged commerce audit events: retain with the associated financial/tax record for the applicable statutory period where they evidence that record; other security/admin events receive an annual necessity review and a 24-month default before anonymisation.
+- Apply a documented legal-hold override, quarterly disposal review, access logging and secure deletion. The schedule is a design default and must be checked by the appointed Kenyan privacy/tax adviser before activation.
+
+**Mixed fulfilment grouping**
+- Create separate fulfilments per order, creator, fulfilment mode and provider/location combination. Never mix digital with physical, pickup with delivery, or different creators in one fulfilment.
+- One order item may be split across fulfilments and production jobs; quantity allocation is serialized and the sum of active allocations cannot exceed the purchased quantity. Each fulfilment item snapshots creator, order, provider/service/location and customer delivery choice.
+- Delivery arrangements and charges remain outside the platform; no platform distance calculation, shipping fee or delivery margin.
+
+**Provider quote and margin treatment**
+- Every quote visibly separates production cost, provider margin and total quote. The creator explicitly accepts the complete total before production; quote revisions supersede prior acceptance.
+- The approved POD cost deducted from creator sale proceeds is the full accepted quote total, including the separately disclosed provider margin. The 5% platform charge is calculated only after this full approved cost is removed. The platform does not add or retain provider margin.
+- Provider margin is owed to the provider under the accepted quote; it is not a second platform fee. No production begins without a current accepted quote and a matching job.
 
 ### 7.1 Global security and lifecycle tests
 
@@ -688,12 +751,12 @@ The existing catalogue currently exposes unique `products(creator_id, slug)`, `p
 - Digital/discount: DIG-01..16, DISC-01..07 — private storage, asset ownership/version, identity XOR, verified payment grant, duplicate webhook, guest verification/link audit, refund revocation, no public URL, admin-only discount approval, cap/floor/expiry/overlap.
 - Provider/security: PROV-01..12, STAFF-01..06, PCOST-01..08, SEC-01..10, LIF-01..06 — provider assignment, staff access, admin membership control, RLS matrix, least privilege, append-only events and state transitions.
 
-### 7.3 Schema freeze blockers
-1. Approve chart of accounts and balanced posting maps.
-2. Approve creator earning availability/hold timing and refund/chargeback loss allocation; earning posting remains disabled.
-3. Approve guest digital entitlement recovery and audited account linking.
-4. Approve retention/privacy schedule for webhook, address, audit and digital access data.
-5. Approve fulfilment grouping for mixed pickup/delivery/digital items.
-6. Complete read-only duplicate/dependency checks for candidate composite parent keys before a separately approved migration.
-7. Approve production-quote provider-margin disclosure and recipient treatment.
+### 7.3 Remaining release authorizations (not unresolved design blockers)
+
+The design questions above are now specified in sections 6.10–6.11. The following controls remain mandatory before feature activation or hosted application; they do not require changing the schema design again:
+1. Finance owner signs the versioned chart of accounts, tax treatment and journal posting map before any earning/fee/ledger posting is enabled.
+2. Kenyan privacy/tax adviser or designated compliance owner approves the retention schedule and lawful-basis mapping before personal data is processed in commerce.
+3. Provider and creator commercial terms incorporate the disclosed production-cost/provider-margin split and refund/chargeback handling before quotes or production jobs are enabled.
+4. A disposable PostgreSQL 17 test clone repeats the candidate-key duplicate/orphan/dependency preflight before any migration SQL is applied.
+5. The user explicitly approves migration authoring and, separately, any hosted isolated-project application. No approval is implied by this review.
 
