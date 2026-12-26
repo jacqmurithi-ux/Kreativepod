@@ -1,5 +1,5 @@
 begin;
-select plan(7);
+select plan(8);
 
 select ok(exists (
   select 1 from storage.buckets
@@ -40,6 +40,9 @@ select ok(position('is_primary' in pg_get_functiondef(
 
 select ok(has_column('public', 'creator_profiles', 'cover_path'),
   'creator profiles support a public cover image path');
+
+select ok(has_column_privilege('authenticated', 'public.creator_profiles', 'cover_path', 'UPDATE'),
+  'authenticated profile owners have the column grant needed to update cover images');
 
 select * from finish();
 rollback;
