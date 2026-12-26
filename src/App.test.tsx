@@ -67,8 +67,10 @@ describe('KREATIVE POD marketplace shell', () => {
   it('does not publish local development setup instructions or enable disconnected auth', () => {
     const html = renderToStaticMarkup(<App />);
     expect(html).not.toContain('Development setup:');
-    expect(html).toContain('Account registration and sign-in are not yet available.');
-    expect(html).toContain('disabled=""');
+    expect(html).not.toContain('Account registration and sign-in are not yet available.');
+    expect(html).not.toContain('Create your account');
+    expect(html).toContain('href=\"#account\"');
+    expect(html).toContain('disabled=\"\"');
   });
 
   it('keeps account access on its own page and creator presence inside the shared marketplace', () => {
