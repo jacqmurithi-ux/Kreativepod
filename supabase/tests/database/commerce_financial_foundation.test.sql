@@ -1,5 +1,5 @@
 begin;
-select plan(34);
+select plan(42);
 
 select has_table('public','kp_ledger_accounts','ledger account registry exists');
 select has_table('public','kp_ledger_transactions','ledger transaction registry exists');
@@ -36,6 +36,15 @@ select ok(not exists(select 1 from public.kp_ledger_accounts),'no chart-of-accou
 select ok(not exists(select 1 from public.kp_platform_fee_policies where status='approved'),'no platform fee policy activated');
 select ok(not exists(select 1 from public.kp_commission_policies where status='approved'),'commission remains disabled');
 select ok(not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname ilike '%ledger_post%'),'no ledger posting RPC is enabled');
+
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_ledger_accounts'::regclass and polname='kp_ledger_accounts_admin_read'),'ledger accounts are admin readable');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_ledger_entries'::regclass and polname='kp_ledger_entries_creator_or_admin_read'),'creators can read only attributable ledger entries');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_creator_financial_accounts'::regclass and polname='kp_creator_financial_accounts_owner_or_admin_read'),'creator financial accounts are owner scoped');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_creator_earning_entries'::regclass and polname='kp_creator_earning_entries_owner_or_admin_read'),'creator earnings are owner scoped');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_creator_balance_snapshots'::regclass and polname='kp_creator_balance_snapshots_owner_or_admin_read'),'balance snapshots are account owner scoped');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_creator_discount_policies'::regclass and polname='kp_creator_discount_policies_owner_or_admin_read'),'creators can read only approved discount policies');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_platform_fee_policies'::regclass and polname='kp_platform_fee_policies_admin_or_approved_read'),'approved platform fee policy is visible without exposing drafts');
+select ok(exists(select 1 from pg_policy where polrelid='public.kp_platform_fee_entries'::regclass and polname='kp_platform_fee_entries_creator_or_admin_read'),'platform fee entries are creator scoped');
 
 select * from finish();
 rollback;
