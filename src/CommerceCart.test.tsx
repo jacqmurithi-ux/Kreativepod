@@ -1,0 +1,179 @@
+import { act } from 'react';
+import { createRoot, type Root } from 'react-dom/client';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import CartPanel from './CommerceCart';
+
+const mocks = vi.hoisted(() => ({
+  getUser: vi.fn(),
+  rpc: vi.fn(),
+  invoke: vi.fn(),
+}));
+
+vi.mock('./lib/supabase', () => ({
+  supabase: {
+    auth: { getUser: mocks.getUser },
+    rpc: mocks.rpc,
+    functions: { invoke: mocks.invoke },
+  },
+}));
+
+vi.mock('./lib/guestCart', () => ({
+  getGuestCartCredential: () => 'a'.repeat(64),
+}));
+
+vi.mock('./lib/guestOrder', () => ({
+  createGuestIdempotencyKey: () => 'b'.repeat(64),
+  createGuestSecret: () => 'c'.repeat(64),
+}));
+
+const order = {
+  order_number: 'KP-2026-0042',
+  status: 'pending_payment',
+  payment_status: 'unpaid',
+  total_minor: 245000,
+  items: [{ product_name: 'Sample tee', variant_name: 'Large', quantity: 1 }],
+};
+
+describe('guest order payment status journey', () => {
+  let host: HTMLDivElement;
+  let root: Root;
+
+  beforeEach(() => {
+    mocks.getUser.mockResolvedValue({ data: { user: null }, error: null });
+    mocks.rpc.mockImplementation(async (name: string) => {
+      if (name === 'kp_guest_cart_get') return { data: [], error: null };
+      if (name === 'kp_guest_order_lookup') return { data: [order], error: null };
+      return { data: null, error: null };
+    });
+    mocks.invoke.mockReset();
+    host = document.createElement('div');
+    document.body.appendChild(host);
+    root = createRoot(host);
+  });
+
+  afterEach(async () => {
+    await act(async () => root.unmount());
+    host.remove();
+    vi.clearAllMocks();
+  });
+
+  async function renderCart() {
+    await act(async () => {
+      root.render(<CartPanel />);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+  }
+
+  async function enterGuestCredentials() {
+    const inputs = host.querySelectorAll('input');
+    const orderInput = inputs[0] as HTMLInputElement;
+    const secretInput = inputs[1] as HTMLInputElement;
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(orderInput, ' KP-2026-0042 ');
+      orderInput.dispatchEvent(new Event('input', { bubbles: true }));
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(secretInput, '  ' + 'a'.repeat(64) + '  ');
+      secretInput.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  }
+
+  it('looks up a guest order and refreshes only its authorized redacted payment projection', async () => {
+    mocks.invoke.mockResolvedValue({
+      data: {
+        order_status: 'processing',
+        payment_status: 'paid',
+        total_minor: 245000,
+        attempts: [{
+          status: 'succeeded',
+          provider_reference: 'kp_redacted_guest_ref_42',
+          verified_at: '2026-12-27T06:00:00.000Z',
+        }],
+        reservation_active: true,
+        reservation_expires_at: '2026-12-27T06:20:00.000Z',
+        customer_email: 'must-not-render@example.test',
+        order_access_secret: 'must-not-render-secret',
+        raw_provider_payload: { card_number: 'must-not-render' },
+      },
+      error: null,
+    });
+
+    await renderCart();
+    await enterGuestCredentials();
+    const lookup = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Find order');
+    expect(lookup).toBeTruthy();
+    await act(async () => {
+      host.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    expect(mocks.rpc).toHaveBeenCalledWith('kp_guest_order_lookup', {
+      p_order_number: 'KP-2026-0042',
+      p_order_access_secret: 'a'.repeat(64),
+    });
+    expect(host.textContent).toContain('KP-2026-0042');
+    expect(host.textContent).toContain('pending_payment');
+    expect(host.textContent).toContain('unpaid');
+
+    const refresh = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Refresh payment status');
+    expect(refresh).toBeTruthy();
+    await act(async () => {
+      refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    expect(mocks.invoke).toHaveBeenCalledWith('paystack-payments', {
+      body: {
+        action: 'status',
+        order_number: 'KP-2026-0042',
+        order_access_secret: 'a'.repeat(64),
+      },
+    });
+    expect(host.textContent).toContain('processing');
+    expect(host.textContent).toContain('paid');
+    expect(host.textContent).toContain('succeeded');
+    expect(host.textContent).toContain('kp_redacted_guest_ref_42');
+    expect(host.textContent).toContain('Inventory reservation: active');
+    expect(host.textContent).not.toContain('must-not-render@example.test');
+    expect(host.textContent).not.toContain('must-not-render-secret');
+    expect(host.textContent).not.toContain('must-not-render');
+  });
+
+  it('does not request payment status when the guest order reference and access key do not match', async () => {
+    mocks.rpc.mockImplementation(async (name: string) => {
+      if (name === 'kp_guest_cart_get') return { data: [], error: null };
+      if (name === 'kp_guest_order_lookup') return { data: null, error: { message: 'order_access_denied' } };
+      return { data: null, error: null };
+    });
+
+    await renderCart();
+    await enterGuestCredentials();
+    await act(async () => {
+      host.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    expect(host.textContent).toContain('No order matched that reference and access key.');
+    expect(host.textContent).not.toContain('KP-2026-0042');
+    expect(host.querySelector('button')?.textContent).toContain('Find order');
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
+
+  it('keeps the lookup usable and displays a safe message when status refresh fails', async () => {
+    mocks.invoke.mockResolvedValue({ data: null, error: { message: 'function_unavailable' } });
+
+    await renderCart();
+    await enterGuestCredentials();
+    await act(async () => {
+      host.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    const refresh = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Refresh payment status');
+    await act(async () => {
+      refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    expect(host.textContent).toContain('Payment status could not be refreshed. Try again shortly.');
+    expect(host.textContent).toContain('KP-2026-0042');
+    expect(mocks.invoke).toHaveBeenCalledTimes(1);
+  });
+});
