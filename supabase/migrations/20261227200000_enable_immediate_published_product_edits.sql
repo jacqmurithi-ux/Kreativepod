@@ -89,7 +89,6 @@ create policy inventory_creator_published_update
 create or replace function private.prevent_creator_product_status_change()
 returns trigger
 language plpgsql
-security definer
 set search_path = ''
 as $status_guard$
 begin
