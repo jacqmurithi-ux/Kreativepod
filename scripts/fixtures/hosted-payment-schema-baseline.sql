@@ -19,6 +19,7 @@ create table public.creator_memberships(user_id uuid primary key);
 create table public.products(
   id uuid primary key,
   creator_id uuid not null references public.creator_memberships(user_id),
+  status text not null default 'draft',
   unique(id,creator_id)
 );
 create table public.product_variants(
