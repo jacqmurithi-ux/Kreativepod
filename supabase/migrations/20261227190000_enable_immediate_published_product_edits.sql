@@ -53,22 +53,23 @@ create policy product_variants_creator_delete
       and p.status in ('draft', 'rejected', 'published')
   ));
 
-drop policy inventory_creator_manage on public.inventory;
-create policy inventory_creator_manage
-  on public.inventory for all to authenticated
+-- Preserve the existing draft-only inventory INSERT/DELETE scope. Add a
+-- separate UPDATE policy for published products rather than broadening ALL.
+create policy inventory_creator_published_update
+  on public.inventory for update to authenticated
   using (exists (
     select 1 from public.product_variants v
     join public.products p on p.id = v.product_id
     where v.id = variant_id and p.creator_id = (select auth.uid())
       and (select private.is_active_creator(p.creator_id))
-      and p.status in ('draft', 'rejected', 'published')
+      and p.status = 'published'
   ))
   with check (exists (
     select 1 from public.product_variants v
     join public.products p on p.id = v.product_id
     where v.id = variant_id and p.creator_id = (select auth.uid())
       and (select private.is_active_creator(p.creator_id))
-      and p.status in ('draft', 'rejected', 'published')
+      and p.status = 'published'
   ));
 
 -- A creator may edit a published listing but cannot publish a draft, unpublish
