@@ -24,7 +24,7 @@ insert into public.products (
   '71000000-0000-0000-0000-000000000001',
   'paystack-charge-fixture','Paystack Charge Fixture',
   'Synthetic product used only by the local database test.',
-  'physical','published','KES',1000,now()
+  'physical','draft','KES',1000,null
 );
 
 insert into public.product_variants(id,product_id,name,price_minor,is_active)
