@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-: "\${DATABASE_URL:?DATABASE_URL is required}"
-ROOT="$(cd "$(dirname "\${BASH_SOURCE[0]}")/.." && pwd)"
-ARTIFACT_DIR="\${ARTIFACT_DIR:-$ROOT/compatibility-artifacts}"
+: "${DATABASE_URL:?DATABASE_URL is required}"
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ARTIFACT_DIR="${ARTIFACT_DIR:-$ROOT/compatibility-artifacts}"
 mkdir -p "$ARTIFACT_DIR"
 LOG="$ARTIFACT_DIR/postgres-17.12-compatibility.log"
 exec > >(tee "$LOG") 2>&1
@@ -27,7 +27,6 @@ do $$
 declare
   missing text;
   fn_count integer;
-  charge_acl text[];
 begin
   if current_setting('server_version_num')::integer / 10000 <> 17
      or current_setting('server_version') not like '17.12%' then
@@ -75,9 +74,6 @@ begin
       and i.indisvalid and pg_get_indexdef(i.indexrelid) like '%processing_started_at%'
   ) then raise exception 'Webhook recovery index is missing'; end if;
 
-  select coalesce(proacl, acldefault('f',proowner)) into charge_acl
-  from pg_proc where oid =
-    'public.kp_payment_attempt_apply_verification_with_charge(text,text,bigint,text,numeric,bigint)'::regprocedure;
   if has_function_privilege('anon',
        'public.kp_payment_attempt_apply_verification_with_charge(text,text,bigint,text,numeric,bigint)','EXECUTE')
      or has_function_privilege('authenticated',
