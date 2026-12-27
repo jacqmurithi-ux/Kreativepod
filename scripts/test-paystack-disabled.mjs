@@ -5,10 +5,11 @@ const anon = process.env.SUPABASE_ANON_KEY;
 if (!base || !anon) throw new Error("SUPABASE_URL and SUPABASE_ANON_KEY are required");
 const endpoint = `${base}/functions/v1/paystack-payments`;
 
-const options = await fetch(endpoint, { method: "OPTIONS" });
+const gatewayHeaders = { apikey: anon, Authorization: `Bearer ${anon}` };
+const options = await fetch(endpoint, { method: "OPTIONS", headers: gatewayHeaders });
 assert.equal(options.status, 200);
 
-const get = await fetch(endpoint);
+const get = await fetch(endpoint, { headers: gatewayHeaders });
 assert.equal(get.status, 405);
 
 for (const body of [
