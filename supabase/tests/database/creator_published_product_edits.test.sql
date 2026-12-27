@@ -1,6 +1,6 @@
 -- Immediate published-product edit security and audit regression tests.
 begin;
-select plan(17);
+select plan(16);
 
 select has_table('public', 'creator_product_change_events',
   'creator product change audit table exists');
