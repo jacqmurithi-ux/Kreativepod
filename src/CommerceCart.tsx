@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from './lib/supabase';
 import { getGuestCartCredential } from './lib/guestCart';
+import { createGuestIdempotencyKey, createGuestSecret } from './lib/guestOrder';
 
 type Variant = { id: string; name: string; price_minor: number };
 type CartItem = { id: string; product_id: string; variant_id: string; quantity: number };
 type Product = { id: string; name: string; currency: string; product_type: 'physical' | 'digital' };
 type CartLine = CartItem & { product: Product; variant: Variant };
+type GuestOrderAttempt = { secret: string; idempotencyKey: string };
+type GuestOrderReceipt = { orderNumber: string; totalMinor: number; accessSecret: string };
 
 function announceCartChange() {
   window.dispatchEvent(new Event('kp-cart-updated'));
@@ -85,11 +88,19 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
   const [loading, setLoading] = useState(true);
   const [busyItem, setBusyItem] = useState('');
   const [message, setMessage] = useState('');
+  const [guestMode, setGuestMode] = useState(false);
+  const [guestName, setGuestName] = useState('');
+  const [guestEmail, setGuestEmail] = useState('');
+  const [guestPhone, setGuestPhone] = useState('');
+  const [guestAttempt, setGuestAttempt] = useState<GuestOrderAttempt | null>(null);
+  const [guestReceipt, setGuestReceipt] = useState<GuestOrderReceipt | null>(null);
+  const [placingOrder, setPlacingOrder] = useState(false);
 
   const load = useCallback(async () => {
     if (!supabase) { setLoading(false); setLines([]); onCountChange?.(0); return; }
     const { data: auth } = await supabase.auth.getUser();
     if (!auth.user) {
+      setGuestMode(true);
       const guestToken = getGuestCartCredential();
       if (!guestToken) { setLines([]); setLoading(false); onCountChange?.(0); return; }
       const { data, error } = await supabase.rpc('kp_guest_cart_get', { p_guest_token: guestToken });
@@ -109,6 +120,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
       setLoading(false);
       return;
     }
+    setGuestMode(false);
     const { data: cart, error: cartError } = await supabase.from('kp_carts')
       .select('id').eq('customer_user_id', auth.user.id).eq('status', 'active').maybeSingle();
     if (cartError || !cart) { setLines([]); setLoading(false); onCountChange?.(0); return; }
@@ -171,6 +183,48 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
     await load();
   }
 
+  async function placeGuestOrder(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || placingOrder || !guestMode) return;
+    if (lines.some(line => line.product.product_type !== 'physical')) {
+      setMessage('Guest pickup orders currently support physical products only.');
+      return;
+    }
+    const guestToken = getGuestCartCredential();
+    if (!guestToken) { setMessage('Guest cart credential is unavailable in this browser.'); return; }
+    const attempt = guestAttempt ?? {
+      secret: createGuestSecret(),
+      idempotencyKey: createGuestIdempotencyKey(),
+    };
+    setGuestAttempt(attempt);
+    setPlacingOrder(true);
+    setMessage('');
+    const { data, error } = await supabase.rpc('kp_guest_order_create_pickup', {
+      p_guest_cart_token: guestToken,
+      p_order_access_secret: attempt.secret,
+      p_idempotency_key: attempt.idempotencyKey,
+      p_contact_name: guestName,
+      p_email: guestEmail,
+      p_phone: guestPhone || null,
+    });
+    setPlacingOrder(false);
+    if (error) { setMessage(error.message || 'Your order could not be placed. Please retry.'); return; }
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row?.order_number || !row?.total_minor) {
+      setMessage('The order response could not be verified. Use your cart and try again.');
+      return;
+    }
+    setGuestReceipt({
+      orderNumber: row.order_number,
+      totalMinor: Number(row.total_minor),
+      accessSecret: row.order_access_secret || attempt.secret,
+    });
+    setGuestAttempt(null);
+    setLines([]);
+    onCountChange?.(0);
+    setMessage('');
+  }
+
   const total = lines.reduce((sum, line) => sum + line.variant.price_minor * line.quantity, 0);
 
   return <section className="cart-panel" id="cart" aria-labelledby="cart-title">
@@ -189,9 +243,17 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
           <strong className="cart-line-total">KES {((line.variant.price_minor * line.quantity) / 100).toFixed(2)}</strong>
         </article>)}</div>
         <div className="cart-total"><span>Merchandise subtotal</span><strong>KES {(total / 100).toFixed(2)}</strong></div>
-        <button className="primary-button cart-checkout-disabled" type="button" disabled>Checkout is not yet available</button>
-        <p className="cart-inline-note">Your bag does not reserve inventory. No order, payment, fulfilment or payout is started here.</p>
+        {guestMode && lines.every(line => line.product.product_type === 'physical') ? <form className="guest-order-form" onSubmit={event => void placeGuestOrder(event)}>
+          <h3>Place a pickup order</h3>
+          <p className="cart-inline-note">Your order will be recorded as unpaid. Stock is reserved for up to 20 minutes. No payment is collected.</p>
+          <label>Full name<input required minLength={2} maxLength={120} autoComplete="name" value={guestName} onChange={event => setGuestName(event.target.value)} /></label>
+          <label>Email address<input required type="email" maxLength={254} autoComplete="email" value={guestEmail} onChange={event => setGuestEmail(event.target.value)} /></label>
+          <label>Phone number (optional)<input type="tel" maxLength={32} autoComplete="tel" value={guestPhone} onChange={event => setGuestPhone(event.target.value)} /></label>
+          <button className="primary-button" type="submit" disabled={placingOrder}>{placingOrder ? 'Placing order…' : 'Place unpaid pickup order'}</button>
+        </form> : <button className="primary-button cart-checkout-disabled" type="button" disabled>Checkout is not yet available</button>}
+        <p className="cart-inline-note">Your bag does not reserve inventory. Order placement does not initiate payment, fulfilment or payout.</p>
       </> : <p className="cart-empty">Your bag is empty. Add a product from the marketplace to get started.</p>}
+    {guestReceipt && <div className="guest-order-receipt" role="status"><h3>Order placed</h3><p>Order reference: <strong>{guestReceipt.orderNumber}</strong></p><p>Total due: <strong>KES {(guestReceipt.totalMinor / 100).toFixed(2)}</strong></p><p>Payment status: <strong>Unpaid</strong></p><p>Save this private order access key. You will need both it and your order reference to look up this order.</p><code>{guestReceipt.accessSecret}</code><button type="button" onClick={() => { void navigator.clipboard?.writeText(guestReceipt.accessSecret); }}>Copy access key</button></div>}
     {message && <p className="form-feedback" role="status">{message}</p>}
   </section>;
 }
