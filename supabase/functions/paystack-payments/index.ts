@@ -283,11 +283,19 @@ Deno.serve(async (req) => {
     }
     if (body.action === "verify") {
       const { order } = await authorizeOrder(admin, body, req);
-      if (typeof body.reference !== "string") return reply({ error: "payment_reference_required" }, 400);
+      let reference = typeof body.reference === "string" ? body.reference : null;
+      if (!reference) {
+        const { data: attempts, error } = await admin.from("kp_payment_attempts")
+          .select("provider_reference").eq("order_id", order.order_id)
+          .eq("provider", "paystack").order("created_at", { ascending: false }).limit(1);
+        const latest = firstRow(attempts);
+        if (error || !latest?.provider_reference) return reply({ error: "payment_reference_not_found" }, 404);
+        reference = latest.provider_reference;
+      }
       const { data: attempt, error } = await admin.from("kp_payment_attempts")
-        .select("id").eq("order_id", order.order_id).eq("provider_reference", body.reference).maybeSingle();
+        .select("id").eq("order_id", order.order_id).eq("provider_reference", reference).maybeSingle();
       if (error || !attempt) return reply({ error: "payment_reference_not_found" }, 404);
-      const result = await verifyAndApply(admin, body.reference);
+      const result = await verifyAndApply(admin, reference);
       return reply({ attempt_id: result?.attempt_id, payment_status: result?.payment_status });
     }
     return reply({ error: "unsupported_action" }, 400);
