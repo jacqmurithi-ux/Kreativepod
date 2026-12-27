@@ -18,7 +18,7 @@ select ok(exists(select 1 from pg_indexes where schemaname='public' and indexnam
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_payment_webhook_events'::regclass and conname='kp_payment_webhook_provider_event_uq'),'provider event delivery is deduplicated');
 select ok(exists(select 1 from pg_constraint where conrelid='public.kp_idempotency_keys'::regclass and conname='kp_idempotency_scope_key_uq'),'idempotency keys are unique per scope');
 select ok(not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname ilike '%paystack%'),'this wave exposes no payment-provider RPC');
-select ok(has_function('public','kp_payment_webhook_claim',array['text','interval'])
+select ok(to_regprocedure('public.kp_payment_webhook_claim(text,interval)') is not null
   and has_function_privilege('service_role','public.kp_payment_webhook_claim(text,interval)','EXECUTE')
   and not has_function_privilege('anon','public.kp_payment_webhook_claim(text,interval)','EXECUTE')
   and not has_function_privilege('authenticated','public.kp_payment_webhook_claim(text,interval)','EXECUTE'),
