@@ -123,6 +123,63 @@ begin
     raise exception 'Hosted inventory policy count differs from expected 2';
   end if;
 
+  -- Exact hosted column counts for the payment workflow's eight-table surface.
+  if (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_orders') <> 16
+     or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_order_items') <> 17
+     or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_inventory_reservations') <> 11
+     or (select count(*) from information_schema.columns where table_schema='public' and table_name='inventory') <> 4
+     or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_payment_attempts') <> 13
+     or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_payment_webhook_events') <> 12
+     or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_commerce_audit_events') <> 12
+     or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_outbox_events') <> 13 then
+    raise exception 'Hosted commerce dependency column counts do not match catalog baseline';
+  end if;
+
+  if not has_table_privilege('authenticated','public.kp_orders','SELECT')
+     or not has_table_privilege('authenticated','public.kp_order_items','SELECT')
+     or not has_table_privilege('authenticated','public.kp_commerce_audit_events','SELECT')
+     or has_table_privilege('anon','public.kp_orders','SELECT')
+     or has_table_privilege('anon','public.kp_order_items','SELECT')
+     or has_table_privilege('anon','public.kp_commerce_audit_events','SELECT') then
+    raise exception 'Hosted order, order-item or audit table read grants differ';
+  end if;
+
+  if has_table_privilege('anon','public.kp_payment_attempts','SELECT')
+     or has_table_privilege('authenticated','public.kp_payment_attempts','SELECT')
+     or has_table_privilege('anon','public.kp_payment_webhook_events','SELECT')
+     or has_table_privilege('authenticated','public.kp_payment_webhook_events','SELECT')
+     or not has_table_privilege('service_role','public.kp_payment_attempts','SELECT')
+     or not has_table_privilege('service_role','public.kp_payment_webhook_events','SELECT')
+     or not has_table_privilege('service_role','public.kp_payment_webhook_events','INSERT')
+     or not has_table_privilege('service_role','public.kp_payment_webhook_events','UPDATE') then
+    raise exception 'Hosted payment table grants differ from service-role-only baseline';
+  end if;
+
+  if has_table_privilege('anon','public.kp_inventory_reservations','SELECT')
+     or has_table_privilege('authenticated','public.kp_inventory_reservations','SELECT')
+     or has_table_privilege('anon','public.kp_outbox_events','SELECT')
+     or has_table_privilege('authenticated','public.kp_outbox_events','SELECT')
+     or has_table_privilege('anon','public.kp_commerce_audit_events','INSERT')
+     or has_table_privilege('authenticated','public.kp_commerce_audit_events','INSERT')
+     or has_table_privilege('anon','public.kp_commerce_audit_events','UPDATE')
+     or has_table_privilege('authenticated','public.kp_commerce_audit_events','UPDATE') then
+    raise exception 'Hosted reservation, outbox or audit write isolation differs';
+  end if;
+
+  if not has_table_privilege('anon','public.inventory','SELECT')
+     or not has_table_privilege('authenticated','public.inventory','SELECT') then
+    raise exception 'Hosted public inventory read grants differ';
+  end if;
+
+  if not has_function_privilege('service_role',
+       'public.kp_inventory_expire_pickup_reservations(integer)','EXECUTE')
+     or has_function_privilege('anon',
+       'public.kp_inventory_expire_pickup_reservations(integer)','EXECUTE')
+     or has_function_privilege('authenticated',
+       'public.kp_inventory_expire_pickup_reservations(integer)','EXECUTE') then
+    raise exception 'Reservation expiry worker grants differ from service-role-only baseline';
+  end if;
+
   if not exists (
     select 1 from pg_constraint
     where conrelid='public.kp_outbox_events'::regclass
