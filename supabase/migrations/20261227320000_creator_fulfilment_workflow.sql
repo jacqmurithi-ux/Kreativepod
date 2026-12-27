@@ -192,7 +192,7 @@ create or replace function public.kp_creator_fulfilment_transition(
   p_request_id uuid,
   p_dispatch_reference text default null
 )
-returns table(fulfilment_id uuid, fulfilment_status text, updated_at timestamptz)
+returns table(result_fulfilment_id uuid, fulfilment_status text, updated_at timestamptz)
 language plpgsql
 security definer
 set search_path = pg_catalog, public, private
