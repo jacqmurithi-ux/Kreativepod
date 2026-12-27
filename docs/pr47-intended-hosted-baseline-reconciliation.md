@@ -46,13 +46,15 @@ The hosted inventory model is variant-based: `public.kp_variant_inventory(varian
 | `20261227290000_payment_reconciliation_recovery.sql` | webhook recovery/status RPC and reservation expiry | Alters `kp_payment_webhook_events`; references the commerce order/reservation model and `public.inventory`. Required tables are absent. | BLOCKED |
 | `20261227330000_capture_verified_paystack_processing_charge.sql` | provider charge evidence and wrapper function | Alters `kp_payment_attempts` and calls `kp_payment_attempt_apply_verification`, introduced by the preceding workflow migration. The table and function are absent in target. | BLOCKED |
 
-The last three migrations are PR #47 additions or direct predecessors in its chain; the earlier commerce migrations are prerequisites in the repository, not evidence of deployment to the intended project.
+The last three migrations are PR #47 additions or direct predecessors in its chain; the earlier commerce migrations are prerequisites in the repository, not evidence of deployment to the intended project. Source inspection found additional hard incompatibilities: the cart/order migration targets `public.products` and `public.product_variants`; the order-item migration targets `public.creator_memberships`; and the recovery migration updates `public.inventory`. The intended target catalog instead has `public.kp_products`, `public.kp_product_variants`, `public.kp_creator_members`, and `public.kp_variant_inventory`. The exact key/foreign-key shape and RLS contract must be reconciled; simple table-name substitutions are not an acceptable fix.
 
 ## Rehearsal design requirements
 
 The current workflow `.github/workflows/pr47-postgres-17-12-compatibility.yml` starts an isolated PostgreSQL 17.12 service and checks out the PR head. It is useful for fixture execution, but its current fixture is not a clone of the intended hosted project.
 
 Before treating a rehearsal as meaningful:
+
+- The read-only exporter is provided at `scripts/export-intended-hosted-schema-baseline.sql`. It emits structural metadata only; it is not a restorable DDL dump and has not yet been executed as a CI artifact. A schema-only DDL export must still be produced from an authorized read-only database connection and checked for secrets or environment-specific statements before it is used in CI.
 
 1. Generate a structural baseline from `owvvimydkjsjlrmnzvdi`, PostgreSQL 17.11, including all 78 public/private relations and their relevant dependencies, not only `kp_*` tables.
 2. Include column types/defaults/nullability/generated identity, constraints, indexes and predicates, RLS flags, policies, triggers, trigger functions, routines, ownership, ACLs/grants, extensions, and migration history.
