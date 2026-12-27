@@ -4,10 +4,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import MemberExperience from './MemberExperience';
 
 const mocks = vi.hoisted(() => ({
-  getUser: vi.fn(), from: vi.fn(), rpc: vi.fn(),
+  getUser: vi.fn(), from: vi.fn(), rpc: vi.fn(), invoke: vi.fn(),
   profile: { id: 'member-a' as string, display_name: 'Member A' as string, avatar_path: null as string | null },
   saved: [{ product_id: 'product-a', created_at: '2026-12-23T10:00:00.000Z' }],
   notices: [{ id: 41, title: 'Creator update', body: 'Your application has an update.', created_at: '2026-12-23T10:00:00.000Z', read_at: null }],
+  orders: [{ id: 'order-a', order_number: 'KP-2026-0001', currency: 'KES', merchandise_subtotal_minor: 125000, discount_total_minor: 0, total_minor: 125000, delivery_method: 'pickup', status: 'pending_payment', payment_status: 'unpaid', created_at: '2026-12-24T10:00:00.000Z' }],
   product: { id: 'product-a', name: 'Sample print', slug: 'sample-print', description: 'A saved marketplace product.', currency: 'KES', base_price_minor: 125000, product_type: 'physical', creator_id: 'creator-a' },
   profileUpdates: [] as Array<Record<string, unknown>>,
   deletes: [] as Array<Record<string, unknown>>,
@@ -15,7 +16,7 @@ const mocks = vi.hoisted(() => ({
 }));
 
 vi.mock('./lib/supabase', () => ({
-  supabase: { auth: { getUser: mocks.getUser }, from: mocks.from, rpc: mocks.rpc },
+  supabase: { auth: { getUser: mocks.getUser }, from: mocks.from, rpc: mocks.rpc, functions: { invoke: mocks.invoke } },
 }));
 
 function queryFor(table: string) {
@@ -33,6 +34,7 @@ function queryFor(table: string) {
       let result: unknown = { data: [], error: null };
       if (table === 'member_saved_products' && operation === 'select') result = { data: [...mocks.saved], error: null };
       if (table === 'user_notifications' && operation === 'select') result = { data: [...mocks.notices], error: null };
+      if (table === 'kp_orders' && operation === 'select') result = { data: [...mocks.orders], error: null };
       if (table === 'products' && operation === 'select') result = { data: [mocks.product], error: null };
       if (table === 'profiles' && operation === 'update') {
         mocks.profileUpdates.push(payload); mocks.profile = { ...mocks.profile, ...payload };
@@ -56,6 +58,8 @@ describe('signed-in member journey', () => {
     mocks.profile = { id: 'member-a', display_name: 'Member A', avatar_path: null };
     mocks.saved = [{ product_id: 'product-a', created_at: '2026-12-23T10:00:00.000Z' }];
     mocks.notices = [{ id: 41, title: 'Creator update', body: 'Your application has an update.', created_at: '2026-12-23T10:00:00.000Z', read_at: null }];
+    mocks.orders = [{ id: 'order-a', order_number: 'KP-2026-0001', currency: 'KES', merchandise_subtotal_minor: 125000, discount_total_minor: 0, total_minor: 125000, delivery_method: 'pickup', status: 'pending_payment', payment_status: 'unpaid', created_at: '2026-12-24T10:00:00.000Z' }];
+    mocks.invoke.mockReset();
     mocks.profileUpdates = []; mocks.deletes = []; mocks.rpcCalls = [];
     mocks.from.mockImplementation((table: string) => queryFor(table));
     mocks.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
@@ -95,6 +99,36 @@ describe('signed-in member journey', () => {
     await act(async () => { readButton?.dispatchEvent(new MouseEvent('click', { bubbles: true })); await new Promise(resolve => setTimeout(resolve, 0)); });
     expect(mocks.rpcCalls).toContainEqual({ name: 'mark_notification_read', args: { notification_id: 41 } });
     expect(host.textContent).not.toContain('Mark read');
+  });
+
+
+  it('loads private order history and refreshes payment, attempt and reservation evidence', async () => {
+    mocks.invoke.mockResolvedValue({
+      data: {
+        order_status: 'processing',
+        payment_status: 'paid',
+        attempts: [{ status: 'succeeded', provider_reference: 'kp_redacted_ref_01', verified_at: '2026-12-24T10:05:00.000Z' }],
+        reservation_active: true,
+        reservation_expires_at: '2026-12-24T10:30:00.000Z',
+      },
+      error: null,
+    });
+    await act(async () => { root.render(<MemberExperience />); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(host.textContent).toContain('KP-2026-0001');
+    expect(host.textContent).toContain('unpaid');
+    const refresh = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Refresh payment status');
+    expect(refresh).toBeTruthy();
+    await act(async () => {
+      refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(mocks.invoke).toHaveBeenCalledWith('paystack-payments', { body: { action: 'status', order_id: 'order-a' } });
+    expect(host.textContent).toContain('paid');
+    expect(host.textContent).toContain('processing');
+    expect(host.textContent).toContain('succeeded');
+    expect(host.textContent).toContain('kp_redacted_ref_01');
+    expect(host.textContent).toContain('Inventory reservation: active');
+    expect(host.textContent).toContain('Payment status refreshed from the secure order record.');
   });
 
   it('does not expose account data without an authenticated session', async () => {
