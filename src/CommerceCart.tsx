@@ -9,6 +9,7 @@ type Product = { id: string; name: string; currency: string; product_type: 'phys
 type CartLine = CartItem & { product: Product; variant: Variant };
 type GuestOrderAttempt = { secret: string; idempotencyKey: string };
 type GuestOrderReceipt = { orderNumber: string; totalMinor: number; accessSecret: string };
+type DeliveryQuote = { id: string; feeMinor: number; expiresAt: string };
 
 function announceCartChange() {
   window.dispatchEvent(new Event('kp-cart-updated'));
@@ -139,6 +140,15 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
   const [guestAttempt, setGuestAttempt] = useState<GuestOrderAttempt | null>(null);
   const [guestReceipt, setGuestReceipt] = useState<GuestOrderReceipt | null>(null);
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [deliveryRecipient, setDeliveryRecipient] = useState('');
+  const [deliveryPhone, setDeliveryPhone] = useState('');
+  const [deliveryAddress, setDeliveryAddress] = useState('');
+  const [deliveryTown, setDeliveryTown] = useState('');
+  const [deliveryCounty, setDeliveryCounty] = useState('');
+  const [deliveryInstructions, setDeliveryInstructions] = useState('');
+  const [deliveryQuote, setDeliveryQuote] = useState<DeliveryQuote | null>(null);
+  const [deliveryBusy, setDeliveryBusy] = useState(false);
+  const [deliveryAttempt, setDeliveryAttempt] = useState<GuestOrderAttempt | null>(null);
 
   const load = useCallback(async () => {
     if (!supabase) { setLoading(false); setLines([]); onCountChange?.(0); return; }
@@ -269,6 +279,70 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
     setMessage('');
   }
 
+  async function requestDeliveryQuote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !guestMode || deliveryBusy) return;
+    const guestToken = getGuestCartCredential();
+    if (!guestToken) { setMessage('Guest cart credential is unavailable in this browser.'); return; }
+    setDeliveryBusy(true); setMessage(''); setDeliveryQuote(null);
+    const { data, error } = await supabase.rpc('kp_guest_delivery_quote', {
+      p_guest_cart_token: guestToken,
+      p_recipient_name: deliveryRecipient,
+      p_phone: deliveryPhone,
+      p_address_text: deliveryAddress,
+      p_town: deliveryTown,
+      p_county: deliveryCounty,
+      p_delivery_instructions: deliveryInstructions || null,
+    });
+    setDeliveryBusy(false);
+    const row = Array.isArray(data) ? data[0] : data;
+    if (error || !row?.quote_id) {
+      setMessage(error?.message || 'A delivery quote could not be issued for this address.');
+      return;
+    }
+    setDeliveryQuote({ id: row.quote_id, feeMinor: Number(row.delivery_fee_minor), expiresAt: row.expires_at });
+    setDeliveryAttempt(null);
+  }
+
+  async function placeGuestDeliveryOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !guestMode || deliveryBusy || !deliveryQuote) return;
+    const guestToken = getGuestCartCredential();
+    if (!guestToken) { setMessage('Guest cart credential is unavailable in this browser.'); return; }
+    const attempt = deliveryAttempt ?? {
+      secret: createGuestSecret(),
+      idempotencyKey: createGuestIdempotencyKey(),
+    };
+    setDeliveryAttempt(attempt);
+    setDeliveryBusy(true); setMessage('');
+    const { data, error } = await supabase.rpc('kp_guest_order_create_delivery', {
+      p_guest_cart_token: guestToken,
+      p_delivery_quote_id: deliveryQuote.id,
+      p_order_access_secret: attempt.secret,
+      p_idempotency_key: attempt.idempotencyKey,
+      p_contact_name: guestName,
+      p_email: guestEmail,
+      p_phone: guestPhone || null,
+    });
+    setDeliveryBusy(false);
+    if (error) { setMessage(error.message || 'Your delivery order could not be placed.'); return; }
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row?.order_number || row.total_minor == null) {
+      setMessage('The delivery order response could not be verified. Retry from your cart.');
+      return;
+    }
+    setGuestReceipt({
+      orderNumber: row.order_number,
+      totalMinor: Number(row.total_minor),
+      accessSecret: row.order_access_secret || attempt.secret,
+    });
+    setDeliveryAttempt(null);
+    setDeliveryQuote(null);
+    setLines([]);
+    onCountChange?.(0);
+    setMessage('');
+  }
+
   const total = lines.reduce((sum, line) => sum + line.variant.price_minor * line.quantity, 0);
 
   return <section className="cart-panel" id="cart" aria-labelledby="cart-title">
@@ -287,14 +361,42 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
           <strong className="cart-line-total">KES {((line.variant.price_minor * line.quantity) / 100).toFixed(2)}</strong>
         </article>)}</div>
         <div className="cart-total"><span>Merchandise subtotal</span><strong>KES {(total / 100).toFixed(2)}</strong></div>
-        {guestMode && lines.every(line => line.product.product_type === 'physical') ? <form className="guest-order-form" onSubmit={event => void placeGuestOrder(event)}>
+        {guestMode && lines.every(line => line.product.product_type === 'physical') ? <><form className="guest-order-form" onSubmit={event => void placeGuestOrder(event)}>
           <h3>Place a pickup order</h3>
           <p className="cart-inline-note">Your order will be recorded as unpaid. Stock is reserved for up to 20 minutes. No payment is collected.</p>
           <label>Full name<input required minLength={2} maxLength={120} autoComplete="name" value={guestName} onChange={event => setGuestName(event.target.value)} /></label>
           <label>Email address<input required type="email" maxLength={254} autoComplete="email" value={guestEmail} onChange={event => setGuestEmail(event.target.value)} /></label>
           <label>Phone number (optional)<input type="tel" maxLength={32} autoComplete="tel" value={guestPhone} onChange={event => setGuestPhone(event.target.value)} /></label>
           <button className="primary-button" type="submit" disabled={placingOrder}>{placingOrder ? 'Placing order…' : 'Place unpaid pickup order'}</button>
-        </form> : <button className="primary-button cart-checkout-disabled" type="button" disabled>Checkout is not yet available</button>}
+        </form>
+        <form className="guest-order-form" onSubmit={event => void requestDeliveryQuote(event)}>
+          <h3>Delivery to your address</h3>
+          <p className="cart-inline-note">Enter a Kenyan delivery address to request a server-priced quote. Delivery is available only where an active service-zone rate is configured.</p>
+          <label>Recipient name<input required minLength={2} maxLength={160} autoComplete="name" value={deliveryRecipient} onChange={event => { setDeliveryRecipient(event.target.value); setDeliveryQuote(null); }} /></label>
+          <label>Delivery phone<input required type="tel" maxLength={24} autoComplete="tel" value={deliveryPhone} onChange={event => { setDeliveryPhone(event.target.value); setDeliveryQuote(null); }} /></label>
+          <label>Street, building, estate or landmark<input required minLength={5} maxLength={500} value={deliveryAddress} onChange={event => { setDeliveryAddress(event.target.value); setDeliveryQuote(null); }} /></label>
+          <label>Town<input required minLength={2} maxLength={120} value={deliveryTown} onChange={event => { setDeliveryTown(event.target.value); setDeliveryQuote(null); }} /></label>
+          <label>County<input required minLength={2} maxLength={120} value={deliveryCounty} onChange={event => { setDeliveryCounty(event.target.value); setDeliveryQuote(null); }} /></label>
+          <label>Delivery instructions (optional)<textarea maxLength={1000} value={deliveryInstructions} onChange={event => { setDeliveryInstructions(event.target.value); setDeliveryQuote(null); }} /></label>
+          <button className="primary-button" type="submit" disabled={deliveryBusy}>{deliveryBusy ? 'Getting quote…' : 'Get delivery quote'}</button>
+          {deliveryQuote && <div className="delivery-quote-summary" role="status">
+            <p>Delivery fee: <strong>KES {(deliveryQuote.feeMinor / 100).toFixed(2)}</strong></p>
+            <p>Order total: <strong>KES {((total + deliveryQuote.feeMinor) / 100).toFixed(2)}</strong></p>
+            <small>Quote expires {new Date(deliveryQuote.expiresAt).toLocaleString()}.</small>
+            <button className="primary-button" type="button" disabled={deliveryBusy} onClick={() => {
+              const form = document.getElementById('guest-delivery-place-form') as HTMLFormElement | null;
+              form?.requestSubmit();
+            }}>Continue to delivery order</button>
+          </div>}
+        </form>
+        <form id="guest-delivery-place-form" className="guest-order-form" onSubmit={event => void placeGuestDeliveryOrder(event)}>
+          <h3>Confirm delivery order</h3>
+          <label>Contact name<input required minLength={2} maxLength={120} autoComplete="name" value={guestName} onChange={event => setGuestName(event.target.value)} /></label>
+          <label>Contact email<input required type="email" maxLength={254} autoComplete="email" value={guestEmail} onChange={event => setGuestEmail(event.target.value)} /></label>
+          <label>Contact phone (optional)<input type="tel" maxLength={32} autoComplete="tel" value={guestPhone} onChange={event => setGuestPhone(event.target.value)} /></label>
+          <p className="cart-inline-note">The order remains unpaid. Stock is reserved for up to 20 minutes after successful order placement. No payment or fulfilment is initiated.</p>
+          <button className="primary-button" type="submit" disabled={!deliveryQuote || deliveryBusy}>{deliveryBusy ? 'Placing order…' : 'Place unpaid delivery order'}</button>
+        </form></> : <button className="primary-button cart-checkout-disabled" type="button" disabled>Checkout is not yet available</button>}
         <p className="cart-inline-note">Your bag does not reserve inventory. Order placement does not initiate payment, fulfilment or payout.</p>
       </> : <p className="cart-empty">Your bag is empty. Add a product from the marketplace to get started.</p>}
     <GuestOrderLookup />
