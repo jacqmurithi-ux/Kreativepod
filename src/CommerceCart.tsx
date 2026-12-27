@@ -9,6 +9,7 @@ type Product = { id: string; name: string; currency: string; product_type: 'phys
 type CartLine = CartItem & { product: Product; variant: Variant };
 type GuestOrderAttempt = { secret: string; idempotencyKey: string };
 type GuestOrderReceipt = { orderNumber: string; totalMinor: number; accessSecret: string; paymentIdempotencyKey: string };
+type MemberOrderReceipt = { orderNumber: string; totalMinor: number };
 type DeliveryQuote = { id: string; feeMinor: number; expiresAt: string };
 
 function announceCartChange() {
@@ -165,6 +166,9 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
   const [guestPhone, setGuestPhone] = useState('');
   const [guestAttempt, setGuestAttempt] = useState<GuestOrderAttempt | null>(null);
   const [guestReceipt, setGuestReceipt] = useState<GuestOrderReceipt | null>(null);
+  const [memberReceipt, setMemberReceipt] = useState<MemberOrderReceipt | null>(null);
+  const [memberOrderIdempotencyKey, setMemberOrderIdempotencyKey] = useState('');
+  const [placingMemberOrder, setPlacingMemberOrder] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [paymentBusy, setPaymentBusy] = useState(false);
   const [paymentMessage, setPaymentMessage] = useState('');
@@ -263,6 +267,37 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
     setBusyItem('');
     if (error) { setMessage(error.message); return; }
     await load();
+  }
+
+  async function placeMemberPickupOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || placingMemberOrder || guestMode) return;
+    if (lines.some(line => line.product.product_type !== 'physical')) {
+      setMessage('Signed-in pickup orders currently support physical products only.');
+      return;
+    }
+    const idempotencyKey = memberOrderIdempotencyKey || createGuestIdempotencyKey();
+    setMemberOrderIdempotencyKey(idempotencyKey);
+    setPlacingMemberOrder(true);
+    setMessage('');
+    const { data, error } = await supabase.rpc('kp_order_create_pickup', {
+      p_idempotency_key: idempotencyKey,
+    });
+    setPlacingMemberOrder(false);
+    if (error) {
+      setMessage(error.message || 'Your order could not be placed. Please retry.');
+      return;
+    }
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row?.order_number || row.total_minor == null) {
+      setMessage('The order response could not be verified. Refresh your bag before retrying.');
+      return;
+    }
+    setMemberReceipt({ orderNumber: row.order_number, totalMinor: Number(row.total_minor) });
+    setMemberOrderIdempotencyKey('');
+    setLines([]);
+    onCountChange?.(0);
+    setMessage('');
   }
 
   async function placeGuestOrder(event: FormEvent<HTMLFormElement>) {
@@ -409,7 +444,14 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
           <strong className="cart-line-total">KES {((line.variant.price_minor * line.quantity) / 100).toFixed(2)}</strong>
         </article>)}</div>
         <div className="cart-total"><span>Merchandise subtotal</span><strong>KES {(total / 100).toFixed(2)}</strong></div>
-        {guestMode && lines.every(line => line.product.product_type === 'physical') ? <><form className="guest-order-form" onSubmit={event => void placeGuestOrder(event)}>
+        {!guestMode ? lines.every(line => line.product.product_type === 'physical')
+          ? <form className="guest-order-form" onSubmit={event => void placeMemberPickupOrder(event)}>
+              <h3>Place a pickup order</h3>
+              <p className="cart-inline-note">Your order will be placed using your signed-in account. Stock is reserved for up to 20 minutes. The order remains unpaid; no payment or fulfilment is initiated.</p>
+              <button className="primary-button" type="submit" disabled={placingMemberOrder}>{placingMemberOrder ? 'Placing order…' : 'Place unpaid pickup order'}</button>
+            </form>
+          : <p className="cart-inline-note">Signed-in checkout currently supports physical pickup orders only.</p>
+          : lines.every(line => line.product.product_type === 'physical') ? <><form className="guest-order-form" onSubmit={event => void placeGuestOrder(event)}>
           <h3>Place a pickup order</h3>
           <p className="cart-inline-note">Your order will be recorded as unpaid. Stock is reserved for up to 20 minutes. No payment is collected.</p>
           <label>Full name<input required minLength={2} maxLength={120} autoComplete="name" value={guestName} onChange={event => setGuestName(event.target.value)} /></label>
@@ -448,6 +490,13 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
         <p className="cart-inline-note">Your bag does not reserve inventory. Order placement does not initiate payment, fulfilment or payout.</p>
       </> : <p className="cart-empty">Your bag is empty. Add a product from the marketplace to get started.</p>}
     <GuestOrderLookup onVerifyPayment={(orderNumber, secret) => void runGuestPaymentAction('verify', orderNumber, secret)} onInitializePayment={(orderNumber, secret, key) => void runGuestPaymentAction('initialize', orderNumber, secret, key)} onRefreshStatus={(orderNumber, secret) => runGuestPaymentAction('status', orderNumber, secret)} />
+    {memberReceipt && <div className="guest-order-receipt" role="status">
+      <h3>Order placed</h3>
+      <p>Order reference: <strong>{memberReceipt.orderNumber}</strong></p>
+      <p>Total due: <strong>KES {(memberReceipt.totalMinor / 100).toFixed(2)}</strong></p>
+      <p>Payment status: <strong>Unpaid</strong></p>
+      <p>This order is linked to your signed-in account. You can find it in your order history. No payment or fulfilment has been initiated.</p>
+    </div>}
     {guestReceipt && <div className="guest-order-receipt" role="status"><h3>Order placed</h3><p>Order reference: <strong>{guestReceipt.orderNumber}</strong></p><p>Total due: <strong>KES {(guestReceipt.totalMinor / 100).toFixed(2)}</strong></p><p>Payment status: <strong>Unpaid</strong></p><p>Save this private order access key. You will need both it and your order reference to look up this order.</p><code>{guestReceipt.accessSecret}</code><button type="button" onClick={() => { void navigator.clipboard?.writeText(guestReceipt.accessSecret); }}>Copy access key</button>{PAYSTACK_CHECKOUT_UI_ENABLED ? <><button className="primary-button" type="button" disabled={paymentBusy} onClick={() => void runGuestPaymentAction('initialize', guestReceipt.orderNumber, guestReceipt.accessSecret, guestReceipt.paymentIdempotencyKey)}>{paymentBusy ? 'Preparing checkout…' : 'Continue to Paystack test checkout'}</button><button type="button" disabled={paymentBusy} onClick={() => void runGuestPaymentAction('verify', guestReceipt.orderNumber, guestReceipt.accessSecret)}>Verify payment status</button></> : <p className="cart-inline-note">Paystack checkout is disabled. This order remains unpaid; no payment can be taken.</p>}</div>}
     {paymentMessage && <p className="form-feedback" role="status">{paymentMessage}</p>}
     {message && <p className="form-feedback" role="status">{message}</p>}
