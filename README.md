@@ -105,15 +105,19 @@ docs/
 
 ## Current implementation status
 
-The current feature branch contains the identity and creator foundation, shared catalogue schema, creator application review, creator membership controls, creator product management, restricted platform-admin backend/dashboard, and member profile/saved-product/notification experience.
+The mainline contains the merged PR #1–#27 implementation. This includes identity and creator foundations, the shared catalogue, creator application review and membership controls, creator product management, restricted platform administration, member profiles/bookmarks/notifications, creator directory/profile pages, and the storefront cart.
 
-The verified local CI scope includes frontend tests/build, a clean local Supabase migration reset, pgTAP authorization tests, Storage HTTP ownership tests, and signed-in member HTTP integration. See the [release-readiness assessment](docs/operations/release-readiness.md) for the verified commit and remaining gates.
+Commerce foundation work is also present: migrations and database tests cover cart/order records, order-item snapshots, stock reservations, payment-evidence records, webhook-event custody, fulfilment/refund records, digital entitlements, financial-ledger foundations, production handoffs, payout records, provider-charge allocation, and transactional pickup reservation/expiry. Signed-in cart commands and pickup reservation concurrency/expiry have runtime coverage. These are implementation foundations—not evidence that every end-to-end commerce workflow is complete.
 
-**This is not a complete commerce launch.** Cart and checkout, orders, fulfilment, refunds, commissions, earnings ledger, payouts, external notification delivery, production hosting, monitoring and recovery rehearsal are not approved or validated for production. Saved products are bookmarks, not orders or cart entries.
+**Checkout and live commerce remain inactive.** The current cart UI explicitly disables checkout. Payment-attempt and webhook tables are dormant evidence structures; the repository currently has no payment-provider Edge Function or complete payment/webhook-to-order workflow. Financial and payout schema foundations do not establish that creator earnings are being posted or payouts executed. See the [implementation gap assessment](docs/operations/implementation-gap-assessment.md) and [release-readiness assessment](docs/operations/release-readiness.md).
 
-No production deployment, hosted Supabase migration/write, DNS change, live payment, checkout or payout activation is authorized. PR #1 remains draft and unmerged pending review and separate approval.
+The latest verified main commit is `4869950fad8280698c87815db3215f3f61cf6204` (PR #27). Mainline CI run [52060492400](https://github.com/jacqmurithi-ux/Kreativepod/actions/runs/52060492400) completed successfully, and GitHub Pages deployment [52060492606](https://github.com/jacqmurithi-ux/Kreativepod/actions/runs/52060492606) completed successfully at https://jacqmurithi-ux.github.io/Kreativepod/. The deployment publishes the static frontend only; it does not apply hosted migrations or deploy Edge Functions.
+
+Hosted Supabase Auth/SMTP, Storage configuration, backup/PITR, network restrictions, secrets, production monitoring and hosted restore remain separately unverified. No Timau Union FC resources are in scope. No live payment capture, refund, production fulfilment, earning posting or payout transfer is enabled by this repository update.
 
 ## Release and recovery documentation
+
+- [Implementation gap assessment](docs/operations/implementation-gap-assessment.md)
 
 - [Architecture decisions](docs/architecture/decisions.md)
 - [Creator revenue model](docs/architecture/creator-revenue-model.md)
