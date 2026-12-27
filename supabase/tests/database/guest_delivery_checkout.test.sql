@@ -1,5 +1,5 @@
 begin;
-select plan(20);
+select plan(22);
 
 select has_table('public','kp_delivery_rate_cards','server-managed delivery rate cards exist');
 select has_table('public','kp_delivery_quotes','delivery quote custody exists');
@@ -54,7 +54,7 @@ select ok((select pg_get_functiondef('public.kp_guest_order_create_delivery(text
   ilike '%rate_snapshot%'),
   'order stores immutable address and rate snapshots');
 select ok((select pg_get_functiondef('public.kp_guest_order_create_delivery(text,uuid,text,text,text,text,text)'::regprocedure)
-  ilike '%quantity_on_hand - quantity_reserved >= v_item.quantity%'
+  ilike '%quantity_on_hand-quantity_reserved>=v_item.quantity%'
   and pg_get_functiondef('public.kp_guest_order_create_delivery(text,uuid,text,text,text,text,text)'::regprocedure)
   ilike '%kp_inventory_reservations%'),
   'delivery order reserves inventory in the same transaction');
