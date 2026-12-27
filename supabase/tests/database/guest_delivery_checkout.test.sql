@@ -1,5 +1,5 @@
 begin;
-select plan(18);
+select plan(20);
 
 select has_table('public','kp_delivery_rate_cards','server-managed delivery rate cards exist');
 select has_table('public','kp_delivery_quotes','delivery quote custody exists');
@@ -54,7 +54,7 @@ select ok((select pg_get_functiondef('public.kp_guest_order_create_delivery(text
   ilike '%rate_snapshot%'),
   'order stores immutable address and rate snapshots');
 select ok((select pg_get_functiondef('public.kp_guest_order_create_delivery(text,uuid,text,text,text,text,text)'::regprocedure)
-  ilike '%quantity_on_hand-quantity_reserved>=v_item.quantity%'
+  ilike '%quantity_on_hand - quantity_reserved >= v_item.quantity%'
   and pg_get_functiondef('public.kp_guest_order_create_delivery(text,uuid,text,text,text,text,text)'::regprocedure)
   ilike '%kp_inventory_reservations%'),
   'delivery order reserves inventory in the same transaction');
@@ -76,5 +76,7 @@ select ok((select pg_get_functiondef('public.kp_guest_order_create_delivery(text
   ilike '%kp_outbox_events%'),
   'delivery order writes audit and outbox evidence');
 
+select ok(exists(select 1 from pg_trigger where tgname='kp_orders_delivery_snapshot_immutable' and tgrelid='public.kp_orders'::regclass and not tgisinternal),'order delivery snapshot is immutable');
+select ok(exists(select 1 from pg_trigger where tgname='kp_delivery_quotes_snapshot_immutable' and tgrelid='public.kp_delivery_quotes'::regclass and not tgisinternal),'delivery quote terms are immutable');
 select * from finish();
 rollback;

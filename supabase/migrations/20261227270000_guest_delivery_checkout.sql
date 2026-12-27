@@ -339,6 +339,48 @@ revoke all on function public.kp_guest_order_create_delivery(text,uuid,text,text
 grant execute on function public.kp_guest_delivery_quote(text,text,text,text,text,text,text) to anon;
 grant execute on function public.kp_guest_order_create_delivery(text,uuid,text,text,text,text,text) to anon;
 
+
+-- Accepted delivery address and tariff evidence cannot be rewritten after placement.
+create or replace function public.kp_guard_order_delivery_snapshot_immutable()
+returns trigger language plpgsql security definer
+set search_path = pg_catalog, public as $
+begin
+  if new.delivery_method is distinct from old.delivery_method
+     or new.delivery_fee_minor is distinct from old.delivery_fee_minor
+     or new.delivery_location_snapshot is distinct from old.delivery_location_snapshot then
+    raise exception 'Order delivery terms and address snapshot are immutable' using errcode = '23514';
+  end if;
+  return new;
+end;
+$;
+revoke all on function public.kp_guard_order_delivery_snapshot_immutable() from public, anon, authenticated;
+create trigger kp_orders_delivery_snapshot_immutable
+before update on public.kp_orders for each row
+execute function public.kp_guard_order_delivery_snapshot_immutable();
+
+create or replace function public.kp_guard_delivery_quote_snapshot_immutable()
+returns trigger language plpgsql security definer
+set search_path = pg_catalog, public as $
+begin
+  if new.cart_id is distinct from old.cart_id
+     or new.guest_token_hash is distinct from old.guest_token_hash
+     or new.rate_card_id is distinct from old.rate_card_id
+     or new.address_snapshot is distinct from old.address_snapshot
+     or new.rate_snapshot is distinct from old.rate_snapshot
+     or new.merchandise_subtotal_minor is distinct from old.merchandise_subtotal_minor
+     or new.delivery_fee_minor is distinct from old.delivery_fee_minor
+     or new.currency is distinct from old.currency
+     or new.expires_at is distinct from old.expires_at then
+    raise exception 'Delivery quote terms are immutable' using errcode = '23514';
+  end if;
+  return new;
+end;
+$;
+revoke all on function public.kp_guard_delivery_quote_snapshot_immutable() from public, anon, authenticated;
+create trigger kp_delivery_quotes_snapshot_immutable
+before update on public.kp_delivery_quotes for each row
+execute function public.kp_guard_delivery_quote_snapshot_immutable();
+
 comment on table public.kp_delivery_rate_cards is
   'Server-managed KES county/town flat delivery tariffs. No tariff is active until explicitly configured.';
 comment on table public.kp_delivery_quotes is
