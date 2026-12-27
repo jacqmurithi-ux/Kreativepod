@@ -44,7 +44,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          container_id="$(docker ps --filter 'ancestor=postgres:17.12' --format '{{{{.ID}}}}' | head -n 1)"
+          container_id="$(docker ps --filter 'ancestor=postgres:17.12' --format '{{.ID}}' | head -n 1)"
           test -n "$container_id" || { echo "::error::PostgreSQL 17.12 disposable service container was not found"; exit 1; }
           docker exec "$container_id" mkdir -p /workspace
           docker cp "$GITHUB_WORKSPACE/." "$container_id:/workspace/"
