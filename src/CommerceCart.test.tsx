@@ -157,6 +157,37 @@ describe('guest order payment status journey', () => {
     expect(mocks.invoke).not.toHaveBeenCalled();
   });
 
+  it('explains an expired unpaid order after secure status refresh', async () => {
+    mocks.invoke.mockResolvedValue({
+      data: {
+        order_status: 'expired',
+        payment_status: 'unpaid',
+        reservation_active: false,
+        reservation_expires_at: '2026-12-27T06:20:00.000Z',
+        attempts: [],
+      },
+      error: null,
+    });
+
+    await renderCart();
+    await enterGuestCredentials();
+    await act(async () => {
+      host.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    const refresh = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Refresh payment status');
+    await act(async () => {
+      refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    expect(host.textContent).toContain('expired');
+    expect(host.textContent).toContain('Inventory reservation: not active');
+    expect(host.textContent).toContain('stock reservation has been released');
+    expect(host.textContent).toContain('Do not start a new payment');
+    expect(host.textContent).toContain('manual reconciliation');
+  });
+
   it('keeps the lookup usable and displays a safe message when status refresh fails', async () => {
     mocks.invoke.mockResolvedValue({ data: null, error: { message: 'function_unavailable' } });
 
