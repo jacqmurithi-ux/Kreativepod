@@ -37,11 +37,11 @@ jobs:
       - name: Check out exact PR head
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
-          ref: \${{ github.event.pull_request.head.sha || github.sha }}
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
       - name: Install PostgreSQL 17 client
         run: |
           sudo apt-get update
-          sudo apt-get install --yes postgresql-client-17
+          sudo apt-get install --yes postgresql-client
       - name: Confirm disposable server identity
         env:
           DATABASE_URL: postgresql://postgres:disposable_ci_only@127.0.0.1:5432/kreativepod_compat
@@ -54,7 +54,7 @@ jobs:
         run: bash scripts/test-hosted-payment-schema-compatibility.sh
       - name: Upload compatibility logs and schema evidence
         if: always()
-        uses: actions/upload-artifact@ea8b0e7ab1b8b5b3a6c6c2f7a4c2e5a6a4d6f7a # v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: pr47-postgres-17-12-compatibility
           path: compatibility-artifacts/
