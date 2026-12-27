@@ -59,6 +59,18 @@ insert into public.products (
    'A published product used to verify immediate creator edits.',
    'physical','published','KES',25000,now());
 
+insert into public.product_media (id, product_id, storage_path, alt_text, is_primary)
+values ('64000000-0000-0000-0000-000000000001',
+  '62000000-0000-0000-0000-000000000001', '61000000-0000-0000-0000-000000000001/62000000-0000-0000-0000-000000000001/live-edit.jpg',
+  'Published product test photo', true);
+
+insert into storage.objects (bucket_id, name)
+values ('kp-product-media-public',
+  '61000000-0000-0000-0000-000000000001/62000000-0000-0000-0000-000000000001/live-edit.jpg');
+
+update public.products set status='published', published_at=now()
+where id='62000000-0000-0000-0000-000000000001';
+
 insert into public.product_variants (id,product_id,name,price_minor,is_active)
 values ('63000000-0000-0000-0000-000000000001',
   '62000000-0000-0000-0000-000000000001','Default',25000,true);
@@ -102,8 +114,8 @@ select is(
    where product_id='62000000-0000-0000-0000-000000000001'
      and creator_id='61000000-0000-0000-0000-000000000001'
 ),
-  8,
-  'product, variant and inventory inserts and updates each create an audit event'
+  9,
+  'product fixture publication and creator product, variant and inventory mutations each create an audit event'
 );
 select ok((select count(*) > 0 from public.creator_product_change_events
   where product_id='62000000-0000-0000-0000-000000000001'),
