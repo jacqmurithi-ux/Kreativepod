@@ -8,7 +8,8 @@ type CartItem = { id: string; product_id: string; variant_id: string; quantity: 
 type Product = { id: string; name: string; currency: string; product_type: 'physical' | 'digital' };
 type CartLine = CartItem & { product: Product; variant: Variant };
 type GuestOrderAttempt = { secret: string; idempotencyKey: string };
-type GuestOrderReceipt = { orderNumber: string; totalMinor: number; accessSecret: string };\ntype DeliveryQuote = { id: string; feeMinor: number; expiresAt: string };
+type GuestOrderReceipt = { orderNumber: string; totalMinor: number; accessSecret: string };
+type DeliveryQuote = { id: string; feeMinor: number; expiresAt: string };
 
 function announceCartChange() {
   window.dispatchEvent(new Event('kp-cart-updated'));
