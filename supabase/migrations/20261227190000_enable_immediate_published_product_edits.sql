@@ -91,7 +91,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $status_guard$
 begin
   if new.status is distinct from old.status
      and not private.is_platform_admin() then
@@ -100,7 +100,7 @@ begin
   end if;
   return new;
 end;
-$;
+$status_guard$;
 revoke all on function private.prevent_creator_product_status_change() from public, anon, authenticated;
 create trigger prevent_creator_product_status_change
   before update of status on public.products
