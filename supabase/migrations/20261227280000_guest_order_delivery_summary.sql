@@ -3,7 +3,12 @@
 
 begin;
 
-create or replace function public.kp_guest_order_lookup(
+-- PostgreSQL cannot change a function's OUT/RETURNS TABLE row type with
+-- CREATE OR REPLACE. Drop the prior signature inside this migration transaction
+-- before recreating it with the delivery-fee column.
+drop function public.kp_guest_order_lookup(text, text);
+
+create function public.kp_guest_order_lookup(
   p_order_number text,
   p_order_access_secret text
 )
