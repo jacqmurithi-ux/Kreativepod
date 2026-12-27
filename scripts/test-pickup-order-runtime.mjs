@@ -294,6 +294,16 @@ try {
 
   // Exercise the real database payment-attempt RPCs with synthetic provider evidence.
   // No Paystack HTTP request or financial transaction is made by this local test.
+  const prematurePaid = await admin.from('kp_orders').update({
+    status: 'paid', payment_status: 'paid',
+  }).eq('id', multiCreatorOrder.order_id);
+  assert(prematurePaid.error,
+    'a privileged direct order update cannot create fulfilment without a verified Paystack attempt');
+  const stillUnpaid = await must(await admin.from('kp_orders').select('status,payment_status')
+    .eq('id', multiCreatorOrder.order_id).single(), 'verify unverified order remains unpaid');
+  assert.equal(stillUnpaid.status, 'pending_payment');
+  assert.equal(stillUnpaid.payment_status, 'unpaid');
+
   const paymentKey = 'paystack-runtime-' + randomUUID();
   const paymentKeyHash = createHash('sha256')
     .update(multiCreatorOrder.order_id + ':' + paymentKey).digest('hex');
