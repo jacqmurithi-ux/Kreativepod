@@ -1,7 +1,7 @@
 -- Behavioral PostgreSQL coverage for verified Paystack processing-charge capture.
 -- All records are synthetic and rolled back; no provider or hosted service is contacted.
 begin;
-select plan(19);
+select plan(20);
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
