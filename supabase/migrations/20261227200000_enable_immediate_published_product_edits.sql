@@ -97,7 +97,7 @@ set search_path = ''
 as $status_guard$
 begin
   if new.status is distinct from old.status
-     and current_user <> 'postgres'
+     and current_user not in ('postgres', 'service_role')
      and not private.is_platform_admin() then
     raise exception 'product publication status is controlled by the moderation workflow'
       using errcode = '42501';
@@ -106,6 +106,9 @@ begin
 end;
 $status_guard$;
 revoke all on function private.prevent_creator_product_status_change() from public, anon, authenticated;
+-- The trusted service-role backend must be able to run controlled publication workflows.
+grant usage on schema private to service_role;
+grant execute on function private.is_platform_admin() to service_role;
 create trigger prevent_creator_product_status_change
   before update of status on public.products
   for each row execute function private.prevent_creator_product_status_change();
