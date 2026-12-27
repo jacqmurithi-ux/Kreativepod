@@ -1,0 +1,28 @@
+import assert from "node:assert/strict";
+
+const base = process.env.SUPABASE_URL;
+const anon = process.env.SUPABASE_ANON_KEY;
+if (!base || !anon) throw new Error("SUPABASE_URL and SUPABASE_ANON_KEY are required");
+const endpoint = `${base}/functions/v1/paystack-payments`;
+
+const options = await fetch(endpoint, { method: "OPTIONS" });
+assert.equal(options.status, 200);
+
+const get = await fetch(endpoint);
+assert.equal(get.status, 405);
+
+for (const body of [
+  { action: "initialize", order_number: "KP-TEST-ORDER", order_access_secret: "a".repeat(64), idempotency_key: "ci-idempotency-key-0001" },
+  { action: "verify", order_number: "KP-TEST-ORDER", order_access_secret: "a".repeat(64), reference: "KP-TESTREF123" },
+  { action: "webhook" },
+]) {
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", apikey: anon, Authorization: `Bearer ${anon}` },
+    body: JSON.stringify(body),
+  });
+  assert.equal(response.status, 503);
+  const payload = await response.json();
+  assert.equal(payload.error, "paystack_test_integration_disabled");
+}
+console.log("Paystack Edge Function safety tests passed: initialization, verification and webhook routes fail closed while disabled.");
