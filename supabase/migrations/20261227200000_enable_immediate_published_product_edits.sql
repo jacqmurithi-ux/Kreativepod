@@ -53,6 +53,10 @@ create policy product_variants_creator_delete
       and p.status in ('draft', 'rejected', 'published')
   ));
 
+-- Column-level grants remain narrow: creators can supply variant IDs,
+-- but reserved stock remains server-controlled.
+grant insert (id) on public.product_variants to authenticated;
+
 -- Published products may receive a new variant and its initial stock row.
 -- Deletion and unrelated inventory management remain outside this policy.
 create policy inventory_creator_published_insert
