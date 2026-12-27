@@ -1,5 +1,5 @@
 begin;
-select plan(18);
+select plan(20);
 
 select has_table('public','kp_member_delivery_quotes','private member delivery quote custody exists');
 select has_function('public','kp_member_delivery_quote',array['text','text','text','text','text','text'],
