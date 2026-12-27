@@ -1,6 +1,6 @@
 -- Immediate published-product edit security and audit regression tests.
 begin;
-select plan(16);
+select plan(18);
 
 select has_table('public', 'creator_product_change_events',
   'creator product change audit table exists');
@@ -26,6 +26,11 @@ select ok(exists (
     and polname='inventory_creator_published_update'
     and polcmd='w'
 ), 'published inventory access is a separate UPDATE-only policy');
+select ok(exists (
+  select 1 from pg_policy where polrelid='public.inventory'::regclass
+    and polname='inventory_creator_published_insert'
+    and polcmd='a'
+), 'published variant stock initialization is a separate INSERT-only policy');
 
 insert into auth.users (
   id, aud, role, email, encrypted_password, email_confirmed_at,
@@ -81,13 +86,24 @@ select lives_ok(
      where variant_id='63000000-0000-0000-0000-000000000001'$q$,
   'owning active creator can update published product on-hand stock'
 );
+select lives_ok(
+  $q$insert into public.product_variants(id,product_id,name,price_minor,is_active)
+     values ('63000000-0000-0000-0000-000000000002',
+       '62000000-0000-0000-0000-000000000001','New Size',27500,true)$q$,
+  'owning active creator can add a variant to a published product'
+);
+select lives_ok(
+  $q$insert into public.inventory(variant_id,quantity_on_hand,quantity_reserved)
+     values ('63000000-0000-0000-0000-000000000002',0,0)$q$,
+  'owning active creator can initialize stock for a new published variant'
+);
 select is(
   (select count(*)::integer from public.creator_product_change_events
    where product_id='62000000-0000-0000-0000-000000000001'
      and creator_id='61000000-0000-0000-0000-000000000001'
      and operation='UPDATE'),
-  3,
-  'product, variant and inventory edits each create an audit event'
+  5,
+  'product, variant and inventory inserts and updates each create an audit event'
 );
 select ok((select count(*) > 0 from public.creator_product_change_events
   where product_id='62000000-0000-0000-0000-000000000001'),
