@@ -87,7 +87,8 @@ export function AddToCartButton({ productId }: { productId: string }) {
 
 const PAYSTACK_CHECKOUT_UI_ENABLED = import.meta.env.VITE_PAYSTACK_CHECKOUT_ENABLED === 'true';
 
-function GuestOrderLookup({ onVerifyPayment }: { onVerifyPayment: (orderNumber: string, secret: string) => void }) {
+function GuestOrderLookup({ onVerifyPayment, onInitializePayment }: { onVerifyPayment: (orderNumber: string, secret: string) => void; onInitializePayment: (orderNumber: string, secret: string, idempotencyKey: string) => void }) {
+  const [paymentIdempotencyKey] = useState(() => createGuestIdempotencyKey());
   const [orderNumber, setOrderNumber] = useState('');
   const [accessSecret, setAccessSecret] = useState('');
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
@@ -122,7 +123,7 @@ function GuestOrderLookup({ onVerifyPayment }: { onVerifyPayment: (orderNumber: 
     {result && <div className="guest-order-lookup-result" aria-live="polite">
       <p><strong>{String(result.order_number)}</strong> · {String(result.status)} · {String(result.payment_status)}</p>
       <p>Total: KES {(Number(result.total_minor) / 100).toFixed(2)}</p>
-      {PAYSTACK_CHECKOUT_UI_ENABLED && result.payment_status !== 'paid' && <button className="primary-button" type="button" onClick={() => onVerifyPayment(orderNumber.trim(), accessSecret.trim())}>Verify Paystack payment status</button>}
+      {PAYSTACK_CHECKOUT_UI_ENABLED && result.payment_status !== 'paid' && <><button className="primary-button" type="button" onClick={() => onInitializePayment(orderNumber.trim(), accessSecret.trim(), paymentIdempotencyKey)}>Continue to Paystack test checkout</button><button type="button" onClick={() => onVerifyPayment(orderNumber.trim(), accessSecret.trim())}>Verify Paystack payment status</button></>}
       {Array.isArray(result.items) && result.items.map((item, index) => {
         const line = item as Record<string, unknown>;
         return <p key={index}>{String(line.product_name)} — {String(line.variant_name)} × {String(line.quantity)}</p>;
@@ -422,7 +423,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
         </form></> : <button className="primary-button cart-checkout-disabled" type="button" disabled>Checkout is not yet available</button>}
         <p className="cart-inline-note">Your bag does not reserve inventory. Order placement does not initiate payment, fulfilment or payout.</p>
       </> : <p className="cart-empty">Your bag is empty. Add a product from the marketplace to get started.</p>}
-    <GuestOrderLookup onVerifyPayment={(orderNumber, secret) => void runGuestPaymentAction('verify', orderNumber, secret)} />
+    <GuestOrderLookup onVerifyPayment={(orderNumber, secret) => void runGuestPaymentAction('verify', orderNumber, secret)} onInitializePayment={(orderNumber, secret, key) => void runGuestPaymentAction('initialize', orderNumber, secret, key)} />
     {guestReceipt && <div className="guest-order-receipt" role="status"><h3>Order placed</h3><p>Order reference: <strong>{guestReceipt.orderNumber}</strong></p><p>Total due: <strong>KES {(guestReceipt.totalMinor / 100).toFixed(2)}</strong></p><p>Payment status: <strong>Unpaid</strong></p><p>Save this private order access key. You will need both it and your order reference to look up this order.</p><code>{guestReceipt.accessSecret}</code><button type="button" onClick={() => { void navigator.clipboard?.writeText(guestReceipt.accessSecret); }}>Copy access key</button>{PAYSTACK_CHECKOUT_UI_ENABLED ? <><button className="primary-button" type="button" disabled={paymentBusy} onClick={() => void runGuestPaymentAction('initialize', guestReceipt.orderNumber, guestReceipt.accessSecret, guestReceipt.paymentIdempotencyKey)}>{paymentBusy ? 'Preparing checkout…' : 'Continue to Paystack test checkout'}</button><button type="button" disabled={paymentBusy} onClick={() => void runGuestPaymentAction('verify', guestReceipt.orderNumber, guestReceipt.accessSecret)}>Verify payment status</button></> : <p className="cart-inline-note">Paystack checkout is disabled. This order remains unpaid; no payment can be taken.</p>}</div>}
     {paymentMessage && <p className="form-feedback" role="status">{paymentMessage}</p>}
     {message && <p className="form-feedback" role="status">{message}</p>}
