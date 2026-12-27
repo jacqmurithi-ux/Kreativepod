@@ -426,6 +426,8 @@ try {
     p_request_id: preparingRequestId,
     p_dispatch_reference: null,
   }), 'creator advances paid fulfilment to preparing');
+  assert.equal(preparing[0].result_fulfilment_id, creatorFulfilmentRows[0].id,
+    'transition RPC returns its result id without colliding with table column names');
   assert.equal(preparing[0].fulfilment_status, 'preparing');
   const preparingReplay = await must(await creator.client.rpc('kp_creator_fulfilment_transition', {
     p_fulfilment_id: creatorFulfilmentRows[0].id,
