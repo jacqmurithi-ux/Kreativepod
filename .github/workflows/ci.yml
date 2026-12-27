@@ -147,6 +147,32 @@ jobs:
           done
           if ! kill -0 "$function_pid" 2>/dev/null; then cat /tmp/kp-paystack-function.log; exit 1; fi
           node scripts/test-paystack-disabled.mjs
+      - name: Serve and test dedicated KREATIVE POD Paystack webhook
+        shell: bash
+        run: |
+          eval "$(supabase status -o env)"
+          export SUPABASE_URL="$API_URL"
+          export SUPABASE_ANON_KEY="$ANON_KEY"
+          cat > /tmp/kp-dedicated-webhook.env <<EOF
+          SUPABASE_URL=$API_URL
+          SUPABASE_ANON_KEY=$ANON_KEY
+          SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY
+          KREATIVE_POD_PAYSTACK_WEBHOOK_ENABLED=true
+          PAYSTACK_MODE=test
+          PAYSTACK_SECRET_KEY=sk_test_ci_only
+          PAYSTACK_WEBHOOK_SECRET=whsec_kp_webhook_ci_secret
+          EOF
+          supabase functions serve kreative-pod-paystack-webhook --env-file /tmp/kp-dedicated-webhook.env --no-verify-jwt > /tmp/kp-dedicated-webhook.log 2>&1 &
+          function_pid=$!
+          trap 'kill "$function_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            http_code=$(curl --silent -o /dev/null -w "%{http_code}" "$API_URL/functions/v1/kreative-pod-paystack-webhook" || true)
+            if [ "$http_code" = "405" ]; then break; fi
+            if ! kill -0 "$function_pid" 2>/dev/null; then cat /tmp/kp-dedicated-webhook.log; exit 1; fi
+            sleep 2
+          done
+          if ! kill -0 "$function_pid" 2>/dev/null; then cat /tmp/kp-dedicated-webhook.log; exit 1; fi
+          node scripts/test-kreative-pod-paystack-webhook.mjs
       - name: Run signed-in member HTTP integration tests
         shell: bash
         run: |

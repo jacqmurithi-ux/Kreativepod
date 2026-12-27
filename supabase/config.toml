@@ -25,3 +25,8 @@ enable_signup = true
 [functions.paystack-payments]
 # Public webhook delivery is signature-authenticated inside the function; user actions validate JWTs there.
 verify_jwt = false
+
+[functions.kreative-pod-paystack-webhook]
+# Dedicated KREATIVE POD endpoint. It is disabled until explicitly configured;
+# Paystack signature validation is performed inside the function.
+verify_jwt = false
