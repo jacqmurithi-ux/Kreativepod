@@ -403,3 +403,14 @@ h1,h2,h3{line-height:1.15}
   .site-footer{padding:30px var(--gap)}
 }
 @media(max-width:390px){.marketplace-grid{grid-template-columns:1fr}}
+
+/* Guest delivery quote and address capture */
+.guest-order-form{display:grid;gap:12px;max-width:620px;margin:24px 0;padding:22px;border:1px solid var(--line);border-radius:var(--radius);background:var(--soft)}
+.guest-order-form h3{margin:0;font-size:1.15rem}
+.guest-order-form>p{margin:0}
+.guest-order-form label{display:grid;gap:6px;font-size:.85rem;font-weight:700}
+.guest-order-form input,.guest-order-form textarea{width:100%;min-width:0;padding:11px 12px;border:1px solid var(--line);border-radius:6px;background:#fff;color:var(--ink);font:inherit}
+.guest-order-form textarea{min-height:80px;resize:vertical}
+.delivery-quote-summary{display:grid;gap:8px;padding:14px;background:#fff;border:1px solid var(--line);border-radius:var(--radius)}
+.delivery-quote-summary p{margin:0}
+.delivery-quote-summary small{color:var(--muted)}
