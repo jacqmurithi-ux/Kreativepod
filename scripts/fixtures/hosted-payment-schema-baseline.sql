@@ -44,6 +44,7 @@ create table public.inventory(
   constraint inventory_check check(quantity_reserved>=0 and quantity_reserved<=quantity_on_hand)
 );
 alter table public.inventory enable row level security;
+grant select on public.inventory to anon, authenticated;
 create policy inventory_creator_manage on public.inventory
   for all to authenticated
   using (exists (
