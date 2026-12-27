@@ -133,9 +133,18 @@ Deno.serve(async (req) => {
       results.push({ product_id: product.id, outcome: "failed", error: "public_copy_failed" });
       continue;
     }
-    await audit(admin, { actor_user_id: userData.user.id, product_id: product.id,
-      source_bucket: SOURCE_BUCKET, source_path: path, destination_bucket: PUBLIC_BUCKET, destination_path: path,
-      content_type: type, byte_size: bytes.byteLength, sha256: digest, outcome: "copied" });
+    try {
+      await audit(admin, { actor_user_id: userData.user.id, product_id: product.id,
+        source_bucket: SOURCE_BUCKET, source_path: path, destination_bucket: PUBLIC_BUCKET, destination_path: path,
+        content_type: type, byte_size: bytes.byteLength, sha256: digest, outcome: "copied" });
+    } catch {
+      // Do not leave an un-audited public copy behind if the ledger write fails.
+      const cleanup = await destination.remove([path]);
+      return response({
+        error: cleanup.error ? "audit_write_and_cleanup_failed" : "audit_write_failed",
+        product_id: product.id,
+      }, 500);
+    }
     results.push({ product_id: product.id, outcome: "copied", sha256: digest, byte_size: bytes.byteLength });
   }
   return response({ processed: results.length, results });
