@@ -221,6 +221,23 @@ export default function CreatorPortal() {
     if (!error) await loadPortal();
   }
 
+  async function publishProductImages(productIds: string[]) {
+    if (!supabase || !isAdmin || productIds.length === 0) return 0;
+    const { data, error } = await supabase.functions.invoke('admin-publish-product-media', {
+      body: { product_ids: productIds },
+    });
+    if (error) throw error;
+    const results = Array.isArray(data?.results) ? data.results : [];
+    const failures = results.filter((result: { outcome?: string }) =>
+      !['copied', 'already_present'].includes(result.outcome ?? ''),
+    );
+    if (failures.length || results.length !== productIds.length) {
+      const detail = failures.map((result: { error?: string }) => result.error ?? 'publication_failed').join(', ');
+      throw new Error(detail || 'The publication function did not process every eligible product.');
+    }
+    return results.length;
+  }
+
   async function decideProduct(product: ReviewProduct, approveProduct: boolean) {
     if (!supabase || !isAdmin) return;
     const reason = (productReviewReasons[product.id] ?? '').trim();
@@ -228,70 +245,46 @@ export default function CreatorPortal() {
       setMessage('Enter a rejection reason of at least 5 characters.');
       return;
     }
-    setMessage(approveProduct ? 'Preparing approved product photos…' : 'Rejecting product…');
-    const publishedPaths: string[] = [];
-    if (approveProduct) {
-      const { data: rows, error: rowsError } = await supabase.from('product_media')
-        .select('storage_path,is_primary').eq('product_id', product.id);
-      if (rowsError || !rows?.some(row => row.is_primary)) {
-        setMessage(rowsError?.message ?? 'A primary product photo is required before publication.');
-        return;
-      }
-      for (const row of rows) {
-        const { data: signed, error: signedError } = await supabase.storage.from(MEDIA_BUCKET).createSignedUrl(row.storage_path, 300);
-        if (signedError || !signed?.signedUrl) {
-          await supabase.storage.from('kp-product-media-public').remove(publishedPaths);
-          setMessage(signedError?.message ?? 'Could not read a private product photo.');
-          return;
-        }
-        const response = await fetch(signed.signedUrl);
-        if (!response.ok) {
-          await supabase.storage.from('kp-product-media-public').remove(publishedPaths);
-          setMessage('Could not prepare a product photo for public display.');
-          return;
-        }
-        const blob = await response.blob();
-        const { error: uploadError } = await supabase.storage.from('kp-product-media-public')
-          .upload(row.storage_path, blob, { contentType: blob.type || 'image/jpeg', upsert: true });
-        if (uploadError) {
-          await supabase.storage.from('kp-product-media-public').remove(publishedPaths);
-          setMessage(uploadError.message);
-          return;
-        }
-        publishedPaths.push(row.storage_path);
-      }
-    }
+    setMessage(approveProduct ? 'Approving product, then publishing its approved photo…' : 'Rejecting product…');
     const { error } = await supabase.rpc('admin_review_product', {
       p_product_id: product.id, approve: approveProduct, reason: approveProduct ? null : reason,
     });
-    if (error && publishedPaths.length) await supabase.storage.from('kp-product-media-public').remove(publishedPaths);
-    setMessage(error ? error.message : approveProduct
-      ? `Approved ${product.name}. Product photos are now publicly available; checkout remains disabled.`
-      : `Rejected ${product.name}. The creator has received your feedback.`);
+    if (error) {
+      setMessage(error.message);
+    } else if (approveProduct) {
+      try {
+        const copied = await publishProductImages([product.id]);
+        setMessage(`Approved ${product.name}. ${copied} product photo(s) are publicly available; publication was audited. Checkout remains disabled.`);
+      } catch (publicationError) {
+        const detail = publicationError instanceof Error ? publicationError.message : 'Unknown publication error';
+        setMessage(`Product approved, but public photo publication needs retry: ${detail}. Use “Prepare existing product photos” to retry safely.`);
+      }
+    } else {
+      setMessage(`Rejected ${product.name}. The creator has received your feedback.`);
+    }
     if (!error) await loadPortal();
   }
 
   async function publishExistingProductImages() {
     if (!supabase || !isAdmin) return;
     setMessage('Preparing photos for existing published products…');
-    const { data: published, error: productsError } = await supabase.from('products').select('id').eq('status', 'published');
+    const { data: published, error: productsError } = await supabase.from('products')
+      .select('id').eq('status', 'published');
     if (productsError) { setMessage(productsError.message); return; }
     const productIds = (published ?? []).map(row => row.id);
     if (!productIds.length) { setMessage('There are no published products to update.'); return; }
-    const { data: rows, error: mediaError } = await supabase.from('product_media').select('storage_path').in('product_id', productIds);
+    const { data: primaryRows, error: mediaError } = await supabase.from('product_media')
+      .select('product_id').in('product_id', productIds).eq('is_primary', true);
     if (mediaError) { setMessage(mediaError.message); return; }
-    let copied = 0;
-    for (const row of rows ?? []) {
-      const { data: signed, error: signedError } = await supabase.storage.from(MEDIA_BUCKET).createSignedUrl(row.storage_path, 300);
-      if (signedError || !signed?.signedUrl) { setMessage(signedError?.message ?? 'Could not read an existing product photo.'); return; }
-      const response = await fetch(signed.signedUrl);
-      if (!response.ok) { setMessage('Could not read an existing product photo.'); return; }
-      const blob = await response.blob();
-      const { error: uploadError } = await supabase.storage.from('kp-product-media-public').upload(row.storage_path, blob, { contentType: blob.type || 'image/jpeg', upsert: true });
-      if (uploadError) { setMessage(uploadError.message); return; }
-      copied += 1;
+    const eligibleIds = [...new Set((primaryRows ?? []).map(row => row.product_id))];
+    if (!eligibleIds.length) { setMessage('No published products with a primary photo were found.'); return; }
+    try {
+      const copied = await publishProductImages(eligibleIds);
+      setMessage(`Published or verified ${copied} existing product photo(s). Every result was audited; private originals remain unchanged.`);
+    } catch (publicationError) {
+      const detail = publicationError instanceof Error ? publicationError.message : 'Unknown publication error';
+      setMessage(`Some product photos still need attention: ${detail}. Existing public objects were not overwritten.`);
     }
-    setMessage(copied ? `Published ${copied} existing product photo copies. Private originals remain unchanged.` : 'No product photos were found on existing published products.');
   }
 
   async function changeCreatorAccess(creator: CreatorSummary) {
