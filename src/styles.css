@@ -311,3 +311,96 @@ img.creator-avatar{display:block}
 @media(max-width:520px){.creator-profile-thumbnails{gap:8px}.creator-profile-thumbnails span,.creator-profile-thumbnails strong{padding:6px;font-size:9px}}
 
 .product-thumb-empty{display:grid;place-items:center;aspect-ratio:1;background:#eeece5;color:#85867d;font-size:10px;padding:8px;text-align:center}
+
+
+/* Original artist-marketplace visual system — adapted to KREATIVE POD components. */
+@import url('https://fonts.googleapis.com/css2?family=Nunito+Sans:wght@400;500;600;700;800;900&display=swap');
+:root{
+  --bg:#fff;--soft:#f2f2f6;--ink:#1d1b26;--muted:#625f70;--line:#dedee5;
+  --accent:#c7245a;--accent-dark:#a11a47;--radius:8px;--gap:clamp(12px,2vw,24px);
+  --paper:var(--bg);--orange:var(--accent);
+  color:var(--ink);background:var(--bg);font-family:"Nunito Sans",system-ui,sans-serif;
+}
+body{background:var(--bg);color:var(--ink);font:16px/1.5 "Nunito Sans",system-ui,sans-serif}
+img{max-width:100%}
+a{color:inherit}
+:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+h1,h2,h3{line-height:1.15}
+.app-shell{background:var(--bg);color:var(--ink)}
+.announcement{background:var(--ink);color:#fff;padding:8px 16px;font:600 .875rem/1.5 "Nunito Sans",sans-serif;letter-spacing:0;text-transform:none}
+.site-header{height:auto;min-height:76px;flex-wrap:wrap;gap:var(--gap);padding:14px max(var(--gap),calc((100vw - 1280px)/2));background:var(--bg);border-bottom:1px solid var(--line)}
+.wordmark{font-size:1.4rem;font-weight:900;letter-spacing:-.05em}
+.wordmark span{color:var(--accent)}
+.main-nav{gap:20px}
+.main-nav a,.sign-in{font:600 .9rem "Nunito Sans",sans-serif}
+.header-actions{gap:16px}
+.cart-button{background:var(--accent);color:#fff;border-radius:999px;padding:10px 18px;font:700 .875rem "Nunito Sans",sans-serif}
+.cart-button:hover{background:var(--accent-dark);text-decoration:none}
+.hero{grid-template-columns:repeat(auto-fit,minmax(min(300px,100%),1fr));gap:var(--gap);min-height:0;margin:24px auto;max-width:1280px;padding:clamp(24px,5vw,64px);background:var(--soft);border-radius:var(--radius)}
+.hero h1,.section-heading h2,.creator-callout h2{font-size:clamp(2rem,5vw,3.25rem);line-height:1.08;letter-spacing:-.045em}
+.hero h1 em,.section-heading h2 em,.creator-callout h2 em{font-family:"Nunito Sans",sans-serif;font-weight:800;color:var(--accent)}
+.eyebrow{font:800 .7rem "Nunito Sans",sans-serif;letter-spacing:.12em;color:var(--accent)}
+.hero-description{font-size:1rem;color:var(--muted);line-height:1.7}
+.primary-button,.btn{display:inline-flex;align-items:center;justify-content:center;gap:12px;padding:12px 28px;border:2px solid var(--accent);border-radius:999px;background:var(--accent);color:#fff;font:700 1rem "Nunito Sans",sans-serif;cursor:pointer;text-decoration:none}
+.primary-button:hover,.btn:hover{background:var(--accent-dark);border-color:var(--accent-dark);color:#fff;text-decoration:none}
+.hero-art{height:420px;border-radius:var(--radius);background:var(--soft)}
+.trust-strip{padding:20px var(--gap);gap:clamp(12px,4vw,55px);font:700 .75rem "Nunito Sans",sans-serif;letter-spacing:.04em}
+.trust-strip i{background:var(--accent)}
+.discover-section,.how-section,.creator-access-section,.portal-section{max-width:1280px;margin:0 auto;padding:40px var(--gap)}
+.section-heading{gap:var(--gap)}
+.section-heading h2{font-size:clamp(1.8rem,4vw,2.5rem);margin:10px 0}
+.section-heading>p{font-size:.9rem;color:var(--muted)}
+.search-box{border-radius:999px;background:var(--soft);border:1px solid transparent;padding:0 18px}
+.search-box input{font:inherit}
+.category-section{max-width:1280px;margin:0 auto;padding:24px var(--gap) 40px}
+.category-chip{border-radius:999px;padding:10px 18px;font:600 .9rem "Nunito Sans",sans-serif}
+.category-chip.active,.category-chip:hover{background:var(--accent);border-color:var(--accent)}
+.marketplace-grid{grid-template-columns:repeat(auto-fill,minmax(min(220px,100%),1fr));gap:var(--gap)}
+.marketplace-card{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:#fff;box-shadow:none}
+.marketplace-card:hover{transform:translateY(-2px);box-shadow:0 10px 24px #1d1b2612}
+.marketplace-card-art{height:auto;aspect-ratio:3/4;position:relative;background:var(--soft)}
+.marketplace-card-art img{display:block;width:100%;height:100%;aspect-ratio:3/4;object-fit:cover}
+.marketplace-card:nth-child(n) .marketplace-card-art{background:var(--soft)}
+.marketplace-card-art strong{font-family:"Nunito Sans",sans-serif}
+.marketplace-card-copy{padding:16px}
+.marketplace-card-copy h3{font:800 1rem/1.25 "Nunito Sans",sans-serif}
+.marketplace-creator{font:700 .8rem "Nunito Sans",sans-serif;color:var(--muted);letter-spacing:0}
+.marketplace-description{font-size:.875rem;color:var(--muted)}
+.marketplace-card-foot strong{font:800 1rem "Nunito Sans",sans-serif}
+.save-product-button{border-radius:999px;border-color:var(--line);font:700 .8rem "Nunito Sans",sans-serif}
+.product-details-link,.ask-creator-link{font:700 .85rem "Nunito Sans",sans-serif}
+.creator-callout{margin-top:28px;background:var(--soft);padding:clamp(28px,5vw,64px);gap:var(--gap)}
+.creator-callout h2{margin:0}
+.creator-callout-copy p,.how-grid p{font-size:.95rem;color:var(--muted)}
+.text-link{font:700 .9rem "Nunito Sans",sans-serif;border-color:var(--accent)}
+.how-section{padding-block:48px}
+.how-grid{gap:var(--gap)}
+.how-grid h3{font:800 1.15rem "Nunito Sans",sans-serif}
+.how-grid span{color:var(--accent)}
+.creator-directory-section,.creator-spotlight-section{max-width:1280px;margin:0 auto;padding:40px var(--gap)}
+.creator-directory-card,.creator-spotlight,.access-card,.admin-panel,.creator-panel,.review-card,.application-state{border-radius:var(--radius)}
+.access-card{border-color:var(--line);box-shadow:none}
+.access-card h3,.review-card h4,.portal-form h4{font:800 1.35rem "Nunito Sans",sans-serif}
+.access-card input,.access-card textarea,.review-card input,.review-card textarea,.portal-form input,.portal-form textarea,.portal-form select{border-radius:6px;font:inherit}
+.portal-primary{border-radius:999px;background:var(--accent);font:700 .9rem "Nunito Sans",sans-serif}
+.portal-danger{border-radius:999px}
+.site-footer{background:var(--soft);padding:40px max(var(--gap),calc((100vw - 1280px)/2));gap:var(--gap);font-size:.9rem}
+.site-footer p,.site-footer small{font-size:.875rem;color:var(--muted)}
+.creator-access-section{background:var(--soft)}
+.form-feedback{border-radius:var(--radius)}
+.product-dialog{border-radius:var(--radius)}
+.product-dialog .primary-button{width:100%}
+.member-section{background:var(--soft)}
+.member-card{border-radius:var(--radius);border-color:var(--line)}
+@media(max-width:760px){
+  .site-header{padding:12px var(--gap)}
+  .hero{margin:12px var(--gap);padding:24px;gap:20px}
+  .hero-art{height:300px}
+  .discover-section,.how-section,.creator-access-section,.portal-section{padding:32px var(--gap)}
+  .marketplace-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+  .marketplace-card-art{height:auto;aspect-ratio:3/4}
+  .marketplace-card-copy{padding:10px}
+  .creator-directory-section,.creator-spotlight-section{padding:32px var(--gap)}
+  .site-footer{padding:30px var(--gap)}
+}
+@media(max-width:390px){.marketplace-grid{grid-template-columns:1fr}}
