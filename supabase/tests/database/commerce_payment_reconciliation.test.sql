@@ -54,7 +54,8 @@ select ok((select pg_get_functiondef('public.kp_payment_customer_status(uuid,tex
 
 select ok((select pg_get_functiondef('public.kp_payment_customer_status(uuid,text,text,uuid)'::regprocedure)
   not ilike '%customer_email%'
-  and not ilike '%''guest_access_secret_hash''%'),
+  and pg_get_functiondef('public.kp_payment_customer_status(uuid,text,text,uuid)'::regprocedure)
+  not ilike '%''guest_access_secret_hash''%'),
   'customer status projection does not return contact details or access secrets');
 
 select ok((select pg_get_functiondef('public.kp_inventory_expire_pickup_reservations(integer)'::regprocedure)
