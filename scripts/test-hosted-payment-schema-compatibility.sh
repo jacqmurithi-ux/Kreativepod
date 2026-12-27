@@ -202,6 +202,10 @@ SQL
 
 pg_dump "$DATABASE_URL" --schema-only --no-owner --no-privileges > "$ARTIFACT_DIR/resulting-schema.sql"
 sha256sum "$ROOT/scripts/fixtures/hosted-payment-schema-baseline.sql" \
+  "$ROOT/supabase/migrations/20261227100000_commerce_cart_order_foundation.sql" \
+  "$ROOT/supabase/migrations/20261227103000_commerce_order_items_reservations.sql" \
+  "$ROOT/supabase/migrations/20261227110000_commerce_payment_evidence.sql" \
+  "$ROOT/supabase/migrations/20261227113000_commerce_event_provider_roots.sql" \
   "$ROOT/supabase/migrations/20261227280000_paystack_payment_attempt_workflow.sql" \
   "$ROOT/supabase/migrations/20261227290000_payment_reconciliation_recovery.sql" \
   "$ROOT/supabase/migrations/20261227330000_capture_verified_paystack_processing_charge.sql" \
