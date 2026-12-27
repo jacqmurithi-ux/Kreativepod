@@ -76,6 +76,19 @@ snapshot as (
     'name',e.extname,'version',e.extversion,'schema',n.nspname
   ) order by e.extname),'[]'::jsonb) from pg_extension e
    join pg_namespace n on n.oid=e.extnamespace),
+  'object_privileges', (select coalesce(jsonb_agg(jsonb_build_object(
+    'schema',table_schema,'table',table_name,'grantee',grantee,'privilege',privilege_type,'grantable',is_grantable
+  ) order by table_schema,table_name,grantee,privilege_type),'[]'::jsonb)
+   from information_schema.role_table_grants where table_schema in ('public','private')),
+  'column_privileges', (select coalesce(jsonb_agg(jsonb_build_object(
+    'schema',table_schema,'table',table_name,'column',column_name,'grantee',grantee,'privilege',privilege_type,'grantable',is_grantable
+  ) order by table_schema,table_name,column_name,grantee,privilege_type),'[]'::jsonb)
+   from information_schema.column_privileges where table_schema in ('public','private')),
+  'default_privileges', (select coalesce(jsonb_agg(jsonb_build_object(
+    'owner',pg_get_userbyid(d.defaclrole),'schema',n.nspname,'object_type',d.defaclobjtype,
+    'acl',d.defaclacl::text
+  ) order by pg_get_userbyid(d.defaclrole),n.nspname,d.defaclobjtype),'[]'::jsonb)
+   from pg_default_acl d left join pg_namespace n on n.oid=d.defaclnamespace),
   'migration_history', (select coalesce(jsonb_agg(jsonb_build_object(
     'version',version,'name',name) order by version),'[]'::jsonb)
     from supabase_migrations.schema_migrations)
