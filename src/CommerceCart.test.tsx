@@ -30,6 +30,10 @@ const order = {
   order_number: 'KP-2026-0042',
   status: 'pending_payment',
   payment_status: 'unpaid',
+  currency: 'KES',
+  merchandise_subtotal_minor: 245000,
+  delivery_fee_minor: 0,
+  delivery_method: 'pickup',
   total_minor: 245000,
   items: [{ product_name: 'Sample tee', variant_name: 'Large', quantity: 1, unit_price_minor: 245000, line_total_minor: 245000, currency: 'KES' }],
 };
