@@ -27,6 +27,7 @@ set search_path = pg_catalog, public
 as $$
 declare
   v_order public.kp_orders%rowtype;
+  v_order_id uuid;
   v_secret_hash bytea;
 begin
   if p_user_id is not null then
@@ -34,7 +35,7 @@ begin
       raise exception 'Invalid authenticated order identity' using errcode = '22023';
     end if;
     select * into v_order from public.kp_orders
-      where id = p_order_id and customer_user_id = p_user_id for update;
+      where id = p_order_id and customer_user_id = p_user_id;
   else
     if p_order_id is not null or p_order_number is null
        or p_order_access_secret is null or p_order_access_secret !~ '^[0-9a-f]{64}$' then
@@ -43,12 +44,24 @@ begin
     v_secret_hash := extensions.digest(convert_to(p_order_access_secret, 'UTF8'), 'sha256');
     select * into v_order from public.kp_orders
       where order_number = p_order_number and customer_user_id is null
-        and guest_access_secret_hash = v_secret_hash for update;
+        and guest_access_secret_hash = v_secret_hash;
   end if;
 
   if not found then
     raise exception 'Order was not found or access was denied' using errcode = 'P0002';
   end if;
+
+  -- Match the reservation worker's lock order: reservations first, then the order row.
+  -- This avoids a payment/expiry deadlock and prevents payment against released stock.
+  v_order_id := v_order.id;
+  perform r.id from public.kp_inventory_reservations r
+   where r.order_id = v_order_id and r.status = 'reserved'
+   order by r.id for update;
+  select * into v_order from public.kp_orders where id = v_order_id for update;
+  if not found then
+    raise exception 'Order was not found or access was denied' using errcode = 'P0002';
+  end if;
+
   if v_order.status <> 'pending_payment'
      or v_order.payment_status not in ('unpaid','failed')
      or v_order.currency <> 'KES'
@@ -82,6 +95,7 @@ set search_path = pg_catalog, public
 as $$
 declare
   v_order public.kp_orders%rowtype;
+  v_order_id uuid;
   v_attempt public.kp_payment_attempts%rowtype;
   v_fingerprint text;
   v_reference text;
@@ -91,7 +105,15 @@ begin
     raise exception 'Valid order and hashed idempotency key are required' using errcode = '22023';
   end if;
 
-  select * into v_order from public.kp_orders where id = p_order_id for update;
+  select * into v_order from public.kp_orders where id = p_order_id;
+  if not found then raise exception 'Order is not eligible for payment' using errcode = '23514'; end if;
+  v_order_id := v_order.id;
+
+  -- Serialize against the reservation-expiry worker using its reservation-first lock order.
+  perform r.id from public.kp_inventory_reservations r
+   where r.order_id = v_order_id and r.status = 'reserved'
+   order by r.id for update;
+  select * into v_order from public.kp_orders where id = v_order_id for update;
   if not found or v_order.status <> 'pending_payment'
      or v_order.payment_status not in ('unpaid','failed')
      or v_order.currency <> 'KES' or v_order.total_minor <= 0 then
@@ -216,6 +238,11 @@ begin
   select * into v_attempt from public.kp_payment_attempts
    where provider = 'paystack' and provider_reference = p_provider_reference for update;
   if not found then raise exception 'Payment reference is not recognized' using errcode = 'P0002'; end if;
+  -- Reservation-first lock ordering matches the expiry worker and serializes payment
+  -- acceptance against stock release.
+  perform r.id from public.kp_inventory_reservations r
+   where r.order_id = v_attempt.order_id and r.status = 'reserved'
+   order by r.id for update;
   select * into v_order from public.kp_orders where id = v_attempt.order_id for update;
   v_already_succeeded := v_attempt.status = 'succeeded';
 
