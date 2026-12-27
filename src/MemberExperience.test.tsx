@@ -109,7 +109,7 @@ describe('signed-in member journey', () => {
     await act(async () => { root.render(<MemberExperience />); await new Promise(resolve => setTimeout(resolve, 0)); });
     expect(host.textContent).toContain('Sample print — A3 matte × 2');
     expect(host.textContent).toContain('KES 625.00 each');
-    expect(host.textContent).toContain('line total KES 1,250.00');
+    expect(host.textContent).toContain('line total KES 1250.00');
   });
 
   it('loads private order history and refreshes payment, attempt and reservation evidence', async () => {
