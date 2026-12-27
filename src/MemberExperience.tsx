@@ -5,7 +5,8 @@ type Profile = { id: string; display_name: string; avatar_path: string | null };
 type SavedProduct = { product_id: string; created_at: string };
 type Product = { id: string; name: string; slug: string; description: string; currency: string; base_price_minor: number; product_type: string; creator_id: string };
 type Notice = { id: number; title: string; body: string; created_at: string; read_at: string | null };
-type MemberOrder = { id: string; order_number: string; currency: string; merchandise_subtotal_minor: number; discount_total_minor: number; total_minor: number; delivery_method: string; status: string; payment_status: string; created_at: string; attempts?: Array<{ status: string; provider_reference: string; verified_at: string | null }>; reservation_active?: boolean; reservation_expires_at?: string | null };
+type MemberOrderItem = { id: string; product_name_snapshot: string; variant_name_snapshot: string; quantity: number; unit_price_minor: number; merchandise_total_minor: number; currency: string };
+type MemberOrder = { id: string; order_number: string; currency: string; merchandise_subtotal_minor: number; discount_total_minor: number; total_minor: number; delivery_method: string; status: string; payment_status: string; created_at: string; items?: MemberOrderItem[]; attempts?: Array<{ status: string; provider_reference: string; verified_at: string | null }>; reservation_active?: boolean; reservation_expires_at?: string | null };
 
 export default function MemberExperience() {
   const [loading, setLoading] = useState(true);
@@ -35,7 +36,23 @@ export default function MemberExperience() {
     setProfile(p); setName(p?.display_name ?? '');
     setNotices((noticeResult.data ?? []) as Notice[]);
     if (orderResult.error) setFeedback(orderResult.error.message);
-    setOrders((orderResult.data ?? []) as MemberOrder[]);
+    const orderRows = (orderResult.data ?? []) as MemberOrder[];
+    let orderItems: Array<MemberOrderItem & { order_id: string }> = [];
+    if (orderRows.length) {
+      const itemResult = await supabase.from('kp_order_items')
+        .select('id,order_id,product_name_snapshot,variant_name_snapshot,quantity,unit_price_minor,merchandise_total_minor,currency')
+        .in('order_id', orderRows.map(order => order.id))
+        .order('created_at', { ascending: true });
+      if (itemResult.error) setFeedback('Order item details are temporarily unavailable.');
+      orderItems = (itemResult.data ?? []) as Array<MemberOrderItem & { order_id: string }>;
+    }
+    const itemsByOrder = new Map<string, MemberOrderItem[]>();
+    for (const item of orderItems) {
+      const current = itemsByOrder.get(item.order_id) ?? [];
+      current.push(item);
+      itemsByOrder.set(item.order_id, current);
+    }
+    setOrders(orderRows.map(order => ({ ...order, items: itemsByOrder.get(order.id) ?? [] })));
     const rows = (savedResult.data ?? []) as SavedProduct[];
     if (rows.length) {
       const { data, error } = await supabase.from('products')
@@ -121,6 +138,10 @@ export default function MemberExperience() {
         {orders.length ? <div className="saved-list">{orders.map(order => <article className="saved-item" key={order.id}>
           <div><strong>{order.order_number}</strong><p>{order.delivery_method === 'digital' ? 'Digital' : order.delivery_method === 'delivery' ? 'Delivery' : 'Pickup'} · {new Date(order.created_at).toLocaleString()}</p>
             <small>{order.payment_status.replaceAll('_', ' ')} · {order.status.replaceAll('_', ' ')}</small>
+            {order.items?.length ? <ul className="member-order-items">{order.items.map(item => <li key={item.id}>
+              {item.product_name_snapshot} — {item.variant_name_snapshot} × {item.quantity}
+              <small>{item.currency} {(item.unit_price_minor / 100).toFixed(2)} each · line total {item.currency} {(item.merchandise_total_minor / 100).toFixed(2)}</small>
+            </li>)}</ul> : <small>Item details are not available for this order.</small>}
             {order.status === 'expired' && order.payment_status !== 'paid' && <p className="form-feedback" role="status">This order expired and its stock reservation was released. Do not start a new payment. If you already paid, refresh the status and contact support for manual reconciliation.</p>}
             <><button className="portal-quiet-button" type="button" disabled={refreshingOrderId === order.id} onClick={() => void refreshPaymentStatus(order.id)}>{refreshingOrderId === order.id ? 'Refreshing…' : 'Refresh payment status'}</button>
               {order.attempts?.map(attempt => <small key={attempt.provider_reference}>Payment attempt: {attempt.status} · {attempt.provider_reference}{attempt.verified_at ? ' · verified ' + new Date(attempt.verified_at).toLocaleString() : ''}</small>)}
