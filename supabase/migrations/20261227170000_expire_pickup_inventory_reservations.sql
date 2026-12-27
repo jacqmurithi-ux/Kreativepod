@@ -33,6 +33,14 @@ begin
      limit p_batch_size
      for update of r skip locked
   loop
+    -- Serialize expiry work by order. Concurrent workers may have locked
+    -- different reservation rows for the same order; without this transaction
+    -- lock, each can observe the other's still-reserved row and neither will
+    -- mark the now-fully-released order expired.
+    perform pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended(v_reservation.order_id::text, 0)
+    );
+
     update public.inventory
        set quantity_reserved = quantity_reserved - v_reservation.quantity,
            updated_at = clock_timestamp()
