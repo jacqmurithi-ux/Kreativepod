@@ -158,6 +158,10 @@ begin
    where a.order_id = v_order.id and a.status in ('created','pending')
    order by a.created_at desc, a.id desc limit 1 for update;
   if found then
+    if v_attempt.request_fingerprint <> v_fingerprint then
+      raise exception 'Active payment attempt does not match the current order snapshot'
+        using errcode = '23514';
+    end if;
     return query select v_attempt.id, v_attempt.provider_reference, v_attempt.amount_minor,
       v_attempt.currency, v_attempt.status, v_attempt.authorization_url;
     return;
