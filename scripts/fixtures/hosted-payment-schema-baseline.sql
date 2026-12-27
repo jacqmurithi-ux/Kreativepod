@@ -83,6 +83,3 @@ alter table public.kp_order_items
   foreign key(discount_policy_id,creator_id)
   references public.kp_creator_discount_policies(id,creator_id) on delete restrict;
 
--- Hosted audit visibility is administrator-only; no payment browser policies.
-create policy kp_audit_admin_read on public.kp_commerce_audit_events
-  for select to authenticated using ((select private.is_platform_admin()));
