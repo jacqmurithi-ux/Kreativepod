@@ -100,6 +100,10 @@ begin
    where c.guest_token_hash = v_token_hash
      and c.status = 'active'
      and c.expires_at > now()
+     and p.status = 'published'
+     and v.is_active
+     and p.currency = 'KES'
+     and private.is_active_creator(p.creator_id)
    order by ci.created_at, ci.id;
 end;
 $$;
