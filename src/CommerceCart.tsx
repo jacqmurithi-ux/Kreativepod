@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { supabase } from './lib/supabase';
 import { getGuestCartCredential } from './lib/guestCart';
 import { createGuestIdempotencyKey, createGuestSecret } from './lib/guestOrder';
@@ -80,6 +80,50 @@ export function AddToCartButton({ productId }: { productId: string }) {
     </button>
     {message && <p className="cart-inline-note" role="status">{message}</p>}
     <p className="cart-inline-note">Adding to your bag does not reserve stock or place an order.</p>
+  </div>;
+}
+
+
+function GuestOrderLookup() {
+  const [orderNumber, setOrderNumber] = useState('');
+  const [accessSecret, setAccessSecret] = useState('');
+  const [result, setResult] = useState<Record<string, unknown> | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState('');
+
+  async function lookup(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || busy) return;
+    setBusy(true); setMessage(''); setResult(null);
+    const { data, error } = await supabase.rpc('kp_guest_order_lookup', {
+      p_order_number: orderNumber.trim(),
+      p_order_access_secret: accessSecret.trim(),
+    });
+    setBusy(false);
+    const row = Array.isArray(data) ? data[0] : data;
+    if (error || !row) {
+      setMessage('No order matched that reference and access key.');
+      return;
+    }
+    setResult(row as Record<string, unknown>);
+  }
+
+  return <div className="guest-order-lookup">
+    <h3>Look up a guest order</h3>
+    <form onSubmit={event => void lookup(event)}>
+      <label>Order reference<input required value={orderNumber} onChange={event => setOrderNumber(event.target.value)} autoComplete="off" /></label>
+      <label>Private order access key<input required minLength={64} maxLength={64} value={accessSecret} onChange={event => setAccessSecret(event.target.value)} autoComplete="off" /></label>
+      <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Looking up…' : 'Find order'}</button>
+    </form>
+    {message && <p className="form-feedback" role="status">{message}</p>}
+    {result && <div className="guest-order-lookup-result" aria-live="polite">
+      <p><strong>{String(result.order_number)}</strong> · {String(result.status)} · {String(result.payment_status)}</p>
+      <p>Total: KES {(Number(result.total_minor) / 100).toFixed(2)}</p>
+      {Array.isArray(result.items) && result.items.map((item, index) => {
+        const line = item as Record<string, unknown>;
+        return <p key={index}>{String(line.product_name)} — {String(line.variant_name)} × {String(line.quantity)}</p>;
+      })}
+    </div>}
   </div>;
 }
 
@@ -183,7 +227,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
     await load();
   }
 
-  async function placeGuestOrder(event: React.FormEvent<HTMLFormElement>) {
+  async function placeGuestOrder(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || placingOrder || !guestMode) return;
     if (lines.some(line => line.product.product_type !== 'physical')) {
@@ -253,6 +297,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
         </form> : <button className="primary-button cart-checkout-disabled" type="button" disabled>Checkout is not yet available</button>}
         <p className="cart-inline-note">Your bag does not reserve inventory. Order placement does not initiate payment, fulfilment or payout.</p>
       </> : <p className="cart-empty">Your bag is empty. Add a product from the marketplace to get started.</p>}
+    <GuestOrderLookup />
     {guestReceipt && <div className="guest-order-receipt" role="status"><h3>Order placed</h3><p>Order reference: <strong>{guestReceipt.orderNumber}</strong></p><p>Total due: <strong>KES {(guestReceipt.totalMinor / 100).toFixed(2)}</strong></p><p>Payment status: <strong>Unpaid</strong></p><p>Save this private order access key. You will need both it and your order reference to look up this order.</p><code>{guestReceipt.accessSecret}</code><button type="button" onClick={() => { void navigator.clipboard?.writeText(guestReceipt.accessSecret); }}>Copy access key</button></div>}
     {message && <p className="form-feedback" role="status">{message}</p>}
   </section>;
