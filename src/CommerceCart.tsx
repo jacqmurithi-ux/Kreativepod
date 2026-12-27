@@ -118,7 +118,6 @@ function GuestOrderLookup({ onVerifyPayment }: { onVerifyPayment: (orderNumber: 
       <label>Private order access key<input required minLength={64} maxLength={64} value={accessSecret} onChange={event => setAccessSecret(event.target.value)} autoComplete="off" /></label>
       <button className="primary-button" type="submit" disabled={busy}>{busy ? 'Looking up…' : 'Find order'}</button>
     </form>
-    {paymentMessage && <p className="form-feedback" role="status">{paymentMessage}</p>}
     {message && <p className="form-feedback" role="status">{message}</p>}
     {result && <div className="guest-order-lookup-result" aria-live="polite">
       <p><strong>{String(result.order_number)}</strong> · {String(result.status)} · {String(result.payment_status)}</p>
@@ -342,6 +341,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
       orderNumber: row.order_number,
       totalMinor: Number(row.total_minor),
       accessSecret: row.order_access_secret || attempt.secret,
+      paymentIdempotencyKey: createGuestIdempotencyKey(),
     });
     setDeliveryAttempt(null);
     setDeliveryQuote(null);
@@ -424,6 +424,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
       </> : <p className="cart-empty">Your bag is empty. Add a product from the marketplace to get started.</p>}
     <GuestOrderLookup onVerifyPayment={(orderNumber, secret) => void runGuestPaymentAction('verify', orderNumber, secret)} />
     {guestReceipt && <div className="guest-order-receipt" role="status"><h3>Order placed</h3><p>Order reference: <strong>{guestReceipt.orderNumber}</strong></p><p>Total due: <strong>KES {(guestReceipt.totalMinor / 100).toFixed(2)}</strong></p><p>Payment status: <strong>Unpaid</strong></p><p>Save this private order access key. You will need both it and your order reference to look up this order.</p><code>{guestReceipt.accessSecret}</code><button type="button" onClick={() => { void navigator.clipboard?.writeText(guestReceipt.accessSecret); }}>Copy access key</button>{PAYSTACK_CHECKOUT_UI_ENABLED ? <><button className="primary-button" type="button" disabled={paymentBusy} onClick={() => void runGuestPaymentAction('initialize', guestReceipt.orderNumber, guestReceipt.accessSecret, guestReceipt.paymentIdempotencyKey)}>{paymentBusy ? 'Preparing checkout…' : 'Continue to Paystack test checkout'}</button><button type="button" disabled={paymentBusy} onClick={() => void runGuestPaymentAction('verify', guestReceipt.orderNumber, guestReceipt.accessSecret)}>Verify payment status</button></> : <p className="cart-inline-note">Paystack checkout is disabled. This order remains unpaid; no payment can be taken.</p>}</div>}
+    {paymentMessage && <p className="form-feedback" role="status">{paymentMessage}</p>}
     {message && <p className="form-feedback" role="status">{message}</p>}
   </section>;
 }
