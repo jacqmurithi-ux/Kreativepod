@@ -38,23 +38,20 @@ jobs:
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+      - name: Confirm disposable server identity
+        env:
+          DATABASE_URL: postgresql://postgres:disposable_ci_only@127.0.0.1:5432/kreativepod_compat
+        run: |
+          psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "select version(), current_database(), inet_server_addr();"
       - name: Apply PR47 migrations and verify hosted-schema compatibility
         env:
           DATABASE_URL: postgresql://postgres:disposable_ci_only@127.0.0.1:5432/kreativepod_compat
-        shell: bash
-        run: |
-          set -euo pipefail
-          container_id="$(docker ps --filter 'ancestor=postgres:17.12' --format '{{.ID}}' | head -n 1)"
-          test -n "$container_id" || { echo "::error::PostgreSQL 17.12 disposable service container was not found"; exit 1; }
-          docker exec "$container_id" mkdir -p /workspace
-          docker cp "$GITHUB_WORKSPACE/." "$container_id:/workspace/"
-          docker exec "$container_id" bash -lc '
-            export DATABASE_URL="postgresql://postgres:disposable_ci_only@127.0.0.1:5432/kreativepod_compat"
-            export ARTIFACT_DIR=/workspace/compatibility-artifacts
-            bash /workspace/scripts/test-hosted-payment-schema-compatibility.sh
-          '
-          mkdir -p compatibility-artifacts
-          docker cp "$container_id:/workspace/compatibility-artifacts/." compatibility-artifacts/
+          ARTIFACT_DIR: compatibility-artifacts
+        run: bash scripts/test-hosted-payment-schema-compatibility.sh
       - name: Upload compatibility logs and schema evidence
         if: always()
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
