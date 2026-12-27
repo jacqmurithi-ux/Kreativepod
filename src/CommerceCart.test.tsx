@@ -30,6 +30,10 @@ const order = {
   order_number: 'KP-2026-0042',
   status: 'pending_payment',
   payment_status: 'unpaid',
+  currency: 'KES',
+  merchandise_subtotal_minor: 245000,
+  delivery_fee_minor: 0,
+  delivery_method: 'pickup',
   total_minor: 245000,
   items: [{ product_name: 'Sample tee', variant_name: 'Large', quantity: 1, unit_price_minor: 245000, line_total_minor: 245000, currency: 'KES' }],
 };
@@ -138,6 +142,36 @@ describe('guest order payment status journey', () => {
     expect(host.textContent).not.toContain('must-not-render@example.test');
     expect(host.textContent).not.toContain('must-not-render-secret');
     expect(host.textContent).not.toContain('must-not-render');
+  });
+
+  it('shows the immutable delivery charge and method without exposing the private address', async () => {
+    mocks.rpc.mockImplementation(async (name: string) => {
+      if (name === 'kp_guest_cart_get') return { data: [], error: null };
+      if (name === 'kp_guest_order_lookup') return { data: [{
+        ...order,
+        currency: 'KES',
+        merchandise_subtotal_minor: 245000,
+        delivery_fee_minor: 35000,
+        total_minor: 280000,
+        delivery_method: 'delivery',
+        delivery_location_snapshot: { address: { address_text: 'PRIVATE STREET 123', phone: '+254700000000' } },
+      }], error: null };
+      return { data: null, error: null };
+    });
+
+    await renderCart();
+    await enterGuestCredentials();
+    await act(async () => {
+      host.querySelector('form')?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    expect(host.textContent).toContain('Delivery method: Delivery');
+    expect(host.textContent).toContain('Merchandise subtotal: KES 2450.00');
+    expect(host.textContent).toContain('Delivery fee: KES 350.00');
+    expect(host.textContent).toContain('Total: KES 2800.00');
+    expect(host.textContent).not.toContain('PRIVATE STREET 123');
+    expect(host.textContent).not.toContain('+254700000000');
   });
 
   it('does not request payment status when the guest order reference and access key do not match', async () => {
