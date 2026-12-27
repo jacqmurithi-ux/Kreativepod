@@ -1,6 +1,6 @@
 -- Immediate published-product edit security and audit regression tests.
 begin;
-select plan(19);
+select plan(20);
 
 select has_table('public', 'creator_product_change_events',
   'creator product change audit table exists');
@@ -105,8 +105,8 @@ select lives_ok(
   'owning active creator can add a variant to a published product'
 );
 select lives_ok(
-  $q$insert into public.inventory(variant_id,quantity_on_hand,quantity_reserved)
-     values ('63000000-0000-0000-0000-000000000002',0,0)$q$,
+  $q$insert into public.inventory(variant_id,quantity_on_hand)
+     values ('63000000-0000-0000-0000-000000000002',0)$q$,
   'owning active creator can initialize stock for a new published variant'
 );
 select is(
@@ -127,14 +127,16 @@ select set_config('request.jwt.claims',
   '{"sub":"61000000-0000-0000-0000-000000000002","role":"authenticated"}',true);
 set local role authenticated;
 
+select lives_ok(
+  $q$update public.products set name='Unauthorized Change'
+     where id='62000000-0000-0000-0000-000000000001'$q$,
+  'a different creator update is safely filtered by row-level security'
+);
 select is(
-  (with changed as (
-    update public.products set name='Unauthorized Change'
-    where id='62000000-0000-0000-0000-000000000001'
-    returning id
-  ) select count(*)::integer from changed),
+  (select count(*)::integer from public.products
+   where id='62000000-0000-0000-0000-000000000001' and name='Unauthorized Change'),
   0,
-  'a different creator cannot update another creator published product'
+  'a different creator cannot change another creator published product'
 );
 select is(
   (select count(*)::integer from public.creator_product_change_events
