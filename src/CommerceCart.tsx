@@ -118,7 +118,7 @@ function GuestOrderLookup({ onVerifyPayment, onInitializePayment, onRefreshStatu
     const status = await onRefreshStatus(orderNumber.trim(), accessSecret.trim());
     setBusy(false);
     if (!status) { setMessage("Payment status could not be refreshed. Try again shortly."); return; }
-    setResult(current => current ? { ...current, ...status } : status);
+    setResult(current => current ? { ...current, ...status, status: status.order_status ?? current.status } : status);
   }
 
   return <div className="guest-order-lookup">
@@ -132,7 +132,8 @@ function GuestOrderLookup({ onVerifyPayment, onInitializePayment, onRefreshStatu
     {result && <div className="guest-order-lookup-result" aria-live="polite">
       <p><strong>{String(result.order_number)}</strong> · {String(result.status)} · {String(result.payment_status)}</p>
       <p>Total: KES {(Number(result.total_minor) / 100).toFixed(2)}</p>
-      {PAYSTACK_CHECKOUT_UI_ENABLED && <><button type="button" disabled={busy} onClick={() => void refreshStatus()}>{busy ? "Refreshing…" : "Refresh payment status"}</button>{result.payment_status !== "paid" && <><button className="primary-button" type="button" onClick={() => onInitializePayment(orderNumber.trim(), accessSecret.trim(), paymentIdempotencyKey)}>Continue to Paystack test checkout</button><button type="button" onClick={() => onVerifyPayment(orderNumber.trim(), accessSecret.trim())}>Verify Paystack payment status</button></>}</>}
+      <button type="button" disabled={busy} onClick={() => void refreshStatus()}>{busy ? "Refreshing…" : "Refresh payment status"}</button>
+      {PAYSTACK_CHECKOUT_UI_ENABLED && result.payment_status !== 'paid' && <><button className="primary-button" type="button" onClick={() => onInitializePayment(orderNumber.trim(), accessSecret.trim(), paymentIdempotencyKey)}>Continue to Paystack test checkout</button><button type="button" onClick={() => onVerifyPayment(orderNumber.trim(), accessSecret.trim())}>Verify Paystack payment status</button></>}
       {Array.isArray(result.attempts) && result.attempts.map((attempt, index) => { const item = attempt as Record<string, unknown>; return <p key={index}>Payment attempt: {String(item.status)} · reference {String(item.provider_reference)}{item.verified_at ? " · verified " + new Date(String(item.verified_at)).toLocaleString() : ""}</p>; })}
       {typeof result.reservation_active === "boolean" && <p>Inventory reservation: {result.reservation_active ? "active" : "not active"}{result.reservation_expires_at ? " · expires " + new Date(String(result.reservation_expires_at)).toLocaleString() : ""}</p>}
       {Array.isArray(result.items) && result.items.map((item, index) => {

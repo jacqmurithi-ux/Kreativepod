@@ -11,7 +11,7 @@ const admin = createClient(url, serviceRoleKey, { auth: { autoRefreshToken: fals
 const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
 const password = 'KP-order-' + randomUUID() + '-Aa9!';
 const users = [];
-const ids = { orders: [], carts: [], products: [], creator: null, creators: [], variants: [], publicPhotos: [], paymentAttempts: [] };
+const ids = { orders: [], carts: [], products: [], creator: null, creators: [], variants: [], publicPhotos: [], paymentAttempts: [], webhookEvents: [] };
 
 async function must(result, label) {
   if (result.error) throw new Error(label + ': ' + result.error.message + ' [' + (result.error.code ?? 'no-code') + ']');
@@ -381,6 +381,43 @@ try {
     .eq('event_type', 'commerce.payment.succeeded'), 'read payment success outbox event');
   assert.equal(paymentOutbox.length, 1, 'repeated successful verification does not duplicate the payment outbox event');
 
+  const customerStatusRows = await must(await admin.rpc('kp_payment_customer_status', {
+    p_order_id: multiCreatorOrder.order_id,
+    p_order_number: null,
+    p_order_access_secret: null,
+    p_user_id: memberE.user.id,
+  }), 'read authorized customer payment status');
+  assert.equal(customerStatusRows[0].payment_status, 'paid');
+  assert.equal(customerStatusRows[0].attempts.length, 1, 'customer status exposes the redacted attempt timeline');
+  assert.equal(customerStatusRows[0].attempts[0].provider_reference, paymentAttempt.provider_reference);
+  assert.equal(customerStatusRows[0].reservation_active, true,
+    'payment status separately reports the still-active reservation without fulfilling the order');
+
+  const webhookEventId = 'paystack:charge.success:recovery-' + randomUUID();
+  const webhookRow = await must(await admin.from('kp_payment_webhook_events').insert({
+    provider: 'paystack', provider_event_id: webhookEventId, provider_reference: paymentAttempt.provider_reference,
+    event_type: 'charge.success', payload_hash: createHash('sha256').update(webhookEventId).digest('hex'),
+    signature_valid: true, redacted_payload: { event: 'charge.success', reference: paymentAttempt.provider_reference },
+    processing_status: 'received',
+  }).select('id').single(), 'create synthetic webhook recovery event');
+  ids.webhookEvents.push(webhookRow.id);
+  const claimRace = await Promise.all([
+    admin.rpc('kp_payment_webhook_claim', { p_provider_event_id: webhookEventId, p_stale_after: '2 minutes' }),
+    admin.rpc('kp_payment_webhook_claim', { p_provider_event_id: webhookEventId, p_stale_after: '2 minutes' }),
+  ]);
+  for (const result of claimRace) if (result.error) throw new Error('webhook claim race: ' + result.error.message);
+  assert.equal(claimRace.filter(result => result.data === true).length, 1,
+    'only one concurrent webhook delivery can claim a received event');
+  assert.equal(claimRace.filter(result => result.data === false).length, 1,
+    'a concurrent duplicate cannot steal a fresh processing lease');
+  await must(await admin.from('kp_payment_webhook_events').update({
+    processing_started_at: new Date(Date.now() - 180000).toISOString(),
+  }).eq('id', webhookRow.id), 'age webhook processing lease');
+  const recoveredClaim = await must(await admin.rpc('kp_payment_webhook_claim', {
+    p_provider_event_id: webhookEventId, p_stale_after: '2 minutes',
+  }), 'reclaim stale webhook lease');
+  assert.equal(recoveredClaim, true, 'stale webhook processing lease can be reclaimed safely');
+
   const expiredPaymentKeyHash = createHash('sha256').update(order.order_id + ':expired-payment-attempt').digest('hex');
   const expiredAttempt = await admin.rpc('kp_payment_attempt_create', {
     p_order_id: order.order_id,
@@ -388,8 +425,9 @@ try {
   });
   assert(expiredAttempt.error, 'payment attempt creation rejects an expired order whose inventory reservation was released');
 
-  console.log('PASS: order concurrency, expiry and snapshots plus Paystack attempt creation/resume, KES reconciliation, mismatch rejection, success idempotency, audit and outbox; no provider HTTP or real transaction.');
+  console.log('PASS: order concurrency and expiry plus Paystack attempt creation/resume, KES reconciliation, customer status, webhook claim concurrency and stale recovery, mismatch rejection, idempotency, audit and outbox; no provider HTTP or real transaction.');
 } finally {
+  if (ids.webhookEvents.length) await admin.from('kp_payment_webhook_events').delete().in('id', ids.webhookEvents);
   if (ids.paymentAttempts.length) {
     await admin.from('kp_payment_attempts').delete().in('id', ids.paymentAttempts);
     await admin.from('kp_commerce_audit_events').delete().in('resource_id', ids.paymentAttempts);

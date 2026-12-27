@@ -35,8 +35,7 @@ function serverConfig() {
     PAYSTACK_WEBHOOK_SECRET: Deno.env.get("PAYSTACK_WEBHOOK_SECRET"),
   };
   if (!url || !anonKey || !serviceKey) return null;
-  if (!isPaystackTestMode(env)) return null;
-  return { url, anonKey, serviceKey, env };
+  return { url, anonKey, serviceKey, env, paymentsEnabled: isPaystackTestMode(env) };
 }
 
 function serviceClient(config: NonNullable<ReturnType<typeof serverConfig>>) {
@@ -224,6 +223,7 @@ async function handleWebhook(admin: ReturnType<typeof serviceClient>, req: Reque
   const redacted = redactPaystackWebhook(payload);
   const payloadHash = await sha256Hex(rawBody);
   const providerEventId = `paystack:${redacted.event}:${redacted.transaction_id ?? redacted.reference ?? payloadHash}`;
+  let claimedForProcessing = false;
   const { error: insertError } = await admin.from("kp_payment_webhook_events").insert({
     provider: "paystack",
     provider_event_id: providerEventId,
@@ -232,40 +232,50 @@ async function handleWebhook(admin: ReturnType<typeof serviceClient>, req: Reque
     payload_hash: payloadHash,
     signature_valid: true,
     redacted_payload: redacted,
-    processing_status: redacted.event === "charge.success" ? "processing" : "ignored",
+    processing_status: redacted.event === "charge.success" ? "received" : "ignored",
     processed_at: redacted.event === "charge.success" ? null : new Date().toISOString(),
   });
   if (insertError?.code === "23505") {
-    const { data: prior, error: priorError } = await admin.from("kp_payment_webhook_events")
-      .select("processing_status,received_at").eq("provider", "paystack")
-      .eq("provider_event_id", providerEventId).maybeSingle();
-    if (priorError || !prior) return reply({ error: "webhook_evidence_lookup_failed" }, 500);
-    const staleProcessing = prior.processing_status === "processing" &&
-      Date.now() - Date.parse(prior.received_at) > 120000;
-    if (prior.processing_status !== "failed" && prior.processing_status !== "received" && !staleProcessing) {
-      return reply({ received: true, duplicate: true });
-    }
-    const { error: retryError } = await admin.from("kp_payment_webhook_events").update({
-      processing_status: "processing", failure_code: null, processed_at: null,
-    }).eq("provider", "paystack").eq("provider_event_id", providerEventId);
-    if (retryError) return reply({ error: "webhook_retry_claim_failed" }, 503);
+    const { data: claimed, error: claimError } = await admin.rpc("kp_payment_webhook_claim", {
+      p_provider_event_id: providerEventId,
+      p_stale_after: "2 minutes",
+    });
+    if (claimError) return reply({ error: "webhook_retry_claim_failed" }, 503);
+    if (!claimed) return reply({ received: true, duplicate: true });
+    claimedForProcessing = true;
   } else if (insertError) {
     return reply({ error: "webhook_evidence_write_failed" }, 500);
   }
   if (redacted.event !== "charge.success" || !redacted.reference) {
+    await admin.from("kp_payment_webhook_events").update({
+      processing_status: "ignored", processed_at: new Date().toISOString(), processing_started_at: null,
+    }).eq("provider", "paystack").eq("provider_event_id", providerEventId);
     return reply({ received: true, processed: false });
+  }
+
+  if (redacted.event === "charge.success" && !claimedForProcessing) {
+    const { data: claimed, error: claimError } = await admin.rpc("kp_payment_webhook_claim", {
+      p_provider_event_id: providerEventId,
+      p_stale_after: "2 minutes",
+    });
+    if (claimError) return reply({ error: "webhook_claim_failed" }, 503);
+    if (!claimed) return reply({ received: true, duplicate: true });
+    claimedForProcessing = true;
   }
 
   try {
     const result = await verifyAndApply(admin, redacted.reference);
-    await admin.from("kp_payment_webhook_events").update({
+    const { error: completionError } = await admin.from("kp_payment_webhook_events").update({
       processing_status: "processed",
+      processing_started_at: null,
       processed_at: new Date().toISOString(),
     }).eq("provider", "paystack").eq("provider_event_id", providerEventId);
+    if (completionError) return reply({ error: "webhook_completion_record_failed" }, 503);
     return reply({ received: true, processed: true, payment_status: result?.payment_status ?? null });
   } catch {
     await admin.from("kp_payment_webhook_events").update({
       processing_status: "failed",
+      processing_started_at: null,
       failure_code: "verification_failed",
     }).eq("provider", "paystack").eq("provider_event_id", providerEventId);
     return reply({ error: "webhook_verification_failed" }, 503);
@@ -285,7 +295,10 @@ Deno.serve(async (req) => {
   } catch { return reply({ error: "invalid_json" }, 400); }
 
   const config = serverConfig();
-  if (!config) return reply({ error: "paystack_test_integration_disabled" }, 503);
+  if (!config) return reply({ error: "payment_service_unavailable" }, 503);
+  if (body.action !== "status" && !config.paymentsEnabled) {
+    return reply({ error: "paystack_test_integration_disabled" }, 503);
+  }
   if (!Deno.env.get("PAYSTACK_WEBHOOK_SECRET")?.startsWith("whsec_")) {
     if (body.action === "webhook") return reply({ error: "webhook_signing_secret_missing" }, 503);
   }
@@ -293,6 +306,35 @@ Deno.serve(async (req) => {
   const admin = serviceClient(config);
   try {
     if (body.action === "webhook") return await handleWebhook(admin, req, rawBody);
+    if (body.action === "status") {
+      const authHeader = req.headers.get("Authorization");
+      let userId: string | null = null;
+      if (authHeader?.startsWith("Bearer ")) {
+        const caller = createClient(config.url, config.anonKey, {
+          global: { headers: { Authorization: authHeader } },
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { data } = await caller.auth.getUser();
+        userId = data.user?.id ?? null;
+      }
+      const guest = typeof body.order_number === "string" && typeof body.order_access_secret === "string";
+      if (userId && typeof body.order_id === "string") {
+        const { data, error } = await admin.rpc("kp_payment_customer_status", {
+          p_order_id: body.order_id, p_order_number: null, p_order_access_secret: null, p_user_id: userId,
+        });
+        if (error) throw new Error("order_access_denied");
+        return reply(firstRow(data));
+      }
+      if (!userId && guest) {
+        const { data, error } = await admin.rpc("kp_payment_customer_status", {
+          p_order_id: null, p_order_number: body.order_number,
+          p_order_access_secret: body.order_access_secret, p_user_id: null,
+        });
+        if (error) throw new Error("order_access_denied");
+        return reply(firstRow(data));
+      }
+      throw new Error("order_access_denied");
+    }
     if (body.action === "initialize") {
       const result = await initializePayment(admin, body, req);
       return reply(result);
