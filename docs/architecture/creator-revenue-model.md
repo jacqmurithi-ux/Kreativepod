@@ -12,7 +12,7 @@ KREATIVE POD's proposed revenue model has the following streams:
 |---|---|---|
 | Creator sales service charge | Versioned rate configured by authorized platform administrators; currently proposed at 5% for review, not fixed | Policy proposed; no collection or financial posting active |
 | POD production margin | Transparent, separately disclosed margin only where KREATIVE POD coordinates production | Requires provider quote and margin approval; no production activation |
-| Digital products | Same 5% sales charge; no POD cost means the discounted paid digital sale is the fee base | Digital delivery design only; no access activation |
+| Digital products | Applicable versioned platform sales service charge; no POD cost means the discounted paid digital sale is the fee base | Digital delivery design only; no access activation |
 | Creator subscriptions | Optional future monthly plans | Deferred; no subscription billing |
 | Featured promotion | Optional, clearly labelled paid placements | Deferred; no advertising billing |
 | Delivery | No platform delivery margin; customer and creator/provider arrange delivery and payment outside platform | No delivery charge calculation |
@@ -72,7 +72,7 @@ The margin amount/rate and whether it is charged to the creator or customer rema
 
 ## 4. Digital products
 
-Digital products use the same 5% creator sales service charge; as no POD cost applies, the fee base is the discounted paid digital sale amount.
+Digital products use the applicable versioned creator sales service charge; the rate is adjustable by authorized platform administrators after review. As no POD cost applies, the fee base is the discounted paid digital sale amount.
 
 - Do not impose an additional digital marketplace percentage fee.
 - Digital asset objects must be private; public catalogue responses never expose storage paths or permanent download URLs.
@@ -130,7 +130,7 @@ Every posted ledger transaction must balance by currency. Each financial posting
 - Refund and chargeback records: append-only reversals and adjustments.
 - Payout items: snapshot eligible payout amount, payout-transfer provider charge and net transfer; sales-fee policy snapshots remain on order-item fee entries.
 
-The fee policy must not be stored as a hard-coded UI constant or immutable 5% value. Authorized platform administrators must be able to propose and adjust the rate through protected platform-admin controls. A change requires the configured review/approval process, records actor, reason, prior and new rate, and effective timestamp, and creates a new immutable policy version. The server reads the applicable effective policy and snapshots its version and rate to each order-item platform-fee entry; later changes never rewrite historical entries or retroactively reprice paid orders.
+The platform-admin interface must provide an adjustable creator sales service-fee setting; 5% is only an initial proposal for review, never a fixed or hard-coded rate. Authorized platform administrators must be able to propose and adjust the rate through protected platform-admin controls. The admin screen and its protected write workflow are a tracked implementation gap until delivered and tested. A change requires the configured review/approval process, records actor, reason, prior and new rate, and effective timestamp, and creates a new immutable policy version. The server reads the applicable effective policy and snapshots its version and rate to each order-item platform-fee entry; later changes never rewrite historical entries or retroactively reprice paid orders.
 
 ## 9. Revenue projections
 
