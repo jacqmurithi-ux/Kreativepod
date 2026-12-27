@@ -71,6 +71,28 @@ create policy inventory_creator_manage
       and p.status in ('draft', 'rejected', 'published')
   ));
 
+-- A creator may edit a published listing but cannot publish a draft, unpublish
+-- a listing, or otherwise change its moderation state through direct table updates.
+create or replace function private.prevent_creator_product_status_change()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+begin
+  if new.status is distinct from old.status
+     and not private.is_platform_admin() then
+    raise exception 'product publication status is controlled by the moderation workflow'
+      using errcode = '42501';
+  end if;
+  return new;
+end;
+$;
+revoke all on function private.prevent_creator_product_status_change() from public, anon, authenticated;
+create trigger prevent_creator_product_status_change
+  before update of status on public.products
+  for each row execute function private.prevent_creator_product_status_change();
+
 -- Append-only audit trail for creator changes to product data, variants and stock.
 create table public.creator_product_change_events (
   id bigint generated always as identity primary key,
