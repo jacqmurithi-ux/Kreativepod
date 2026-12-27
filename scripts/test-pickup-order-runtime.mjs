@@ -11,7 +11,7 @@ const admin = createClient(url, serviceRoleKey, { auth: { autoRefreshToken: fals
 const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
 const password = 'KP-order-' + randomUUID() + '-Aa9!';
 const users = [];
-const ids = { orders: [], carts: [], products: [], creator: null, variants: [], publicPhotos: [] };
+const ids = { orders: [], carts: [], products: [], creator: null, creators: [], variants: [], publicPhotos: [] };
 
 async function must(result, label) {
   if (result.error) throw new Error(label + ': ' + result.error.message + ' [' + (result.error.code ?? 'no-code') + ']');
@@ -30,6 +30,7 @@ async function createMember(label) {
 try {
   const creator = await createMember('kp-order-creator');
   ids.creator = creator.user.id;
+  ids.creators.push(creator.user.id);
   await must(await admin.from('creator_memberships').insert({ user_id: creator.user.id, status: 'active' }), 'activate fixture creator');
   await must(await admin.from('creator_profiles').insert({
     user_id: creator.user.id, slug: 'order-fixture-' + suffix, display_name: 'Order Fixture Creator', bio: 'Temporary integration fixture.',
@@ -80,6 +81,33 @@ try {
   if (secondAvailableError || !secondAvailableVariant) throw new Error('create second available variant: ' + (secondAvailableError?.message ?? 'missing variant'));
   ids.variants.push(secondAvailableVariant.id);
   await must(await admin.from('inventory').insert({ variant_id: secondAvailableVariant.id, quantity_on_hand: 1, quantity_reserved: 0 }), 'create second available inventory fixture');
+
+  // A second active creator proves that one customer order can atomically snapshot
+  // catalogue lines owned by distinct creators.
+  const secondCreator = await createMember('kp-order-second-creator');
+  ids.creators.push(secondCreator.user.id);
+  await must(await admin.from('creator_memberships').insert({ user_id: secondCreator.user.id, status: 'active' }), 'activate second fixture creator');
+  await must(await admin.from('creator_profiles').insert({
+    user_id: secondCreator.user.id, slug: 'order-fixture-second-' + suffix,
+    display_name: 'Second Order Fixture Creator', bio: 'Temporary second integration fixture.',
+  }), 'create second fixture creator profile');
+  const { data: secondProduct, error: secondProductError } = await admin.from('products').insert({
+    creator_id: secondCreator.user.id, slug: 'second-creator-stock-' + suffix,
+    name: 'Second creator fixture product', description: 'Temporary second creator product.',
+    product_type: 'physical', status: 'published', published_at: new Date().toISOString(),
+    currency: 'KES', base_price_minor: 25000,
+  }).select('id').single();
+  if (secondProductError || !secondProduct) throw new Error('create second creator product: ' + (secondProductError?.message ?? 'missing product'));
+  ids.products.push(secondProduct.id);
+  const { data: secondCreatorVariant, error: secondCreatorVariantError } = await admin.from('product_variants').insert({
+    product_id: secondProduct.id, sku: 'SECOND-' + suffix, name: 'Second creator unit',
+    price_minor: 25000, is_active: true,
+  }).select('id').single();
+  if (secondCreatorVariantError || !secondCreatorVariant) throw new Error('create second creator variant: ' + (secondCreatorVariantError?.message ?? 'missing variant'));
+  ids.variants.push(secondCreatorVariant.id);
+  await must(await admin.from('inventory').insert({
+    variant_id: secondCreatorVariant.id, quantity_on_hand: 2, quantity_reserved: 0,
+  }), 'create second creator inventory');
 
   const memberA = await createMember('kp-order-member-a');
   const memberB = await createMember('kp-order-member-b');
@@ -216,7 +244,41 @@ try {
     'repeat expiry worker after completion');
   assert.equal(repeatExpiry, 0, 'repeated expiry invocation is idempotent after all rows are released');
 
-  console.log('PASS: last-unit concurrency, idempotent replay, single- and multi-line expiry, competing workers, repeated expiry, and atomic rollback runtime journeys.');
+  // Server-authoritative pricing is re-read at order time, not trusted from the cart UI.
+  const memberE = await createMember('kp-order-multi-creator');
+  await must(await memberE.client.rpc('kp_cart_add_item', {
+    p_product_id: product.id, p_variant_id: variant.id, p_quantity: 1,
+  }), 'add first creator item to multi-creator cart');
+  await must(await memberE.client.rpc('kp_cart_add_item', {
+    p_product_id: secondProduct.id, p_variant_id: secondCreatorVariant.id, p_quantity: 1,
+  }), 'add second creator item to multi-creator cart');
+  await must(await admin.from('product_variants').update({ price_minor: 30000 }).eq('id', variant.id),
+    'change catalogue price after cart add to prove server-side repricing');
+  const multiCreatorRows = await must(await memberE.client.rpc('kp_order_create_pickup', {
+    p_idempotency_key: 'pickup-multi-creator-' + randomUUID(),
+  }), 'create multi-creator pickup order');
+  const multiCreatorOrder = multiCreatorRows[0];
+  ids.orders.push(multiCreatorOrder.order_id);
+  assert.equal(multiCreatorOrder.total_minor, 55000,
+    'order total uses the current server-side price for both creator lines');
+  const snapshotRows = await must(await admin.from('kp_order_items')
+    .select('creator_id,product_id,variant_id,quantity,unit_price_minor,list_subtotal_minor')
+    .eq('order_id', multiCreatorOrder.order_id), 'read multi-creator order snapshots');
+  assert.equal(snapshotRows.length, 2, 'one order contains both creator items');
+  assert.deepEqual(new Set(snapshotRows.map(row => row.creator_id)),
+    new Set([creator.user.id, secondCreator.user.id]),
+    'order snapshots preserve both distinct creator owners');
+  assert(snapshotRows.some(row => row.variant_id === variant.id && row.unit_price_minor === 30000),
+    'snapshot uses repriced authoritative amount rather than stale cart amount');
+  assert(snapshotRows.some(row => row.variant_id === secondCreatorVariant.id && row.unit_price_minor === 25000),
+    'second creator line preserves its own authoritative amount');
+  const snapshotMutation = await admin.from('kp_order_items')
+    .update({ unit_price_minor: 1 }).eq('order_id', multiCreatorOrder.order_id);
+  assert(snapshotMutation.error, 'even service-role update cannot rewrite immutable order-item snapshots');
+  assert.match(snapshotMutation.error.message, /immutable/i,
+    'snapshot mutation fails with the explicit immutability guard');
+
+  console.log('PASS: last-unit concurrency, idempotent replay, atomic rollback, competing expiry workers, multi-creator orders, server-side repricing and immutable snapshots.');
 } finally {
   if (ids.orders.length) {
     await admin.from('kp_inventory_reservations').delete().in('order_id', ids.orders);
@@ -237,8 +299,10 @@ try {
   if (ids.publicPhotos.length) await admin.storage.from('kp-product-media-public').remove(ids.publicPhotos);
   if (ids.products.length) await admin.from('products').delete().in('id', ids.products);
   if (ids.creator) {
-    await admin.from('creator_profiles').delete().eq('user_id', ids.creator);
-    await admin.from('creator_memberships').delete().eq('user_id', ids.creator);
+    for (const creatorId of ids.creators) {
+      await admin.from('creator_profiles').delete().eq('user_id', creatorId);
+      await admin.from('creator_memberships').delete().eq('user_id', creatorId);
+    }
   }
   for (const id of users) await admin.auth.admin.deleteUser(id);
 }
