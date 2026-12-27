@@ -200,12 +200,18 @@ async function verifyAndApply(admin: ReturnType<typeof serviceClient>, reference
   if (transactionId !== null && !/^\d{1,20}$/.test(transactionId)) {
     throw new Error("invalid_provider_transaction_id");
   }
-  const { data, error } = await admin.rpc("kp_payment_attempt_apply_verification", {
+  // Only a safe, non-negative integer from the server-verified response is
+  // accepted as fee evidence. Missing or malformed fees remain NULL (accounting hold).
+  const providerChargeMinor = typeof verified.data.fees === "number" &&
+    Number.isSafeInteger(verified.data.fees) && verified.data.fees >= 0
+    ? verified.data.fees : null;
+  const { data, error } = await admin.rpc("kp_payment_attempt_apply_verification_with_charge", {
     p_provider_reference: reference,
     p_provider_status: verified.data.status,
     p_amount_minor: Number(verified.data.amount),
     p_currency: verified.data.currency,
     p_provider_transaction_id: transactionId,
+    p_provider_charge_minor: providerChargeMinor,
   });
   if (error) throw new Error("payment_verification_apply_failed");
   return firstRow(data);
