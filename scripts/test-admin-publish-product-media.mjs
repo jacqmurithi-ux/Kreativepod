@@ -38,6 +38,16 @@ try{
  const response=await call(admin.token,ids);assert.equal(response.status,200);const body=await response.json(), outcomes=new Map(body.results.map(r=>[r.product_id,r]));
  assert.equal(outcomes.get(good.id)?.outcome,"copied");assert.equal(outcomes.get(same.id)?.outcome,"already_present");assert.equal(outcomes.get(conflict.id)?.error,"destination_conflict");assert.equal(outcomes.get(missing.id)?.error,"source_download_failed");assert.equal(outcomes.get(bad.id)?.error,"invalid_source_path");
  const goodFile=await db.storage.from("kp-product-media-public").download(good.path);if(goodFile.error)throw goodFile.error;assert.equal(sha(Buffer.from(await goodFile.data.arrayBuffer())),sha(png));
+ // Verify the published copy is genuinely public over HTTP, without an API key or session.
+ const encodedGoodPath=good.path.split("/").map(encodeURIComponent).join("/");
+ const publicHttp=await fetch(`${url}/storage/v1/object/public/kp-product-media-public/${encodedGoodPath}`);
+ assert.equal(publicHttp.status,200,"anonymous visitor can fetch the published product image");
+ assert.equal(sha(Buffer.from(await publicHttp.arrayBuffer())),sha(png),"anonymous public response contains the exact published image bytes");
+
+ // The original staging object must remain private to unauthenticated visitors.
+ const privateHttp=await fetch(`${url}/storage/v1/object/kp-product-media/${encodedGoodPath}`);
+ assert([400,401,403,404].includes(privateHttp.status),`anonymous visitor cannot fetch private staging media (received ${privateHttp.status})`);
+
  const conflictFile=await db.storage.from("kp-product-media-public").download(conflict.path);if(conflictFile.error)throw conflictFile.error;assert.equal(sha(Buffer.from(await conflictFile.data.arrayBuffer())),sha(different),"existing destination must remain unchanged");
  const {data:audits,error:auditError}=await db.from("kp_product_media_publication_audit").select("product_id,outcome,sha256,byte_size").in("product_id",ids);if(auditError)throw auditError;const byId=new Map(audits.map(a=>[a.product_id,a]));
  assert.equal(byId.get(good.id)?.outcome,"copied");assert.equal(byId.get(good.id)?.sha256,sha(png));assert.equal(byId.get(same.id)?.outcome,"already_present");
