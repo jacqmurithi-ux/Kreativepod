@@ -2,7 +2,6 @@ import { createClient } from "npm:@supabase/supabase-js@2";
 import {
   extractPaystackProviderChargeMinor,
   isPaystackTestMode,
-  extractPaystackProviderChargeMinor,
   redactPaystackWebhook,
   sha256Hex,
   validatePaystackTransaction,
