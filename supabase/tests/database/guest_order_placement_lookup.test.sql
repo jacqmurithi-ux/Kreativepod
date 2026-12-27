@@ -1,5 +1,5 @@
 begin;
-select plan(16);
+select plan(17);
 
 select has_function('public','kp_guest_order_create_pickup',
   array['text','text','text','text','text','text'],'guest pickup order command exists');
