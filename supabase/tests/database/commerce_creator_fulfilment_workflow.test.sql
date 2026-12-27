@@ -1,5 +1,5 @@
 begin;
-select plan(16);
+select plan(17);
 
 select has_column('public','kp_fulfilments','dispatch_reference',
   'fulfilment records can retain dispatch evidence');
@@ -63,6 +63,11 @@ select ok((select pg_get_functiondef(
   and pg_get_functiondef('private.kp_orders_after_payment_paid()'::regprocedure)
   ilike '%pa.amount_minor = new.total_minor%'),
   'fulfilment requires a successful server-verified Paystack attempt matching the order total');
+
+select ok(pg_get_function_result(
+  'public.kp_creator_fulfilment_transition(uuid,text,uuid,text)'::regprocedure)
+  ilike '%result_fulfilment_id uuid%'),
+  'RPC output name cannot shadow the fulfilment_items.fulfilment_id column');
 
 select ok((select pg_get_functiondef(
   'public.kp_creator_fulfilment_transition(uuid,text,uuid,text)'::regprocedure)
