@@ -280,9 +280,9 @@ begin
    where id = p_fulfilment_id
    returning * into v_fulfilment;
 
-  update public.kp_fulfilment_items
+  update public.kp_fulfilment_items as fi
      set status = p_target_status, updated_at = v_now
-   where fulfilment_id = p_fulfilment_id;
+   where fi.fulfilment_id = p_fulfilment_id;
 
   insert into public.kp_commerce_audit_events(
     actor_user_id, actor_type, action, resource_type, resource_id,
