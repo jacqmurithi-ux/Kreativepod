@@ -124,7 +124,7 @@ begin
   end if;
 
   -- Exact hosted column counts for the payment workflow's eight-table surface.
-  if (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_orders') <> 16
+  if (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_orders') <> 18
      or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_order_items') <> 17
      or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_inventory_reservations') <> 11
      or (select count(*) from information_schema.columns where table_schema='public' and table_name='inventory') <> 4
