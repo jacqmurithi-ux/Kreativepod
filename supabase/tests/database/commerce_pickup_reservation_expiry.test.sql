@@ -41,10 +41,10 @@ select ok((select pg_get_functiondef('public.kp_inventory_expire_pickup_reservat
   'worker marks expired reservations with terminal timestamp');
 
 select ok((select pg_get_functiondef('public.kp_inventory_expire_pickup_reservations(integer)'::regprocedure)
-  ilike '%o.payment_status = ''unpaid''%'
+  ilike '%o.payment_status in (''unpaid'',''failed'')%'
   and pg_get_functiondef('public.kp_inventory_expire_pickup_reservations(integer)'::regprocedure)
-  ilike '%o.delivery_method = ''pickup''%'),
-  'worker releases only unpaid pickup orders');
+  not ilike '%o.delivery_method = ''pickup''%'),
+  'worker releases unpaid or failed pickup and delivery orders');
 
 select ok((select pg_get_functiondef('public.kp_inventory_expire_pickup_reservations(integer)'::regprocedure)
   ilike '%p_batch_size > 500%'

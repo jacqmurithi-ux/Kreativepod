@@ -27,7 +27,7 @@ begin
      where r.status = 'reserved'
        and r.expires_at <= clock_timestamp()
        and o.status = 'pending_payment'
-       and o.payment_status = 'unpaid'
+       and o.payment_status in ('unpaid','failed')
        and o.delivery_method = 'pickup'
      order by r.expires_at, r.id
      limit p_batch_size
@@ -69,7 +69,7 @@ begin
      set status = 'expired', updated_at = clock_timestamp()
    where o.id = any(v_expired_order_ids)
      and o.status = 'pending_payment'
-     and o.payment_status = 'unpaid'
+     and o.payment_status in ('unpaid','failed')
      and not exists (
        select 1 from public.kp_inventory_reservations r
         where r.order_id = o.id and r.status = 'reserved'

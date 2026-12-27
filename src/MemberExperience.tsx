@@ -5,7 +5,7 @@ type Profile = { id: string; display_name: string; avatar_path: string | null };
 type SavedProduct = { product_id: string; created_at: string };
 type Product = { id: string; name: string; slug: string; description: string; currency: string; base_price_minor: number; product_type: string; creator_id: string };
 type Notice = { id: number; title: string; body: string; created_at: string; read_at: string | null };
-type MemberOrder = { id: string; order_number: string; currency: string; merchandise_subtotal_minor: number; discount_total_minor: number; total_minor: number; delivery_method: string; status: string; payment_status: string; created_at: string };
+type MemberOrder = { id: string; order_number: string; currency: string; merchandise_subtotal_minor: number; discount_total_minor: number; total_minor: number; delivery_method: string; status: string; payment_status: string; created_at: string; attempts?: Array<{ status: string; provider_reference: string; verified_at: string | null }>; reservation_active?: boolean; reservation_expires_at?: string | null };
 
 export default function MemberExperience() {
   const [loading, setLoading] = useState(true);
@@ -17,6 +17,7 @@ export default function MemberExperience() {
   const [orders, setOrders] = useState<MemberOrder[]>([]);
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
+  const [refreshingOrderId, setRefreshingOrderId] = useState('');
 
   const load = useCallback(async () => {
     if (!supabase) { setLoading(false); setFeedback('Account services are not configured.'); return; }
@@ -69,6 +70,25 @@ export default function MemberExperience() {
     setFeedback('Product removed from your saved list.');
   }
 
+  async function refreshPaymentStatus(orderId: string) {
+    if (!supabase || refreshingOrderId) return;
+    setRefreshingOrderId(orderId);
+    const { data, error } = await supabase.functions.invoke('paystack-payments', {
+      body: { action: 'status', order_id: orderId },
+    });
+    setRefreshingOrderId('');
+    if (error || !data) { setFeedback('Payment status is unavailable right now. No payment action was taken.'); return; }
+    setOrders(items => items.map(order => order.id === orderId ? {
+      ...order,
+      status: String(data.order_status ?? order.status),
+      payment_status: String(data.payment_status ?? order.payment_status),
+      attempts: Array.isArray(data.attempts) ? data.attempts : order.attempts,
+      reservation_active: typeof data.reservation_active === 'boolean' ? data.reservation_active : order.reservation_active,
+      reservation_expires_at: typeof data.reservation_expires_at === 'string' ? data.reservation_expires_at : null,
+    } : order));
+    setFeedback('Payment status refreshed from the secure order record.');
+  }
+
   async function markRead(id: number) {
     if (!supabase) return;
     const { error } = await supabase.rpc('mark_notification_read', { notification_id: id });
@@ -100,7 +120,10 @@ export default function MemberExperience() {
         <p className="eyebrow">ORDER HISTORY</p><h3>Your orders <span className="member-count">{orders.length}</span></h3>
         {orders.length ? <div className="saved-list">{orders.map(order => <article className="saved-item" key={order.id}>
           <div><strong>{order.order_number}</strong><p>{order.delivery_method === 'digital' ? 'Digital' : order.delivery_method === 'delivery' ? 'Delivery' : 'Pickup'} · {new Date(order.created_at).toLocaleString()}</p>
-            <small>{order.payment_status.replaceAll('_', ' ')} · {order.status.replaceAll('_', ' ')}</small></div>
+            <small>{order.payment_status.replaceAll('_', ' ')} · {order.status.replaceAll('_', ' ')}</small>
+            <><button className="portal-quiet-button" type="button" disabled={refreshingOrderId === order.id} onClick={() => void refreshPaymentStatus(order.id)}>{refreshingOrderId === order.id ? 'Refreshing…' : 'Refresh payment status'}</button>
+              {order.attempts?.map(attempt => <small key={attempt.provider_reference}>Payment attempt: {attempt.status} · {attempt.provider_reference}{attempt.verified_at ? ' · verified ' + new Date(attempt.verified_at).toLocaleString() : ''}</small>)}
+              {typeof order.reservation_active === 'boolean' && <small>Inventory reservation: {order.reservation_active ? 'active' : 'not active'}{order.reservation_expires_at ? ' · expires ' + new Date(order.reservation_expires_at).toLocaleString() : ''}</small>}</></div>
           <strong>{order.currency} {(order.total_minor / 100).toFixed(2)}</strong>
         </article>)}</div> : <p className="member-note">Orders placed through KREATIVE POD will appear here. Your order history is private to your signed-in account.</p>}
       </div>
