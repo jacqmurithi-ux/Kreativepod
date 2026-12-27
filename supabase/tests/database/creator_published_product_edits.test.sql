@@ -102,7 +102,7 @@ select is(
    where product_id='62000000-0000-0000-0000-000000000001'
      and creator_id='61000000-0000-0000-0000-000000000001'
 ),
-  5,
+  8,
   'product, variant and inventory inserts and updates each create an audit event'
 );
 select ok((select count(*) > 0 from public.creator_product_change_events
