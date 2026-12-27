@@ -152,12 +152,15 @@ begin
     return;
   end if;
 
-  if exists (
-    select 1 from public.kp_payment_attempts a
-     where a.order_id = v_order.id and a.status in ('created','pending')
-  ) then
-    raise exception 'An active payment attempt already exists; retry with its original idempotency key'
-      using errcode = '55P03';
+  -- A browser reload may lose its idempotency key. Reuse the single active attempt
+  -- for this order so the customer can safely resume the same hosted checkout.
+  select * into v_attempt from public.kp_payment_attempts a
+   where a.order_id = v_order.id and a.status in ('created','pending')
+   order by a.created_at desc, a.id desc limit 1 for update;
+  if found then
+    return query select v_attempt.id, v_attempt.provider_reference, v_attempt.amount_minor,
+      v_attempt.currency, v_attempt.status, v_attempt.authorization_url;
+    return;
   end if;
 
   v_reference := 'KP-' || upper(substr(replace(gen_random_uuid()::text, '-', ''), 1, 28));
