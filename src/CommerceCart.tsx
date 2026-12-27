@@ -87,7 +87,7 @@ export function AddToCartButton({ productId }: { productId: string }) {
 
 const PAYSTACK_CHECKOUT_UI_ENABLED = import.meta.env.VITE_PAYSTACK_CHECKOUT_ENABLED === 'true';
 
-function GuestOrderLookup({ onVerifyPayment, onInitializePayment }: { onVerifyPayment: (orderNumber: string, secret: string) => void; onInitializePayment: (orderNumber: string, secret: string, idempotencyKey: string) => void }) {
+function GuestOrderLookup({ onVerifyPayment, onInitializePayment, onRefreshStatus }: { onVerifyPayment: (orderNumber: string, secret: string) => void; onInitializePayment: (orderNumber: string, secret: string, idempotencyKey: string) => void; onRefreshStatus: (orderNumber: string, secret: string) => Promise<Record<string, unknown> | null> }) {
   const [paymentIdempotencyKey] = useState(() => createGuestIdempotencyKey());
   const [orderNumber, setOrderNumber] = useState('');
   const [accessSecret, setAccessSecret] = useState('');
@@ -112,6 +112,15 @@ function GuestOrderLookup({ onVerifyPayment, onInitializePayment }: { onVerifyPa
     setResult(row as Record<string, unknown>);
   }
 
+  async function refreshStatus() {
+    if (busy) return;
+    setBusy(true); setMessage("");
+    const status = await onRefreshStatus(orderNumber.trim(), accessSecret.trim());
+    setBusy(false);
+    if (!status) { setMessage("Payment status could not be refreshed. Try again shortly."); return; }
+    setResult(current => current ? { ...current, ...status } : status);
+  }
+
   return <div className="guest-order-lookup">
     <h3>Look up a guest order</h3>
     <form onSubmit={event => void lookup(event)}>
@@ -123,7 +132,9 @@ function GuestOrderLookup({ onVerifyPayment, onInitializePayment }: { onVerifyPa
     {result && <div className="guest-order-lookup-result" aria-live="polite">
       <p><strong>{String(result.order_number)}</strong> · {String(result.status)} · {String(result.payment_status)}</p>
       <p>Total: KES {(Number(result.total_minor) / 100).toFixed(2)}</p>
-      {PAYSTACK_CHECKOUT_UI_ENABLED && result.payment_status !== 'paid' && <><button className="primary-button" type="button" onClick={() => onInitializePayment(orderNumber.trim(), accessSecret.trim(), paymentIdempotencyKey)}>Continue to Paystack test checkout</button><button type="button" onClick={() => onVerifyPayment(orderNumber.trim(), accessSecret.trim())}>Verify Paystack payment status</button></>}
+      {PAYSTACK_CHECKOUT_UI_ENABLED && <><button type="button" disabled={busy} onClick={() => void refreshStatus()}>{busy ? "Refreshing…" : "Refresh payment status"}</button>{result.payment_status !== "paid" && <><button className="primary-button" type="button" onClick={() => onInitializePayment(orderNumber.trim(), accessSecret.trim(), paymentIdempotencyKey)}>Continue to Paystack test checkout</button><button type="button" onClick={() => onVerifyPayment(orderNumber.trim(), accessSecret.trim())}>Verify Paystack payment status</button></>}</>}
+      {Array.isArray(result.attempts) && result.attempts.map((attempt, index) => { const item = attempt as Record<string, unknown>; return <p key={index}>Payment attempt: {String(item.status)} · reference {String(item.provider_reference)}{item.verified_at ? " · verified " + new Date(String(item.verified_at)).toLocaleString() : ""}</p>; })}
+      {typeof result.reservation_active === "boolean" && <p>Inventory reservation: {result.reservation_active ? "active" : "not active"}{result.reservation_expires_at ? " · expires " + new Date(String(result.reservation_expires_at)).toLocaleString() : ""}</p>}
       {Array.isArray(result.items) && result.items.map((item, index) => {
         const line = item as Record<string, unknown>;
         return <p key={index}>{String(line.product_name)} — {String(line.variant_name)} × {String(line.quantity)}</p>;
@@ -351,21 +362,23 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
     setMessage('');
   }
 
-  async function runGuestPaymentAction(action: 'initialize' | 'verify', orderNumber: string, accessSecret: string, idempotencyKey?: string) {
-    if (!supabase || paymentBusy) return;
+  async function runGuestPaymentAction(action: 'initialize' | 'verify' | 'status', orderNumber: string, accessSecret: string, idempotencyKey?: string): Promise<Record<string, unknown> | null> {
+    if (!supabase || paymentBusy) return null;
     setPaymentBusy(true); setPaymentMessage('');
     const { data, error } = await supabase.functions.invoke('paystack-payments', {
       body: { action, order_number: orderNumber, order_access_secret: accessSecret,
         ...(action === 'initialize' ? { idempotency_key: idempotencyKey } : {}), },
     });
     setPaymentBusy(false);
-    if (error || !data) { setPaymentMessage('Paystack is disabled or unavailable. Your order remains unpaid; no payment was taken.'); return; }
-    if (action === 'verify') { setPaymentMessage('Verified Paystack payment status: ' + String(data.payment_status ?? 'pending') + '.'); return; }
+    if (error || !data) { setPaymentMessage('Payment status is unavailable right now. No payment action was taken.'); return null; }
+    if (action === 'status') return data as Record<string, unknown>;
+    if (action === 'verify') { setPaymentMessage('Verified Paystack payment status: ' + String(data.payment_status ?? 'pending') + '.'); return null; }
     try {
       const checkout = new URL(String(data.authorization_url));
       if (checkout.origin !== 'https://checkout.paystack.com') throw new Error('Invalid checkout destination');
       window.location.assign(checkout.toString());
     } catch { setPaymentMessage('A trusted Paystack checkout link was not returned. Your order remains unpaid.'); }
+    return null;
   }
   const total = lines.reduce((sum, line) => sum + line.variant.price_minor * line.quantity, 0);
 
@@ -423,7 +436,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
         </form></> : <button className="primary-button cart-checkout-disabled" type="button" disabled>Checkout is not yet available</button>}
         <p className="cart-inline-note">Your bag does not reserve inventory. Order placement does not initiate payment, fulfilment or payout.</p>
       </> : <p className="cart-empty">Your bag is empty. Add a product from the marketplace to get started.</p>}
-    <GuestOrderLookup onVerifyPayment={(orderNumber, secret) => void runGuestPaymentAction('verify', orderNumber, secret)} onInitializePayment={(orderNumber, secret, key) => void runGuestPaymentAction('initialize', orderNumber, secret, key)} />
+    <GuestOrderLookup onVerifyPayment={(orderNumber, secret) => void runGuestPaymentAction('verify', orderNumber, secret)} onInitializePayment={(orderNumber, secret, key) => void runGuestPaymentAction('initialize', orderNumber, secret, key)} onRefreshStatus={(orderNumber, secret) => runGuestPaymentAction('status', orderNumber, secret)} />
     {guestReceipt && <div className="guest-order-receipt" role="status"><h3>Order placed</h3><p>Order reference: <strong>{guestReceipt.orderNumber}</strong></p><p>Total due: <strong>KES {(guestReceipt.totalMinor / 100).toFixed(2)}</strong></p><p>Payment status: <strong>Unpaid</strong></p><p>Save this private order access key. You will need both it and your order reference to look up this order.</p><code>{guestReceipt.accessSecret}</code><button type="button" onClick={() => { void navigator.clipboard?.writeText(guestReceipt.accessSecret); }}>Copy access key</button>{PAYSTACK_CHECKOUT_UI_ENABLED ? <><button className="primary-button" type="button" disabled={paymentBusy} onClick={() => void runGuestPaymentAction('initialize', guestReceipt.orderNumber, guestReceipt.accessSecret, guestReceipt.paymentIdempotencyKey)}>{paymentBusy ? 'Preparing checkout…' : 'Continue to Paystack test checkout'}</button><button type="button" disabled={paymentBusy} onClick={() => void runGuestPaymentAction('verify', guestReceipt.orderNumber, guestReceipt.accessSecret)}>Verify payment status</button></> : <p className="cart-inline-note">Paystack checkout is disabled. This order remains unpaid; no payment can be taken.</p>}</div>}
     {paymentMessage && <p className="form-feedback" role="status">{paymentMessage}</p>}
     {message && <p className="form-feedback" role="status">{message}</p>}
