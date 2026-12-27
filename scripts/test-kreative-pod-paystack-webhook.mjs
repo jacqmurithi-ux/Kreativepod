@@ -8,9 +8,9 @@ if (!base || !anon) throw new Error("SUPABASE_URL and SUPABASE_ANON_KEY are requ
 const endpoint = `${base}/functions/v1/kreative-pod-paystack-webhook`;
 const headers = { apikey: anon, Authorization: `Bearer ${anon}`, "Content-Type": "application/json" };
 
-function signature(body) {
-  const digest = createHmac("sha512", secret).update(body).digest("hex");
-  return `t=1760270400,v1=whk_ci1234:${digest}`;
+function signature(body, timestamp = Math.floor(Date.now() / 1000)) {
+  const digest = createHmac("sha512", secret).update(`${timestamp}.`).update(body).digest("hex");
+  return `t=${timestamp},v1=whk_ci1234:${digest}`;
 }
 async function send(payload, signed = true) {
   const body = JSON.stringify(payload);
@@ -54,4 +54,4 @@ const missingPlatform = await send({
 assert.equal(missingPlatform.status, 200);
 assert.deepEqual(await missingPlatform.json(), { received: true, ignored: true });
 
-console.log("KREATIVE POD dedicated Paystack webhook tests passed: method/CORS, raw-body signature rejection, signed ping, and strict isolation from Union/untagged events.");
+console.log("KREATIVE POD webhook HTTP tests passed: method/CORS, timestamped Paystack signature, unsigned rejection, signed ping, and strict Union/untagged isolation.");
