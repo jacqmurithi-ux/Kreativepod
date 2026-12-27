@@ -37,6 +37,7 @@ begin
         join public.kp_order_items oi on oi.id = r.order_item_id
        where r.order_id = new.id
          and oi.product_type_snapshot = 'physical'
+         and r.status = 'reserved'
        order by r.variant_id, r.id
        for update of r
     loop
@@ -189,6 +190,7 @@ declare
   v_fulfilment public.kp_fulfilments%rowtype;
   v_order public.kp_orders%rowtype;
   v_existing jsonb;
+  v_previous_status text;
   v_now timestamptz := clock_timestamp();
 begin
   if v_actor is null or not private.is_active_creator(v_actor) then
@@ -233,6 +235,8 @@ begin
     raise exception 'Fulfilment is in a terminal or held state' using errcode = '23514';
   end if;
 
+  v_previous_status := v_fulfilment.status;
+
   if not (
     (v_fulfilment.status = 'pending' and p_target_status = 'preparing')
     or (v_fulfilment.status = 'preparing' and p_target_status = 'ready')
@@ -275,7 +279,7 @@ begin
   values (
     v_actor, 'creator', 'creator_fulfilment_status_changed', 'kp_fulfilment',
     p_fulfilment_id, v_actor, p_request_id,
-    jsonb_build_object('status', (select status from public.kp_fulfilments where id = p_fulfilment_id and updated_at <> v_now)),
+    jsonb_build_object('status', v_previous_status),
     jsonb_build_object('to_status', p_target_status, 'dispatch_reference', v_fulfilment.dispatch_reference),
     'Creator advanced a paid order fulfilment through the guarded lifecycle'
   );
