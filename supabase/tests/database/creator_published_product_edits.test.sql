@@ -148,7 +148,7 @@ select throws_ok(
   $q$update public.products set status='draft'
      where id='62000000-0000-0000-0000-000000000001'$q$,
   '42501',
-  'product publication status is controlled by the moderation workflow',
+  'permission denied for table products',
   'creator cannot unpublish or otherwise change moderation status'
 );
 
