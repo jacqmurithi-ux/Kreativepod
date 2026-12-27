@@ -87,24 +87,25 @@ PR #1 remains open, draft and unmerged. The current head `d1a880f80e6f14635e2caf
 
 ---
 
-## Mainline reconciliation — 2026-12-27
+## Mainline reconciliation — 2026-12-27 (superseding update)
 
-This section supersedes stale branch/PR/deployment statements in the historical assessment above.
+This section supersedes the older PR #1–#27 snapshot and stale statements above.
 
-- Current main commit: `4869950fad8280698c87815db3215f3f61cf6204`, merged from PR #27.
-- PRs #1–#27 are closed and merged. In particular, PR #1 is not open or draft.
-- Mainline CI run [52060492400](https://github.com/jacqmurithi-ux/Kreativepod/actions/runs/52060492400) completed successfully on the current main commit.
-- GitHub Pages deployment [52060492606](https://github.com/jacqmurithi-ux/Kreativepod/actions/runs/52060492606) completed successfully for the same commit. Environment URL: https://jacqmurithi-ux.github.io/Kreativepod/.
-- Mainline now includes commerce migrations/tests from PRs #17–#19 and the subsequent cart/pickup concurrency work. The signed-in cart is implemented, but its UI deliberately disables checkout.
-- Payment-attempt/webhook-event records, refund/fulfilment records, financial ledger foundations and payout records are present. They must be treated as dormant foundations, not a complete provider integration or active financial workflow.
-- The repository currently contains only the audited product-media Edge Function. No payment-provider/webhook Edge Function or complete provider verification-to-order-to-ledger path is evidenced in the mainline tree.
-- Local signed-in member HTTP, pickup reservation concurrency/expiry and isolated recovery rehearsals are included in CI. The local recovery test is not hosted PITR evidence and does not prove a hosted restore.
-- The current implementation gaps and ordered work plan are maintained in [implementation-gap-assessment.md](implementation-gap-assessment.md).
+- Current main commit: `6334cc8610d159c54bfcafe7d83b8bf23a6f0996`, merged from PR #44.
+- PRs #1–#44 are merged. PRs #28–#44 materially extend order creation, guest/member order history, delivery checkout, Paystack payment attempts, webhook recovery, dedicated webhook isolation and timestamped signature verification.
+- Post-merge CI run [52114722321](https://github.com/jacqmurithi-ux/Kreativepod/actions/runs/52114722321) completed successfully on this commit. Frontend and database jobs passed. Database coverage included clean local migrations, pgTAP, Storage HTTP, audited media-publication Edge Function HTTP, disabled Paystack safety tests, dedicated KREATIVE POD webhook HTTP, signed-in member HTTP, pickup concurrency/expiry and isolated recovery.
+- GitHub Pages run [52114722323](https://github.com/jacqmurithi-ux/Kreativepod/actions/runs/52114722323) completed successfully. It publishes the static frontend at https://jacqmurithi-ux.github.io/Kreativepod/ only; it does not deploy Supabase migrations or Edge Functions.
+- Guest and signed-in pickup/delivery order creation now exist in code. Orders are created unpaid; order creation is not payment capture or fulfilment.
+- PR #33 added disabled-by-default, test-mode-only Paystack initialize/verify logic and payment attempts. PR #34 added webhook claims/retry/recovery and secure customer status projections. PR #43 added the dedicated `kreative-pod-paystack-webhook` function, namespaced event custody and tagged KREATIVE POD event isolation. PR #44 corrected signature verification to timestamp + dot + exact raw request bytes, with freshness enforcement and optional signing-secret rotation.
+- CI uses synthetic fixtures only. It does not make real Paystack requests or transactions. The webhook remains disabled unless explicitly configured and rejects live-mode configuration in its current implementation.
+- Read-only hosted Supabase preflight confirmed project `jkrpqmijurfhmdeyjcmm` is `ACTIVE_HEALTHY`, PostgreSQL 17.12.0.012. The Edge Function inventory returned empty. The available connector has no read-only secrets inventory, so secret presence/configuration remains unverified. No SQL or hosted writes were performed.
+- No Paystack dashboard endpoint was registered, no hosted function deployed, no secret changed, and no payment, refund, fulfilment, ledger posting or payout transfer occurred. Dashboard setup remains paused.
+- The current next implementation gaps are creator-scoped fulfilment/production lifecycle and the idempotent independently verified payment-to-balanced-ledger transaction, followed by refunds/disputes and payout orchestration. See [implementation-gap-assessment.md](implementation-gap-assessment.md).
 
 ### Current hosted-readiness boundary
 
-The successful Pages deployment publishes the static frontend only. It does not deploy Supabase migrations or Edge Functions. Hosted Auth redirect/provider/SMTP, Storage configuration, backup/PITR retention, network restrictions, secret handling, monitoring and hosted recovery remain unverified. Review them read-only in the KREATIVE POD project; do not use the Timau Union FC project.
+Hosted Auth redirect/provider/SMTP, Storage configuration, backup/PITR retention, network restrictions, secrets, monitoring and hosted recovery remain unverified or only partially inspected. The empty function inventory is evidence that no Edge Functions were listed at preflight time; it is not evidence about secret presence. Review remaining settings read-only in the KREATIVE POD project only. Do not access or change Timau Union FC resources.
 
 ### Commerce activation boundary
 
-Sandbox/local code and tests may be implemented and expanded. Live payment capture, provider refunds, production fulfilment, earning/ledger posting and payout transfers remain disabled pending completed security, integration and operational gates and a separate explicit activation approval.
+Sandbox/local code and tests may be implemented and expanded. Live payment capture, provider refunds, production fulfilment, earning/ledger posting and payout transfers remain subject to their own completed security, integration and operational gates and separate explicit owner approval. A green CI run, merged PR, or static Pages deployment does not authorize hosted migrations, Edge Function deployment, Paystack endpoint registration, secret changes or financial activation.
