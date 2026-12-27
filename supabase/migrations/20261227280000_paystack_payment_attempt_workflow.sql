@@ -204,6 +204,7 @@ declare
   v_order public.kp_orders%rowtype;
   v_new_status text;
   v_payment_status text;
+  v_already_succeeded boolean;
   v_request_id uuid := gen_random_uuid();
 begin
   if p_provider_reference is null or p_provider_status not in
@@ -216,6 +217,7 @@ begin
    where provider = 'paystack' and provider_reference = p_provider_reference for update;
   if not found then raise exception 'Payment reference is not recognized' using errcode = 'P0002'; end if;
   select * into v_order from public.kp_orders where id = v_attempt.order_id for update;
+  v_already_succeeded := v_attempt.status = 'succeeded';
 
   if p_amount_minor <> v_attempt.amount_minor or upper(p_currency) <> v_attempt.currency
      or v_order.total_minor <> v_attempt.amount_minor then
@@ -235,9 +237,20 @@ begin
   if v_attempt.status = 'reversed' and v_new_status <> 'reversed' then
     raise exception 'A reversed payment cannot be restored by stale evidence' using errcode = '23514';
   end if;
-  if v_new_status = 'succeeded' and v_order.payment_status = 'paid'
-     and v_attempt.status <> 'succeeded' then
-    raise exception 'Order has already been paid by another attempt' using errcode = '23514';
+  if v_new_status = 'succeeded' and not v_already_succeeded then
+    if v_order.status <> 'pending_payment' or v_order.payment_status in ('paid','reversed') then
+      raise exception 'Order is no longer eligible to accept this payment' using errcode = '23514';
+    end if;
+    if not exists (
+      select 1 from public.kp_inventory_reservations r
+       where r.order_id = v_order.id and r.status = 'reserved' and r.expires_at > now()
+    ) or exists (
+      select 1 from public.kp_inventory_reservations r
+       where r.order_id = v_order.id and r.status = 'reserved' and r.expires_at <= now()
+    ) then
+      raise exception 'Payment succeeded after inventory reservation expiry; manual reconciliation is required'
+        using errcode = '23514';
+    end if;
   end if;
 
   update public.kp_payment_attempts set
@@ -261,7 +274,7 @@ begin
     where id = v_order.id;
   end if;
 
-  if v_new_status = 'succeeded' then
+  if v_new_status = 'succeeded' and not v_already_succeeded then
     insert into public.kp_commerce_audit_events(
       actor_user_id, actor_type, action, resource_type, resource_id,
       request_id, after_snapshot, reason
@@ -312,6 +325,7 @@ begin
     new.status = old.status
     or (old.status = 'created' and new.status in ('pending','succeeded','failed','expired','reversed'))
     or (old.status = 'pending' and new.status in ('succeeded','failed','expired','reversed'))
+    or (old.status = 'failed' and new.status in ('succeeded','reversed'))
     or (old.status = 'succeeded' and new.status = 'reversed')
   ) then
     raise exception 'Invalid payment attempt state transition' using errcode = '23514';
