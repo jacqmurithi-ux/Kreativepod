@@ -31,28 +31,66 @@ export function constantTimeHexEqual(left, right) {
 }
 
 /**
- * Paystack's current signing-secret format:
- * Paystack-Signature: t=<unix-seconds>,v1=<webhook-key-id>:<HMAC-SHA512>
- * The HMAC is computed over the exact raw request body. Multiple v1 values
- * are accepted during signing-secret rotation.
+ * Verify Paystack's timestamped signing-secret header against the exact raw
+ * request bytes. A previous secret may be supplied during Paystack's rotation
+ * overlap; each v1 entry is checked against every configured secret.
  */
-export async function verifyPaystackSignature(rawBody, header, signingSecret) {
-  if (typeof rawBody !== "string" || !header || !signingSecret?.startsWith("whsec_")) return false;
-  const fields = header.split(",").map((part) => part.trim());
-  const timestamp = fields.find((part) => part.startsWith("t="))?.slice(2);
-  if (!timestamp || !/^\d{9,12}$/.test(timestamp)) return false;
-  const signatures = fields.filter((part) => part.startsWith("v1=")).map((part) => part.slice(3));
-  if (signatures.length === 0) return false;
-  const expected = await hmacSha512Hex(signingSecret, rawBody);
-  return signatures.some((entry) => {
-    const separator = entry.indexOf(":");
-    if (separator < 1) return false;
-    const keyId = entry.slice(0, separator);
-    const signature = entry.slice(separator + 1);
-    return /^whk_[A-Za-z0-9_-]{4,100}$/.test(keyId) &&
-      /^[0-9a-f]{128}$/.test(signature) &&
-      constantTimeHexEqual(signature, expected);
-  });
+export async function verifyPaystackSignature(
+  rawBody,
+  header,
+  signingSecrets,
+  now = Math.floor(Date.now() / 1000),
+) {
+  if (!(typeof rawBody === "string" || rawBody instanceof Uint8Array) ||
+      typeof header !== "string" || !header) return false;
+  const secrets = (Array.isArray(signingSecrets) ? signingSecrets : [signingSecrets])
+    .filter((secret) => typeof secret === "string" && secret.startsWith("whsec_"));
+  if (secrets.length === 0 || !Number.isSafeInteger(now)) return false;
+
+  let timestamp = null;
+  const signatures = [];
+  for (const part of header.split(",")) {
+    const separator = part.indexOf("=");
+    if (separator < 0) continue;
+    const key = part.slice(0, separator).trim();
+    const value = part.slice(separator + 1).trim();
+    if (key === "t") {
+      if (timestamp !== null || !/^\d{9,12}$/.test(value)) return false;
+      timestamp = Number(value);
+      if (!Number.isSafeInteger(timestamp)) return false;
+    } else if (key === "v1") {
+      const split = value.indexOf(":");
+      if (split > 0) signatures.push({ keyId: value.slice(0, split), hex: value.slice(split + 1) });
+    }
+  }
+
+  if (timestamp === null || signatures.length === 0 ||
+      Math.abs(now - timestamp) > 300) return false;
+
+  const bodyBytes = typeof rawBody === "string" ? encoder.encode(rawBody) : rawBody;
+  const prefix = encoder.encode(`${timestamp}.`);
+  const message = new Uint8Array(prefix.length + bodyBytes.length);
+  message.set(prefix, 0);
+  message.set(bodyBytes, prefix.length);
+
+  for (const secret of secrets) {
+    const key = await crypto.subtle.importKey(
+      "raw",
+      encoder.encode(secret),
+      { name: "HMAC", hash: "SHA-512" },
+      false,
+      ["sign"],
+    );
+    const digest = await crypto.subtle.sign("HMAC", key, message);
+    const expected = [...new Uint8Array(digest)]
+      .map((byte) => byte.toString(16).padStart(2, "0")).join("");
+    for (const entry of signatures) {
+      if (/^whk_[A-Za-z0-9_-]{4,100}$/.test(entry.keyId) &&
+          /^[0-9a-f]{128}$/.test(entry.hex) &&
+          constantTimeHexEqual(entry.hex, expected)) return true;
+    }
+  }
+  return false;
 }
 
 export function validatePaystackTransaction(data, expected) {
