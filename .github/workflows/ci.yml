@@ -140,7 +140,7 @@ jobs:
           function_pid=$!
           trap 'kill "$function_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 60); do
-            http_code=$(curl --silent -o /dev/null -w "%{http_code}" "$API_URL/functions/v1/paystack-payments" || true)
+            http_code=$(curl --silent -o /dev/null -w "%{http_code}" -H "apikey: $ANON_KEY" -H "Authorization: Bearer $ANON_KEY" "$API_URL/functions/v1/paystack-payments" || true)
             if [ "$http_code" = "405" ]; then break; fi
             if ! kill -0 "$function_pid" 2>/dev/null; then cat /tmp/kp-paystack-function.log; exit 1; fi
             sleep 2
