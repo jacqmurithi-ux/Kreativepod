@@ -193,6 +193,7 @@ async function verifyAndApply(admin: ReturnType<typeof serviceClient>, reference
     reference,
     amountMinor: Number(attempt.amount_minor),
     currency: attempt.currency,
+    mode: 'test',
   });
   if (!check.valid) throw new Error(check.reason);
 
