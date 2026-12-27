@@ -9,6 +9,22 @@ mkdir -p "$ARTIFACT_DIR"
 command -v pg_dump >/dev/null
 command -v psql >/dev/null
 
+# Refuse an obviously wrong Supabase host or pooler username before connecting.
+# Direct host: db.<project-ref>.supabase.co
+# Pooler username: postgres.<project-ref>
+AUTHORITY="${SUPABASE_READONLY_DB_URL#*://}"
+AUTHORITY="${AUTHORITY%%/*}"
+USERINFO="${AUTHORITY%@*}"
+HOSTPORT="${AUTHORITY##*@}"
+HOST="${HOSTPORT%%:*}"
+DBUSER="${USERINFO%%:*}"
+if [[ "$HOST" != "db.$EXPECTED_PROJECT_REF.supabase.co" \
+   && "$HOST" != *"$EXPECTED_PROJECT_REF"* \
+   && "$DBUSER" != "postgres.$EXPECTED_PROJECT_REF" ]]; then
+  echo "Connection target does not identify expected project $EXPECTED_PROJECT_REF" >&2
+  exit 19
+fi
+
 # Verify the target before exporting. Never print the connection string.
 IDENTITY="$(psql "$SUPABASE_READONLY_DB_URL" -X -v ON_ERROR_STOP=1 -At -F '|' -c "select current_setting('server_version'), current_database(), current_setting('server_version_num')")"
 printf '%s\n' "$IDENTITY" > "$ARTIFACT_DIR/source-identity.txt"
