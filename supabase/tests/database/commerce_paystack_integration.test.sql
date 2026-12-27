@@ -1,5 +1,5 @@
 begin;
-select plan(27);
+select plan(28);
 
 select has_column('public','kp_payment_attempts','authorization_url','checkout URL is stored only on the private payment attempt record');
 select has_column('public','kp_payment_attempts','provider_transaction_id','provider transaction ID is stored without JavaScript integer truncation');
@@ -111,6 +111,12 @@ select ok(not has_function_privilege('anon',
   and not has_function_privilege('authenticated',
   'public.kp_guard_payment_attempt_transition()','EXECUTE'),
   'payment transition trigger function is not directly executable by browser roles');
+
+select ok((select pg_get_functiondef('public.kp_payment_attempt_create(uuid,text)'::regprocedure)
+  ilike '%A browser reload may lose its idempotency key%'
+  and pg_get_functiondef('public.kp_payment_attempt_create(uuid,text)'::regprocedure)
+  ilike '%order by a.created_at desc, a.id desc limit 1 for update%'),
+  'a new request key resumes the one active attempt instead of creating a duplicate charge');
 
 select * from finish();
 rollback;
