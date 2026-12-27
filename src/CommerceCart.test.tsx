@@ -31,7 +31,7 @@ const order = {
   status: 'pending_payment',
   payment_status: 'unpaid',
   total_minor: 245000,
-  items: [{ product_name: 'Sample tee', variant_name: 'Large', quantity: 1 }],
+  items: [{ product_name: 'Sample tee', variant_name: 'Large', quantity: 1, unit_price_minor: 245000, line_total_minor: 245000, currency: 'KES' }],
 };
 
 describe('guest order payment status journey', () => {
@@ -112,6 +112,8 @@ describe('guest order payment status journey', () => {
     expect(host.textContent).toContain('KP-2026-0042');
     expect(host.textContent).toContain('pending_payment');
     expect(host.textContent).toContain('unpaid');
+    expect(host.textContent).toContain('Sample tee — Large × 1');
+    expect(host.textContent).toContain('KES 2450.00 each · line total KES 2450.00');
 
     const refresh = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Refresh payment status');
     expect(refresh).toBeTruthy();
@@ -132,6 +134,7 @@ describe('guest order payment status journey', () => {
     expect(host.textContent).toContain('succeeded');
     expect(host.textContent).toContain('kp_redacted_guest_ref_42');
     expect(host.textContent).toContain('Inventory reservation: active');
+    expect(host.textContent).toContain('KES 2450.00 each · line total KES 2450.00');
     expect(host.textContent).not.toContain('must-not-render@example.test');
     expect(host.textContent).not.toContain('must-not-render-secret');
     expect(host.textContent).not.toContain('must-not-render');
