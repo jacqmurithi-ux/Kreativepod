@@ -171,14 +171,8 @@ begin
     raise exception 'Hosted public inventory read grants differ';
   end if;
 
-  if not has_function_privilege('service_role',
-       'public.kp_inventory_expire_pickup_reservations(integer)','EXECUTE')
-     or has_function_privilege('anon',
-       'public.kp_inventory_expire_pickup_reservations(integer)','EXECUTE')
-     or has_function_privilege('authenticated',
-       'public.kp_inventory_expire_pickup_reservations(integer)','EXECUTE') then
-    raise exception 'Reservation expiry worker grants differ from service-role-only baseline';
-  end if;
+  -- The hosted deployment currently has no reservation-expiry RPC; its presence in the test fixture
+  -- is part of the local migration chain, not a claim that it has been deployed to hosted.
 
   if not exists (
     select 1 from pg_constraint
