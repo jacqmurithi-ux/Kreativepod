@@ -106,6 +106,7 @@ declare
   v_attempt public.kp_payment_attempts%rowtype;
   v_fingerprint text;
   v_reference text;
+  v_request_id uuid := gen_random_uuid();
 begin
   if p_order_id is null or p_idempotency_hash is null
      or p_idempotency_hash !~ '^[0-9a-f]{64}$' then
@@ -167,6 +168,17 @@ begin
     v_order.id, 'paystack', v_reference, p_idempotency_hash,
     v_order.total_minor, v_order.currency, 'created', v_fingerprint
   ) returning * into v_attempt;
+
+  insert into public.kp_commerce_audit_events(
+    actor_user_id, actor_type, action, resource_type, resource_id,
+    request_id, after_snapshot, reason
+  ) values (
+    v_order.customer_user_id, 'customer', 'paystack_payment_attempt_created',
+    'kp_payment_attempt', v_attempt.id, v_request_id,
+    jsonb_build_object('order_id', v_order.id, 'reference', v_attempt.provider_reference,
+      'amount_minor', v_attempt.amount_minor, 'currency', v_attempt.currency, 'status', v_attempt.status),
+    'Payment attempt prepared using the server order total; no provider call occurs unless the test-mode gate is enabled'
+  );
 
   return query select v_attempt.id, v_attempt.provider_reference, v_attempt.amount_minor,
     v_attempt.currency, v_attempt.status, v_attempt.authorization_url;
@@ -371,6 +383,7 @@ $$;
 create trigger kp_payment_attempt_transition_guard
 before update on public.kp_payment_attempts
 for each row execute function public.kp_guard_payment_attempt_transition();
+revoke all on function public.kp_guard_payment_attempt_transition() from public, anon, authenticated;
 
 revoke all on function public.kp_payment_order_authorize(uuid,text,text,uuid) from public, anon, authenticated;
 revoke all on function public.kp_payment_attempt_create(uuid,text) from public, anon, authenticated;
