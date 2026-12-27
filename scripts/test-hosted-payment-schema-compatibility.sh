@@ -128,8 +128,8 @@ begin
      or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_order_items') <> 17
      or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_inventory_reservations') <> 11
      or (select count(*) from information_schema.columns where table_schema='public' and table_name='inventory') <> 4
-     or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_payment_attempts') <> 13
-     or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_payment_webhook_events') <> 12
+     or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_payment_attempts') <> 18
+     or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_payment_webhook_events') <> 13
      or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_commerce_audit_events') <> 12
      or (select count(*) from information_schema.columns where table_schema='public' and table_name='kp_outbox_events') <> 13 then
     raise exception 'Hosted commerce dependency column counts do not match catalog baseline';
