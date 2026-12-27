@@ -94,11 +94,25 @@ try {
   const { data: secondProduct, error: secondProductError } = await admin.from('products').insert({
     creator_id: secondCreator.user.id, slug: 'second-creator-stock-' + suffix,
     name: 'Second creator fixture product', description: 'Temporary second creator product.',
-    product_type: 'physical', status: 'published', published_at: new Date().toISOString(),
+    product_type: 'physical', status: 'draft',
     currency: 'KES', base_price_minor: 25000,
   }).select('id').single();
   if (secondProductError || !secondProduct) throw new Error('create second creator product: ' + (secondProductError?.message ?? 'missing product'));
   ids.products.push(secondProduct.id);
+  const secondPhotoPath = `${secondCreator.user.id}/${secondProduct.id}/pickup-runtime-${suffix}.png`;
+  ids.publicPhotos.push(secondPhotoPath);
+  const secondPhotoUpload = await admin.storage.from('kp-product-media-public').upload(
+    secondPhotoPath, new Blob([imageBytes], { type: 'image/png' }), { contentType: 'image/png', upsert: false },
+  );
+  if (secondPhotoUpload.error) throw new Error('upload second creator public product photo: ' + secondPhotoUpload.error.message);
+  await must(await admin.from('product_media').insert({
+    product_id: secondProduct.id, storage_path: secondPhotoPath,
+    alt_text: 'Second creator pickup runtime test product photo', sort_order: 0, is_primary: true,
+  }), 'create second creator primary public product photo metadata');
+  const { data: secondPublishedProduct, error: secondPublishError } = await admin.from('products').update({
+    status: 'published', published_at: new Date().toISOString(),
+  }).eq('id', secondProduct.id).select('id').single();
+  if (secondPublishError || !secondPublishedProduct) throw new Error('publish second creator photo-backed fixture: ' + (secondPublishError?.message ?? 'missing product'));
   const { data: secondCreatorVariant, error: secondCreatorVariantError } = await admin.from('product_variants').insert({
     product_id: secondProduct.id, sku: 'SECOND-' + suffix, name: 'Second creator unit',
     price_minor: 25000, is_active: true,
