@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import { supabase } from './lib/supabase';
+import { getGuestCartCredential } from './lib/guestCart';
 
 type Variant = { id: string; name: string; price_minor: number };
 type CartItem = { id: string; product_id: string; variant_id: string; quantity: number };
@@ -38,9 +39,22 @@ export function AddToCartButton({ productId }: { productId: string }) {
     if (!supabase) { setMessage('Cart services are not configured.'); return; }
     if (!variantId) { setMessage('No active product options are available.'); return; }
     setBusy(true); setMessage('');
-    const { error } = await supabase.rpc('kp_cart_add_item', {
-      p_product_id: productId, p_variant_id: variantId, p_quantity: 1,
-    });
+    const { data: auth } = await supabase.auth.getUser();
+    const guestToken = auth.user ? null : getGuestCartCredential();
+    if (!auth.user && !guestToken) {
+      setBusy(false);
+      setMessage('This browser could not securely save a guest cart. Enable local storage and try again.');
+      return;
+    }
+    const result = auth.user
+      ? await supabase.rpc('kp_cart_add_item', {
+          p_product_id: productId, p_variant_id: variantId, p_quantity: 1,
+        })
+      : await supabase.rpc('kp_guest_cart_add_item', {
+          p_guest_token: guestToken, p_product_id: productId,
+          p_variant_id: variantId, p_quantity: 1,
+        });
+    const { error } = result;
     setBusy(false);
     if (error) {
       setMessage(error.code === '42501' ? 'Sign in before adding products to your bag.' : error.message);
@@ -75,7 +89,26 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
   const load = useCallback(async () => {
     if (!supabase) { setLoading(false); setLines([]); onCountChange?.(0); return; }
     const { data: auth } = await supabase.auth.getUser();
-    if (!auth.user) { setLoading(false); setLines([]); onCountChange?.(0); return; }
+    if (!auth.user) {
+      const guestToken = getGuestCartCredential();
+      if (!guestToken) { setLines([]); setLoading(false); onCountChange?.(0); return; }
+      const { data, error } = await supabase.rpc('kp_guest_cart_get', { p_guest_token: guestToken });
+      if (error || !data?.length) { setLines([]); setLoading(false); onCountChange?.(0); return; }
+      const guestLines: CartLine[] = data.map((row: {
+        cart_item_id: string; product_id: string; product_name: string;
+        product_type: 'physical' | 'digital'; variant_id: string;
+        variant_name: string; price_minor: number; currency: string; quantity: number;
+      }) => ({
+        id: row.cart_item_id, product_id: row.product_id, variant_id: row.variant_id,
+        quantity: row.quantity,
+        product: { id: row.product_id, name: row.product_name, currency: row.currency, product_type: row.product_type },
+        variant: { id: row.variant_id, name: row.variant_name, price_minor: row.price_minor },
+      }));
+      setLines(guestLines);
+      onCountChange?.(guestLines.reduce((sum, row) => sum + row.quantity, 0));
+      setLoading(false);
+      return;
+    }
     const { data: cart, error: cartError } = await supabase.from('kp_carts')
       .select('id').eq('customer_user_id', auth.user.id).eq('status', 'active').maybeSingle();
     if (cartError || !cart) { setLines([]); setLoading(false); onCountChange?.(0); return; }
@@ -109,7 +142,14 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
   async function setQuantity(itemId: string, quantity: number) {
     if (!supabase) return;
     setBusyItem(itemId); setMessage('');
-    const { error } = await supabase.rpc('kp_cart_set_quantity', { p_cart_item_id: itemId, p_quantity: quantity });
+    const { data: auth } = await supabase.auth.getUser();
+    const guestToken = auth.user ? null : getGuestCartCredential();
+    const result = auth.user
+      ? await supabase.rpc('kp_cart_set_quantity', { p_cart_item_id: itemId, p_quantity: quantity })
+      : guestToken
+        ? await supabase.rpc('kp_guest_cart_set_quantity', { p_guest_token: guestToken, p_cart_item_id: itemId, p_quantity: quantity })
+        : { error: new Error('Guest cart credential is unavailable.') };
+    const { error } = result;
     setBusyItem('');
     if (error) { setMessage(error.message); return; }
     await load();
@@ -118,7 +158,14 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
   async function remove(itemId: string) {
     if (!supabase) return;
     setBusyItem(itemId); setMessage('');
-    const { error } = await supabase.rpc('kp_cart_remove_item', { p_cart_item_id: itemId });
+    const { data: auth } = await supabase.auth.getUser();
+    const guestToken = auth.user ? null : getGuestCartCredential();
+    const result = auth.user
+      ? await supabase.rpc('kp_cart_remove_item', { p_cart_item_id: itemId })
+      : guestToken
+        ? await supabase.rpc('kp_guest_cart_remove_item', { p_guest_token: guestToken, p_cart_item_id: itemId })
+        : { error: new Error('Guest cart credential is unavailable.') };
+    const { error } = result;
     setBusyItem('');
     if (error) { setMessage(error.message); return; }
     await load();
@@ -127,7 +174,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
   const total = lines.reduce((sum, line) => sum + line.variant.price_minor * line.quantity, 0);
 
   return <section className="cart-panel" id="cart" aria-labelledby="cart-title">
-    <div className="section-heading"><div><p className="eyebrow">YOUR BAG</p><h2 id="cart-title">A few good <em>choices.</em></h2></div><p>Your bag is saved to your signed-in account. Stock is checked again before any future checkout.</p></div>
+    <div className="section-heading"><div><p className="eyebrow">YOUR BAG</p><h2 id="cart-title">A few good <em>choices.</em></h2></div><p>Your bag stays in this browser or signed-in account. Stock is checked again before checkout.</p></div>
     {!supabase ? <p className="cart-empty">Connect the KREATIVE POD account service to use your bag.</p>
       : loading ? <p className="cart-empty" aria-live="polite">Loading your bag…</p>
       : lines.length ? <>
