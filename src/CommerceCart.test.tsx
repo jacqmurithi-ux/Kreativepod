@@ -7,12 +7,14 @@ const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
   rpc: vi.fn(),
   invoke: vi.fn(),
+  from: vi.fn(),
 }));
 
 vi.mock('./lib/supabase', () => ({
   supabase: {
     auth: { getUser: mocks.getUser },
     rpc: mocks.rpc,
+    from: mocks.from,
     functions: { invoke: mocks.invoke },
   },
 }));
@@ -50,6 +52,7 @@ describe('guest order payment status journey', () => {
       return { data: null, error: null };
     });
     mocks.invoke.mockReset();
+    mocks.from.mockReset();
     host = document.createElement('div');
     document.body.appendChild(host);
     root = createRoot(host);
@@ -79,6 +82,53 @@ describe('guest order payment status journey', () => {
       secretInput.dispatchEvent(new Event('input', { bubbles: true }));
     });
   }
+
+
+  it('places a signed-in pickup order through the authenticated transactional command', async () => {
+    mocks.getUser.mockResolvedValue({ data: { user: { id: 'customer-1', email: 'member@example.test' } }, error: null });
+    mocks.from.mockImplementation((table: string) => {
+      const query: Record<string, unknown> = {};
+      query.select = () => query;
+      query.eq = () => query;
+      query.order = async () => ({
+        data: [{ id: 'cart-item-1', product_id: 'product-1', variant_id: 'variant-1', quantity: 1 }],
+        error: null,
+      });
+      query.maybeSingle = async () => ({ data: { id: 'cart-1' }, error: null });
+      query.in = async () => ({
+        data: table === 'products'
+          ? [{ id: 'product-1', name: 'Member tee', currency: 'KES', product_type: 'physical' }]
+          : [{ id: 'variant-1', name: 'Large', price_minor: 245000 }],
+        error: null,
+      });
+      return query;
+    });
+    mocks.rpc.mockImplementation(async (name: string) => {
+      if (name === 'kp_order_create_pickup') {
+        return { data: [{ order_id: 'order-1', order_number: 'KP-2026-MEMBER-01', total_minor: 245000 }], error: null };
+      }
+      return { data: null, error: null };
+    });
+
+    await renderCart();
+    expect(host.textContent).toContain('Place a pickup order');
+    expect(host.textContent).toContain('signed-in account');
+    const orderForm = host.querySelector('form');
+    expect(orderForm).toBeTruthy();
+    await act(async () => {
+      orderForm?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    expect(mocks.rpc).toHaveBeenCalledWith('kp_order_create_pickup', {
+      p_idempotency_key: 'b'.repeat(64),
+    });
+    expect(host.textContent).toContain('KP-2026-MEMBER-01');
+    expect(host.textContent).toContain('KES 2450.00');
+    expect(host.textContent).toContain('Payment status: Unpaid');
+    expect(host.textContent).toContain('linked to your signed-in account');
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
 
   it('looks up a guest order and refreshes only its authorized redacted payment projection', async () => {
     mocks.invoke.mockResolvedValue({
