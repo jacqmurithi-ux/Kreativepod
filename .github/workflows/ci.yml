@@ -104,7 +104,8 @@ jobs:
           function_pid=$!
           trap 'kill "$function_pid" 2>/dev/null || true' EXIT
           for attempt in $(seq 1 60); do
-            if curl --silent --fail "$API_URL/functions/v1/admin-publish-product-media" >/dev/null; then
+            http_code=$(curl --silent -o /dev/null -w "%{http_code}" "$API_URL/functions/v1/admin-publish-product-media" || true)
+            if [ "$http_code" = "401" ]; then
               break
             fi
             if ! kill -0 "$function_pid" 2>/dev/null; then
