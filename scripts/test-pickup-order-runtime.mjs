@@ -11,7 +11,7 @@ const admin = createClient(url, serviceRoleKey, { auth: { autoRefreshToken: fals
 const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
 const password = 'KP-order-' + randomUUID() + '-Aa9!';
 const users = [];
-const ids = { orders: [], carts: [], products: [], creator: null, creators: [], variants: [], publicPhotos: [], paymentAttempts: [], webhookEvents: [] };
+const ids = { orders: [], carts: [], products: [], creator: null, creators: [], variants: [], publicPhotos: [], paymentAttempts: [], webhookEvents: [], fulfilments: [] };
 
 async function must(result, label) {
   if (result.error) throw new Error(label + ': ' + result.error.message + ' [' + (result.error.code ?? 'no-code') + ']');
@@ -294,6 +294,16 @@ try {
 
   // Exercise the real database payment-attempt RPCs with synthetic provider evidence.
   // No Paystack HTTP request or financial transaction is made by this local test.
+  const prematurePaid = await admin.from('kp_orders').update({
+    status: 'paid', payment_status: 'paid',
+  }).eq('id', multiCreatorOrder.order_id);
+  assert(prematurePaid.error,
+    'a privileged direct order update cannot create fulfilment without a verified Paystack attempt');
+  const stillUnpaid = await must(await admin.from('kp_orders').select('status,payment_status')
+    .eq('id', multiCreatorOrder.order_id).single(), 'verify unverified order remains unpaid');
+  assert.equal(stillUnpaid.status, 'pending_payment');
+  assert.equal(stillUnpaid.payment_status, 'unpaid');
+
   const paymentKey = 'paystack-runtime-' + randomUUID();
   const paymentKeyHash = createHash('sha256')
     .update(multiCreatorOrder.order_id + ':' + paymentKey).digest('hex');
@@ -356,6 +366,100 @@ try {
     .eq('id', multiCreatorOrder.order_id).single(), 'read payment-verified order');
   assert.equal(paidOrder.status, 'paid');
   assert.equal(paidOrder.payment_status, 'paid');
+
+  const consumedReservations = await must(await admin.from('kp_inventory_reservations')
+    .select('status,quantity,consumed_at').eq('order_id', multiCreatorOrder.order_id),
+    'read reservations consumed by verified payment');
+  assert.equal(consumedReservations.length, 2, 'both physical order lines have a reservation');
+  assert(consumedReservations.every(row => row.status === 'consumed' && row.consumed_at),
+    'verified payment consumes each reservation exactly once');
+  const consumedStock = await must(await admin.from('inventory')
+    .select('variant_id,quantity_on_hand,quantity_reserved')
+    .in('variant_id', [variant.id, secondCreatorVariant.id]), 'read stock after payment consumption');
+  assert(consumedStock.every(row => row.quantity_reserved === 0),
+    'payment consumption releases the reserved-stock counters');
+  assert.equal(consumedStock.find(row => row.variant_id === variant.id).quantity_on_hand, 0,
+    'paid order decrements first creator on-hand stock');
+  assert.equal(consumedStock.find(row => row.variant_id === secondCreatorVariant.id).quantity_on_hand, 1,
+    'paid order decrements second creator on-hand stock');
+
+  const creatorFulfilmentRows = await must(await creator.client.from('kp_fulfilments')
+    .select('id,creator_id,status,delivery_method').eq('order_id', multiCreatorOrder.order_id),
+    'creator reads own fulfilment group');
+  assert.equal(creatorFulfilmentRows.length, 1, 'first creator sees exactly one fulfilment group');
+  assert.equal(creatorFulfilmentRows[0].creator_id, creator.user.id);
+  assert.equal(creatorFulfilmentRows[0].status, 'pending');
+  ids.fulfilments.push(creatorFulfilmentRows[0].id);
+  const secondCreatorFulfilmentRows = await must(await secondCreator.client.from('kp_fulfilments')
+    .select('id,creator_id,status,delivery_method').eq('order_id', multiCreatorOrder.order_id),
+    'second creator reads own fulfilment group');
+  assert.equal(secondCreatorFulfilmentRows.length, 1, 'second creator sees exactly one fulfilment group');
+  assert.equal(secondCreatorFulfilmentRows[0].creator_id, secondCreator.user.id);
+  ids.fulfilments.push(secondCreatorFulfilmentRows[0].id);
+  const firstCreatorItems = await must(await creator.client.from('kp_fulfilment_items')
+    .select('order_item_id,creator_id').eq('fulfilment_id', creatorFulfilmentRows[0].id),
+    'creator reads own fulfilment items');
+  assert.equal(firstCreatorItems.length, 1);
+  assert(firstCreatorItems.every(row => row.creator_id === creator.user.id),
+    'creator fulfilment items remain owner scoped');
+
+  const unauthorizedFulfilment = await memberE.client.rpc('kp_creator_fulfilment_transition', {
+    p_fulfilment_id: creatorFulfilmentRows[0].id,
+    p_target_status: 'preparing',
+    p_request_id: randomUUID(),
+    p_dispatch_reference: null,
+  });
+  assert(unauthorizedFulfilment.error, 'non-creator customer cannot advance another creator fulfilment');
+
+  const invalidTransition = await creator.client.rpc('kp_creator_fulfilment_transition', {
+    p_fulfilment_id: creatorFulfilmentRows[0].id,
+    p_target_status: 'ready',
+    p_request_id: randomUUID(),
+    p_dispatch_reference: null,
+  });
+  assert(invalidTransition.error, 'creator cannot skip the preparing transition');
+
+  const preparingRequestId = randomUUID();
+  const preparing = await must(await creator.client.rpc('kp_creator_fulfilment_transition', {
+    p_fulfilment_id: creatorFulfilmentRows[0].id,
+    p_target_status: 'preparing',
+    p_request_id: preparingRequestId,
+    p_dispatch_reference: null,
+  }), 'creator advances paid fulfilment to preparing');
+  assert.equal(preparing[0].result_fulfilment_id, creatorFulfilmentRows[0].id,
+    'transition RPC returns its result id without colliding with table column names');
+  assert.equal(preparing[0].fulfilment_status, 'preparing');
+  const preparingReplay = await must(await creator.client.rpc('kp_creator_fulfilment_transition', {
+    p_fulfilment_id: creatorFulfilmentRows[0].id,
+    p_target_status: 'preparing',
+    p_request_id: preparingRequestId,
+    p_dispatch_reference: null,
+  }), 'replay creator fulfilment transition');
+  assert.equal(preparingReplay[0].fulfilment_status, 'preparing',
+    'same request id replays idempotently');
+  const ready = await must(await creator.client.rpc('kp_creator_fulfilment_transition', {
+    p_fulfilment_id: creatorFulfilmentRows[0].id,
+    p_target_status: 'ready',
+    p_request_id: randomUUID(),
+    p_dispatch_reference: null,
+  }), 'creator advances fulfilment to ready');
+  assert.equal(ready[0].fulfilment_status, 'ready');
+  const completed = await must(await creator.client.rpc('kp_creator_fulfilment_transition', {
+    p_fulfilment_id: creatorFulfilmentRows[0].id,
+    p_target_status: 'completed',
+    p_request_id: randomUUID(),
+    p_dispatch_reference: null,
+  }), 'creator completes pickup fulfilment');
+  assert.equal(completed[0].fulfilment_status, 'completed');
+
+  const secondPreparing = await must(await secondCreator.client.rpc('kp_creator_fulfilment_transition', {
+    p_fulfilment_id: secondCreatorFulfilmentRows[0].id,
+    p_target_status: 'preparing',
+    p_request_id: randomUUID(),
+    p_dispatch_reference: null,
+  }), 'second creator advances own fulfilment');
+  assert.equal(secondPreparing[0].fulfilment_status, 'preparing');
+
   const attemptEvidence = await must(await admin.from('kp_payment_attempts')
     .select('status,provider_transaction_id,authorization_url,provider_response')
     .eq('id', paymentAttempt.attempt_id).single(), 'read payment attempt evidence');
@@ -390,8 +494,8 @@ try {
   assert.equal(customerStatusRows[0].payment_status, 'paid');
   assert.equal(customerStatusRows[0].attempts.length, 1, 'customer status exposes the redacted attempt timeline');
   assert.equal(customerStatusRows[0].attempts[0].provider_reference, paymentAttempt.provider_reference);
-  assert.equal(customerStatusRows[0].reservation_active, true,
-    'payment status separately reports the still-active reservation without fulfilling the order');
+  assert.equal(customerStatusRows[0].reservation_active, false,
+    'payment status reports reservations consumed atomically when payment was verified');
 
   const webhookEventId = 'paystack:charge.success:recovery-' + randomUUID();
   const webhookRow = await must(await admin.from('kp_payment_webhook_events').insert({
@@ -425,7 +529,7 @@ try {
   });
   assert(expiredAttempt.error, 'payment attempt creation rejects an expired order whose inventory reservation was released');
 
-  console.log('PASS: order concurrency and expiry plus Paystack attempt creation/resume, KES reconciliation, customer status, webhook claim concurrency and stale recovery, mismatch rejection, idempotency, audit and outbox; no provider HTTP or real transaction.');
+  console.log('PASS: order concurrency/expiry, synthetic Paystack verification, atomic stock consumption, creator-isolated paid fulfilment groups, guarded idempotent fulfilment transitions, customer status and webhook recovery; no provider HTTP or real transaction.');
 } finally {
   if (ids.webhookEvents.length) await admin.from('kp_payment_webhook_events').delete().in('id', ids.webhookEvents);
   if (ids.paymentAttempts.length) {
@@ -433,6 +537,12 @@ try {
     await admin.from('kp_commerce_audit_events').delete().in('resource_id', ids.paymentAttempts);
   }
   if (ids.orders.length) {
+    if (ids.fulfilments.length) {
+      await admin.from('kp_commerce_audit_events').delete().in('resource_id', ids.fulfilments);
+      await admin.from('kp_outbox_events').delete().in('aggregate_id', ids.fulfilments);
+    }
+    await admin.from('kp_fulfilment_items').delete().in('order_id', ids.orders);
+    await admin.from('kp_fulfilments').delete().in('order_id', ids.orders);
     await admin.from('kp_inventory_reservations').delete().in('order_id', ids.orders);
     await admin.from('kp_order_items').delete().in('order_id', ids.orders);
     await admin.from('kp_commerce_audit_events').delete().in('resource_id', ids.orders);
