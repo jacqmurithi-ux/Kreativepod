@@ -1,5 +1,5 @@
 begin;
-select plan(25);
+select plan(27);
 
 select has_column('public','kp_payment_attempts','authorization_url','checkout URL is stored only on the private payment attempt record');
 select has_column('public','kp_payment_attempts','provider_transaction_id','provider transaction ID is stored without JavaScript integer truncation');
@@ -101,6 +101,16 @@ select ok((select pg_get_functiondef('public.kp_payment_attempt_create(uuid,text
   and pg_get_functiondef('public.kp_payment_order_authorize(uuid,text,text,uuid)'::regprocedure)
   ilike '%order by r.id for update%'),
   'payment initialization and verification lock inventory reservations before the order to serialize safely with expiry');
+
+select ok((select pg_get_functiondef('public.kp_payment_attempt_create(uuid,text)'::regprocedure)
+  ilike '%kp_commerce_audit_events%' and pg_get_functiondef('public.kp_payment_attempt_create(uuid,text)'::regprocedure)
+  ilike '%paystack_payment_attempt_created%'),
+  'payment attempt creation is recorded in the append-only commerce audit');
+select ok(not has_function_privilege('anon',
+  'public.kp_guard_payment_attempt_transition()','EXECUTE')
+  and not has_function_privilege('authenticated',
+  'public.kp_guard_payment_attempt_transition()','EXECUTE'),
+  'payment transition trigger function is not directly executable by browser roles');
 
 select * from finish();
 rollback;
