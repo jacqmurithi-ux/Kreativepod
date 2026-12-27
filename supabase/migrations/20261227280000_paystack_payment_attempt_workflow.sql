@@ -61,6 +61,13 @@ begin
   if not found then
     raise exception 'Order was not found or access was denied' using errcode = 'P0002';
   end if;
+  if (p_user_id is not null and v_order.customer_user_id is distinct from p_user_id)
+     or (p_user_id is null and (
+       v_order.customer_user_id is not null
+       or v_order.guest_access_secret_hash is distinct from v_secret_hash
+     )) then
+    raise exception 'Order was not found or access was denied' using errcode = 'P0002';
+  end if;
 
   if v_order.status <> 'pending_payment'
      or v_order.payment_status not in ('unpaid','failed')
