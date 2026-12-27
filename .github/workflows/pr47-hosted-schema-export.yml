@@ -14,16 +14,14 @@ permissions:
 jobs:
   export-hosted-schema:
     runs-on: ubuntu-latest
+    container:
+      image: postgres:17.12
     timeout-minutes: 20
     steps:
       - name: Check out exact workflow revision
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           ref: ${{ github.event.pull_request.head.sha || github.sha }}
-      - name: Install PostgreSQL 17 client
-        run: |
-          sudo apt-get update
-          sudo apt-get install --yes postgresql-client-17
       - name: Export actual intended hosted DDL (read-only)
         env:
           SUPABASE_READONLY_DB_URL: ${{ secrets.SUPABASE_READONLY_DB_URL }}
