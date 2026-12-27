@@ -8,7 +8,7 @@ type CartItem = { id: string; product_id: string; variant_id: string; quantity: 
 type Product = { id: string; name: string; currency: string; product_type: 'physical' | 'digital' };
 type CartLine = CartItem & { product: Product; variant: Variant };
 type GuestOrderAttempt = { secret: string; idempotencyKey: string };
-type GuestOrderReceipt = { orderNumber: string; totalMinor: number; accessSecret: string };
+type GuestOrderReceipt = { orderNumber: string; totalMinor: number; accessSecret: string; paymentIdempotencyKey: string };
 type DeliveryQuote = { id: string; feeMinor: number; expiresAt: string };
 
 function announceCartChange() {
@@ -85,7 +85,10 @@ export function AddToCartButton({ productId }: { productId: string }) {
 }
 
 
-function GuestOrderLookup() {
+const PAYSTACK_CHECKOUT_UI_ENABLED = import.meta.env.VITE_PAYSTACK_CHECKOUT_ENABLED === 'true';
+
+function GuestOrderLookup({ onVerifyPayment, onInitializePayment }: { onVerifyPayment: (orderNumber: string, secret: string) => void; onInitializePayment: (orderNumber: string, secret: string, idempotencyKey: string) => void }) {
+  const [paymentIdempotencyKey] = useState(() => createGuestIdempotencyKey());
   const [orderNumber, setOrderNumber] = useState('');
   const [accessSecret, setAccessSecret] = useState('');
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
@@ -120,6 +123,7 @@ function GuestOrderLookup() {
     {result && <div className="guest-order-lookup-result" aria-live="polite">
       <p><strong>{String(result.order_number)}</strong> · {String(result.status)} · {String(result.payment_status)}</p>
       <p>Total: KES {(Number(result.total_minor) / 100).toFixed(2)}</p>
+      {PAYSTACK_CHECKOUT_UI_ENABLED && result.payment_status !== 'paid' && <><button className="primary-button" type="button" onClick={() => onInitializePayment(orderNumber.trim(), accessSecret.trim(), paymentIdempotencyKey)}>Continue to Paystack test checkout</button><button type="button" onClick={() => onVerifyPayment(orderNumber.trim(), accessSecret.trim())}>Verify Paystack payment status</button></>}
       {Array.isArray(result.items) && result.items.map((item, index) => {
         const line = item as Record<string, unknown>;
         return <p key={index}>{String(line.product_name)} — {String(line.variant_name)} × {String(line.quantity)}</p>;
@@ -140,6 +144,8 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
   const [guestAttempt, setGuestAttempt] = useState<GuestOrderAttempt | null>(null);
   const [guestReceipt, setGuestReceipt] = useState<GuestOrderReceipt | null>(null);
   const [placingOrder, setPlacingOrder] = useState(false);
+  const [paymentBusy, setPaymentBusy] = useState(false);
+  const [paymentMessage, setPaymentMessage] = useState('');
   const [deliveryRecipient, setDeliveryRecipient] = useState('');
   const [deliveryPhone, setDeliveryPhone] = useState('');
   const [deliveryAddress, setDeliveryAddress] = useState('');
@@ -272,6 +278,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
       orderNumber: row.order_number,
       totalMinor: Number(row.total_minor),
       accessSecret: row.order_access_secret || attempt.secret,
+      paymentIdempotencyKey: createGuestIdempotencyKey(),
     });
     setGuestAttempt(null);
     setLines([]);
@@ -335,6 +342,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
       orderNumber: row.order_number,
       totalMinor: Number(row.total_minor),
       accessSecret: row.order_access_secret || attempt.secret,
+      paymentIdempotencyKey: createGuestIdempotencyKey(),
     });
     setDeliveryAttempt(null);
     setDeliveryQuote(null);
@@ -343,6 +351,22 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
     setMessage('');
   }
 
+  async function runGuestPaymentAction(action: 'initialize' | 'verify', orderNumber: string, accessSecret: string, idempotencyKey?: string) {
+    if (!supabase || paymentBusy) return;
+    setPaymentBusy(true); setPaymentMessage('');
+    const { data, error } = await supabase.functions.invoke('paystack-payments', {
+      body: { action, order_number: orderNumber, order_access_secret: accessSecret,
+        ...(action === 'initialize' ? { idempotency_key: idempotencyKey } : {}), },
+    });
+    setPaymentBusy(false);
+    if (error || !data) { setPaymentMessage('Paystack is disabled or unavailable. Your order remains unpaid; no payment was taken.'); return; }
+    if (action === 'verify') { setPaymentMessage('Verified Paystack payment status: ' + String(data.payment_status ?? 'pending') + '.'); return; }
+    try {
+      const checkout = new URL(String(data.authorization_url));
+      if (checkout.origin !== 'https://checkout.paystack.com') throw new Error('Invalid checkout destination');
+      window.location.assign(checkout.toString());
+    } catch { setPaymentMessage('A trusted Paystack checkout link was not returned. Your order remains unpaid.'); }
+  }
   const total = lines.reduce((sum, line) => sum + line.variant.price_minor * line.quantity, 0);
 
   return <section className="cart-panel" id="cart" aria-labelledby="cart-title">
@@ -399,8 +423,9 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
         </form></> : <button className="primary-button cart-checkout-disabled" type="button" disabled>Checkout is not yet available</button>}
         <p className="cart-inline-note">Your bag does not reserve inventory. Order placement does not initiate payment, fulfilment or payout.</p>
       </> : <p className="cart-empty">Your bag is empty. Add a product from the marketplace to get started.</p>}
-    <GuestOrderLookup />
-    {guestReceipt && <div className="guest-order-receipt" role="status"><h3>Order placed</h3><p>Order reference: <strong>{guestReceipt.orderNumber}</strong></p><p>Total due: <strong>KES {(guestReceipt.totalMinor / 100).toFixed(2)}</strong></p><p>Payment status: <strong>Unpaid</strong></p><p>Save this private order access key. You will need both it and your order reference to look up this order.</p><code>{guestReceipt.accessSecret}</code><button type="button" onClick={() => { void navigator.clipboard?.writeText(guestReceipt.accessSecret); }}>Copy access key</button></div>}
+    <GuestOrderLookup onVerifyPayment={(orderNumber, secret) => void runGuestPaymentAction('verify', orderNumber, secret)} onInitializePayment={(orderNumber, secret, key) => void runGuestPaymentAction('initialize', orderNumber, secret, key)} />
+    {guestReceipt && <div className="guest-order-receipt" role="status"><h3>Order placed</h3><p>Order reference: <strong>{guestReceipt.orderNumber}</strong></p><p>Total due: <strong>KES {(guestReceipt.totalMinor / 100).toFixed(2)}</strong></p><p>Payment status: <strong>Unpaid</strong></p><p>Save this private order access key. You will need both it and your order reference to look up this order.</p><code>{guestReceipt.accessSecret}</code><button type="button" onClick={() => { void navigator.clipboard?.writeText(guestReceipt.accessSecret); }}>Copy access key</button>{PAYSTACK_CHECKOUT_UI_ENABLED ? <><button className="primary-button" type="button" disabled={paymentBusy} onClick={() => void runGuestPaymentAction('initialize', guestReceipt.orderNumber, guestReceipt.accessSecret, guestReceipt.paymentIdempotencyKey)}>{paymentBusy ? 'Preparing checkout…' : 'Continue to Paystack test checkout'}</button><button type="button" disabled={paymentBusy} onClick={() => void runGuestPaymentAction('verify', guestReceipt.orderNumber, guestReceipt.accessSecret)}>Verify payment status</button></> : <p className="cart-inline-note">Paystack checkout is disabled. This order remains unpaid; no payment can be taken.</p>}</div>}
+    {paymentMessage && <p className="form-feedback" role="status">{paymentMessage}</p>}
     {message && <p className="form-feedback" role="status">{message}</p>}
   </section>;
 }

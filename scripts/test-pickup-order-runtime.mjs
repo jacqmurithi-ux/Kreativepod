@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createClient } from '@supabase/supabase-js';
 
 const url = process.env.SUPABASE_URL || process.env.API_URL;
@@ -11,7 +11,7 @@ const admin = createClient(url, serviceRoleKey, { auth: { autoRefreshToken: fals
 const suffix = randomUUID().replaceAll('-', '').slice(0, 12);
 const password = 'KP-order-' + randomUUID() + '-Aa9!';
 const users = [];
-const ids = { orders: [], carts: [], products: [], creator: null, creators: [], variants: [], publicPhotos: [] };
+const ids = { orders: [], carts: [], products: [], creator: null, creators: [], variants: [], publicPhotos: [], paymentAttempts: [] };
 
 async function must(result, label) {
   if (result.error) throw new Error(label + ': ' + result.error.message + ' [' + (result.error.code ?? 'no-code') + ']');
@@ -292,8 +292,108 @@ try {
   assert.match(snapshotMutation.error.message, /immutable/i,
     'snapshot mutation fails with the explicit immutability guard');
 
-  console.log('PASS: last-unit concurrency, idempotent replay, atomic rollback, competing expiry workers, multi-creator orders, server-side repricing and immutable snapshots.');
+  // Exercise the real database payment-attempt RPCs with synthetic provider evidence.
+  // No Paystack HTTP request or financial transaction is made by this local test.
+  const paymentKey = 'paystack-runtime-' + randomUUID();
+  const paymentKeyHash = createHash('sha256')
+    .update(multiCreatorOrder.order_id + ':' + paymentKey).digest('hex');
+  const paymentAttemptRows = await must(await admin.rpc('kp_payment_attempt_create', {
+    p_order_id: multiCreatorOrder.order_id,
+    p_idempotency_hash: paymentKeyHash,
+  }), 'create server-priced Paystack attempt');
+  const paymentAttempt = paymentAttemptRows[0];
+  assert(paymentAttempt?.attempt_id, 'payment attempt RPC returns an attempt id');
+  ids.paymentAttempts.push(paymentAttempt.attempt_id);
+  assert.equal(Number(paymentAttempt.amount_minor), 55000, 'payment amount comes from the immutable order total');
+  assert.equal(paymentAttempt.currency, 'KES');
+  assert.equal(paymentAttempt.attempt_status, 'created');
+
+  const resumeHash = createHash('sha256')
+    .update(multiCreatorOrder.order_id + ':payment-resume-' + randomUUID()).digest('hex');
+  const resumedAttempt = await must(await admin.rpc('kp_payment_attempt_create', {
+    p_order_id: multiCreatorOrder.order_id,
+    p_idempotency_hash: resumeHash,
+  }), 'resume active payment attempt with a fresh browser key');
+  assert.equal(resumedAttempt[0].attempt_id, paymentAttempt.attempt_id,
+    'a second browser key resumes the one active attempt rather than creating another attempt');
+
+  const initializedAttempt = await must(await admin.rpc('kp_payment_attempt_mark_initialized', {
+    p_attempt_id: paymentAttempt.attempt_id,
+    p_access_code: 'ci-synthetic-access-code',
+    p_authorization_url: 'https://checkout.paystack.com/ci-synthetic',
+    p_provider_message: 'Synthetic CI initialization',
+  }), 'record synthetic hosted-checkout initialization');
+  assert.equal(initializedAttempt[0].attempt_status, 'pending');
+  assert.equal(initializedAttempt[0].authorization_url, 'https://checkout.paystack.com/ci-synthetic');
+
+  const badAmount = await admin.rpc('kp_payment_attempt_apply_verification', {
+    p_provider_reference: paymentAttempt.provider_reference,
+    p_provider_status: 'success',
+    p_amount_minor: 55001,
+    p_currency: 'KES',
+    p_provider_transaction_id: '987654321',
+  });
+  assert(badAmount.error, 'verification rejects an amount mismatch without changing payment state');
+  const badCurrency = await admin.rpc('kp_payment_attempt_apply_verification', {
+    p_provider_reference: paymentAttempt.provider_reference,
+    p_provider_status: 'success',
+    p_amount_minor: 55000,
+    p_currency: 'USD',
+    p_provider_transaction_id: '987654321',
+  });
+  assert(badCurrency.error, 'verification rejects a currency mismatch without changing payment state');
+
+  const verified = await must(await admin.rpc('kp_payment_attempt_apply_verification', {
+    p_provider_reference: paymentAttempt.provider_reference,
+    p_provider_status: 'success',
+    p_amount_minor: 55000,
+    p_currency: 'KES',
+    p_provider_transaction_id: '987654321',
+  }), 'apply synthetic server-verified payment evidence');
+  assert.equal(verified[0].attempt_status, 'succeeded');
+  assert.equal(verified[0].payment_status, 'paid');
+  const paidOrder = await must(await admin.from('kp_orders').select('status,payment_status')
+    .eq('id', multiCreatorOrder.order_id).single(), 'read payment-verified order');
+  assert.equal(paidOrder.status, 'paid');
+  assert.equal(paidOrder.payment_status, 'paid');
+  const attemptEvidence = await must(await admin.from('kp_payment_attempts')
+    .select('status,provider_transaction_id,authorization_url,provider_response')
+    .eq('id', paymentAttempt.attempt_id).single(), 'read payment attempt evidence');
+  assert.equal(attemptEvidence.status, 'succeeded');
+  assert.equal(String(attemptEvidence.provider_transaction_id), '987654321');
+  assert.equal(attemptEvidence.authorization_url, 'https://checkout.paystack.com/ci-synthetic');
+  assert.equal(JSON.stringify(attemptEvidence.provider_response).includes('ci-synthetic-access-code'), false,
+    'the provider access code is not persisted in the response snapshot');
+
+  await must(await admin.rpc('kp_payment_attempt_apply_verification', {
+    p_provider_reference: paymentAttempt.provider_reference,
+    p_provider_status: 'success',
+    p_amount_minor: 55000,
+    p_currency: 'KES',
+    p_provider_transaction_id: '987654321',
+  }), 'replay successful payment verification');
+  const paymentAudit = await must(await admin.from('kp_commerce_audit_events')
+    .select('action,resource_id').eq('action', 'paystack_payment_verified')
+    .eq('resource_id', multiCreatorOrder.order_id), 'read successful payment audit');
+  assert.equal(paymentAudit.length, 1, 'repeated successful verification does not duplicate the payment audit');
+  const paymentOutbox = await must(await admin.from('kp_outbox_events')
+    .select('event_type').eq('aggregate_id', multiCreatorOrder.order_id)
+    .eq('event_type', 'commerce.payment.succeeded'), 'read payment success outbox event');
+  assert.equal(paymentOutbox.length, 1, 'repeated successful verification does not duplicate the payment outbox event');
+
+  const expiredPaymentKeyHash = createHash('sha256').update(order.order_id + ':expired-payment-attempt').digest('hex');
+  const expiredAttempt = await admin.rpc('kp_payment_attempt_create', {
+    p_order_id: order.order_id,
+    p_idempotency_hash: expiredPaymentKeyHash,
+  });
+  assert(expiredAttempt.error, 'payment attempt creation rejects an expired order whose inventory reservation was released');
+
+  console.log('PASS: order concurrency, expiry and snapshots plus Paystack attempt creation/resume, KES reconciliation, mismatch rejection, success idempotency, audit and outbox; no provider HTTP or real transaction.');
 } finally {
+  if (ids.paymentAttempts.length) {
+    await admin.from('kp_payment_attempts').delete().in('id', ids.paymentAttempts);
+    await admin.from('kp_commerce_audit_events').delete().in('resource_id', ids.paymentAttempts);
+  }
   if (ids.orders.length) {
     await admin.from('kp_inventory_reservations').delete().in('order_id', ids.orders);
     await admin.from('kp_order_items').delete().in('order_id', ids.orders);
