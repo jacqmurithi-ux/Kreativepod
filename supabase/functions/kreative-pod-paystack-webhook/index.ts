@@ -30,9 +30,16 @@ function config() {
   const mode = Deno.env.get("PAYSTACK_MODE");
   const secretKey = Deno.env.get("PAYSTACK_SECRET_KEY") ?? "";
   const signingSecret = Deno.env.get("PAYSTACK_WEBHOOK_SECRET") ?? "";
+  const previousSigningSecret = Deno.env.get("PAYSTACK_WEBHOOK_SECRET_PREVIOUS") ?? "";
   if (!url || !serviceKey || !enabled || mode !== "test" ||
-      !secretKey.startsWith("sk_test_") || !signingSecret.startsWith("whsec_")) return null;
-  return { url, serviceKey, secretKey, signingSecret };
+      !secretKey.startsWith("sk_test_") || !signingSecret.startsWith("whsec_") ||
+      (previousSigningSecret && !previousSigningSecret.startsWith("whsec_"))) return null;
+  return {
+    url,
+    serviceKey,
+    secretKey,
+    signingSecrets: previousSigningSecret ? [signingSecret, previousSigningSecret] : [signingSecret],
+  };
 }
 
 async function verifyAndApply(admin: ReturnType<typeof createClient>, secretKey: string, reference: string) {
@@ -72,14 +79,15 @@ async function verifyAndApply(admin: ReturnType<typeof createClient>, secretKey:
   return firstRow(data);
 }
 
-async function processEvent(admin: ReturnType<typeof createClient>, secretKey: string, req: Request, rawBody: string, signingSecret: string) {
-  if (!await verifyPaystackSignature(rawBody, req.headers.get("Paystack-Signature"), signingSecret)) {
+async function processEvent(admin: ReturnType<typeof createClient>, secretKey: string, req: Request, rawBody: Uint8Array, signingSecrets: string[]) {
+  if (!await verifyPaystackSignature(rawBody, req.headers.get("Paystack-Signature"), signingSecrets)) {
     return reply({ error: "invalid_webhook_signature" }, 401);
   }
 
   let payload: Record<string, unknown>;
   try {
-    const parsed = JSON.parse(rawBody);
+    const rawText = new TextDecoder("utf-8", { fatal: true }).decode(rawBody);
+    const parsed = JSON.parse(rawText);
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return reply({ error: "invalid_json" }, 400);
     payload = parsed;
   } catch {
@@ -156,9 +164,9 @@ Deno.serve(async (req) => {
   const settings = config();
   if (!settings) return reply({ error: "kreative_pod_paystack_webhook_disabled" }, 503);
 
-  const rawBody = await req.text();
+  const rawBody = new Uint8Array(await req.arrayBuffer());
   const admin = createClient(settings.url, settings.serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  return await processEvent(admin, settings.secretKey, req, rawBody, settings.signingSecret);
+  return await processEvent(admin, settings.secretKey, req, rawBody, settings.signingSecrets);
 });
