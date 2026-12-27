@@ -66,7 +66,7 @@ select ok((select pg_get_functiondef(
 
 select ok(pg_get_function_result(
   'public.kp_creator_fulfilment_transition(uuid,text,uuid,text)'::regprocedure)
-  ilike '%result_fulfilment_id uuid%'),
+  ilike '%result_fulfilment_id uuid%',
   'RPC output name cannot shadow the fulfilment_items.fulfilment_id column');
 
 select ok((select pg_get_functiondef(
