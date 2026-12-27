@@ -140,7 +140,12 @@ function GuestOrderLookup({ onVerifyPayment, onInitializePayment, onRefreshStatu
       {result.status === 'expired' && result.payment_status !== 'paid' && <p className="form-feedback" role="status">This order has expired and its stock reservation has been released. Do not start a new payment. If you already paid, verify the payment status and contact support for manual reconciliation.</p>}
       {Array.isArray(result.items) && result.items.map((item, index) => {
         const line = item as Record<string, unknown>;
-        return <p key={index}>{String(line.product_name)} — {String(line.variant_name)} × {String(line.quantity)}</p>;
+        const currency = typeof line.currency === 'string' ? line.currency : 'KES';
+        const unitPrice = Number(line.unit_price_minor);
+        const lineTotal = Number(line.line_total_minor);
+        return <p key={index}>{String(line.product_name)} — {String(line.variant_name)} × {String(line.quantity)}
+          {Number.isFinite(unitPrice) && Number.isFinite(lineTotal) && <small className="guest-order-item-prices">{currency} {(unitPrice / 100).toFixed(2)} each · line total {currency} {(lineTotal / 100).toFixed(2)}</small>}
+        </p>;
       })}
     </div>}
   </div>;
