@@ -131,7 +131,10 @@ function GuestOrderLookup({ onVerifyPayment, onInitializePayment, onRefreshStatu
     {message && <p className="form-feedback" role="status">{message}</p>}
     {result && <div className="guest-order-lookup-result" aria-live="polite">
       <p><strong>{String(result.order_number)}</strong> · {String(result.status)} · {String(result.payment_status)}</p>
-      <p>Total: KES {(Number(result.total_minor) / 100).toFixed(2)}</p>
+      <p>Delivery method: {result.delivery_method === 'delivery' ? 'Delivery' : 'Pickup'}</p>
+      <p>Merchandise subtotal: {String(result.currency || 'KES')} {(Number(result.merchandise_subtotal_minor) / 100).toFixed(2)}</p>
+      <p>Delivery fee: {String(result.currency || 'KES')} {(Number(result.delivery_fee_minor ?? 0) / 100).toFixed(2)}</p>
+      <p>Total: {String(result.currency || 'KES')} {(Number(result.total_minor) / 100).toFixed(2)}</p>
       <button type="button" disabled={busy} onClick={() => void refreshStatus()}>{busy ? "Refreshing…" : "Refresh payment status"}</button>
       {PAYSTACK_CHECKOUT_UI_ENABLED && result.payment_status !== 'paid' && result.status !== 'expired' && <button className="primary-button" type="button" onClick={() => onInitializePayment(orderNumber.trim(), accessSecret.trim(), paymentIdempotencyKey)}>Continue to Paystack test checkout</button>}
       {PAYSTACK_CHECKOUT_UI_ENABLED && result.payment_status !== 'paid' && <button type="button" onClick={() => onVerifyPayment(orderNumber.trim(), accessSecret.trim())}>Verify Paystack payment status</button>}
