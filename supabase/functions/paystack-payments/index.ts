@@ -237,15 +237,18 @@ async function handleWebhook(admin: ReturnType<typeof serviceClient>, req: Reque
   });
   if (insertError?.code === "23505") {
     const { data: prior, error: priorError } = await admin.from("kp_payment_webhook_events")
-      .select("processing_status").eq("provider", "paystack")
+      .select("processing_status,received_at").eq("provider", "paystack")
       .eq("provider_event_id", providerEventId).maybeSingle();
     if (priorError || !prior) return reply({ error: "webhook_evidence_lookup_failed" }, 500);
-    if (prior.processing_status !== "failed" && prior.processing_status !== "received") {
+    const staleProcessing = prior.processing_status === "processing" &&
+      Date.now() - Date.parse(prior.received_at) > 120000;
+    if (prior.processing_status !== "failed" && prior.processing_status !== "received" && !staleProcessing) {
       return reply({ received: true, duplicate: true });
     }
-    await admin.from("kp_payment_webhook_events").update({
+    const { error: retryError } = await admin.from("kp_payment_webhook_events").update({
       processing_status: "processing", failure_code: null, processed_at: null,
     }).eq("provider", "paystack").eq("provider_event_id", providerEventId);
+    if (retryError) return reply({ error: "webhook_retry_claim_failed" }, 503);
   } else if (insertError) {
     return reply({ error: "webhook_evidence_write_failed" }, 500);
   }
