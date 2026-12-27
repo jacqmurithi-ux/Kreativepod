@@ -37,7 +37,7 @@ export default function MemberExperience() {
     setNotices((noticeResult.data ?? []) as Notice[]);
     if (orderResult.error) setFeedback(orderResult.error.message);
     const orderRows = (orderResult.data ?? []) as MemberOrder[];
-    let orderItems: MemberOrderItem[] = [];
+    let orderItems: Array<MemberOrderItem & { order_id: string }> = [];
     if (orderRows.length) {
       const itemResult = await supabase.from('kp_order_items')
         .select('id,order_id,product_name_snapshot,variant_name_snapshot,quantity,unit_price_minor,merchandise_total_minor,currency')
@@ -47,7 +47,7 @@ export default function MemberExperience() {
       orderItems = (itemResult.data ?? []) as Array<MemberOrderItem & { order_id: string }>;
     }
     const itemsByOrder = new Map<string, MemberOrderItem[]>();
-    for (const item of orderItems as Array<MemberOrderItem & { order_id: string }>) {
+    for (const item of orderItems) {
       const current = itemsByOrder.get(item.order_id) ?? [];
       current.push(item);
       itemsByOrder.set(item.order_id, current);
