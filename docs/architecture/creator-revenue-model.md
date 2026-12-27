@@ -10,7 +10,7 @@ KREATIVE POD's proposed revenue model has the following streams:
 
 | Revenue stream | Rule | Implementation status |
 |---|---|---|
-| Creator sales service charge | 5% of each creator's paid order-item sale after applicable approved POD production cost; assessed once per item | Policy proposed; no collection or financial posting active |
+| Creator sales service charge | Versioned rate configured by authorized platform administrators; currently proposed at 5% for review, not fixed | Policy proposed; no collection or financial posting active |
 | POD production margin | Transparent, separately disclosed margin only where KREATIVE POD coordinates production | Requires provider quote and margin approval; no production activation |
 | Digital products | Same 5% sales charge; no POD cost means the discounted paid digital sale is the fee base | Digital delivery design only; no access activation |
 | Creator subscriptions | Optional future monthly plans | Deferred; no subscription billing |
@@ -18,7 +18,7 @@ KREATIVE POD's proposed revenue model has the following streams:
 | Delivery | No platform delivery margin; customer and creator/provider arrange delivery and payment outside platform | No delivery charge calculation |
 | Payment-provider costs | Borne by creators and disclosed separately from the platform fee | Pro-rata allocation to creator order items; no provider integration active |
 
-Commission is disabled. The 5% platform sales service charge is not described or implemented as a second commission. Provider charges are not included in the platform fee.
+Commission is disabled. The proposed 5% platform sales service charge is not fixed and is not described or implemented as a second commission. Provider charges are not included in the platform fee.
 
 ## 2. Creator earning and payout calculation
 
@@ -27,7 +27,7 @@ The sales charge and payout transfer are separate stages.
 1. Customer payment is verified.
 2. Each paid order item is attributed to its creator.
 3. Deduct only the approved POD production cost attributable to that same order item; non-POD items have zero POD cost.
-4. Calculate the 5% platform service charge on the remaining order-item sale amount.
+4. Calculate the applicable versioned platform service charge on the remaining order-item sale amount.
 5. Allocate the actual payment-processing provider charge to creator items in proportion to their customer-paid merchandise amounts after discounts, using deterministic largest-remainder rounding. The creator bears this cost.
 6. Record the creator's pending/net entitlement and its separate cost components after payment verification and required cost data are confirmed.
 7. Accumulate eligible creator balances for the scheduled payout dates. No platform percentage is deducted again at payout.
@@ -36,7 +36,7 @@ Formula, per order item:
 
 `fee_base_minor = paid_merchandise_minor - approved_pod_cost_minor`
 
-`platform_fee_minor = round_half_up(fee_base_minor * 500 / 10000)`
+`platform_fee_minor = round_half_up(fee_base_minor * policy_rate_basis_points / 10000)`
 
 `creator_entitlement_minor = fee_base_minor - platform_fee_minor - allocated_payment_provider_charge_minor`
 
@@ -49,7 +49,7 @@ Payment-processing provider charges are allocated by actual paid item value afte
 ### Eligibility and holds
 
 - Held, disputed, unverified, reversed, or otherwise ineligible earnings do not enter a payout batch; they carry forward.
-- The 5% sales charge is assessed once per paid order item after its approved POD cost is known; it is never assessed again on payout.
+- The applicable sales charge is assessed once per paid order item after its approved POD cost is known; it is never assessed again on payout.
 - Use integer minor units and a versioned half-up rounding rule.
 - Persist the order-item sale, discount, approved POD cost, fee base, policy version, platform charge, allocated provider charge and creator entitlement.
 - If the fee rounds to zero for a very small sale, record zero consistently; do not add a hidden minimum fee.
@@ -91,7 +91,7 @@ Creators may authorize discounts only within an active platform-approved agreeme
 - Creators cannot change their own policy limits.
 - The server validates every applied discount against the active policy.
 - Order items snapshot list price, discount amount, discounted paid amount and policy version.
-- The 5% platform service charge is calculated on the creator's paid order-item sale after approved POD cost; it is not a separate commission and is not charged again at payout.
+- The versioned platform service charge is calculated on the creator's paid order-item sale after approved POD cost; it is not a separate commission and is not charged again at payout.
 
 ## 6. Payout schedule and controls
 
@@ -120,7 +120,7 @@ Every posted ledger transaction must balance by currency. Each financial posting
 
 ## 8. Required schema responsibilities
 
-- `kp_platform_fee_policies`: versioned creator-sales fee rate (500 basis points), post-POD-cost base definition, rounding rule, effective period and approver.
+- `kp_platform_fee_policies`: versioned creator-sales fee rate (initial proposal: 500 basis points, subject to review and change), post-POD-cost base definition, rounding rule, effective period, authorized platform-admin approver and audit record.
 - `kp_platform_fee_entries`: one fee record per paid creator order item, linked to the order item and balanced ledger transaction; records paid sale, approved POD cost, fee base, policy version and fee.
 - `kp_provider_charge_allocations`: actual payment-processing provider charges allocated pro rata to creator order items, separately ledgered and reconciled.
 - `kp_production_jobs`: exactly one order item and creator per job.
@@ -130,11 +130,11 @@ Every posted ledger transaction must balance by currency. Each financial posting
 - Refund and chargeback records: append-only reversals and adjustments.
 - Payout items: snapshot eligible payout amount, payout-transfer provider charge and net transfer; sales-fee policy snapshots remain on order-item fee entries.
 
-The fee policy must not be stored as a hard-coded UI constant. The server reads the applicable effective policy and snapshots it to each order-item platform-fee entry.
+The fee policy must not be stored as a hard-coded UI constant or immutable 5% value. Authorized platform administrators must be able to propose and adjust the rate through protected platform-admin controls. A change requires the configured review/approval process, records actor, reason, prior and new rate, and effective timestamp, and creates a new immutable policy version. The server reads the applicable effective policy and snapshots its version and rate to each order-item platform-fee entry; later changes never rewrite historical entries or retroactively reprice paid orders.
 
 ## 9. Revenue projections
 
-At a 5% post-POD creator sales service charge, before expenses and taxes:
+At the illustrative proposed 5% post-POD creator sales service charge, before expenses and taxes (actual rate remains admin-configurable after review):
 
 | Eligible creator sales after approved POD costs per month | Gross platform sales-fee revenue |
 |---:|---:|
