@@ -1,6 +1,6 @@
 -- Immediate published-product edit security and audit regression tests.
 begin;
-select plan(18);
+select plan(19);
 
 select has_table('public', 'creator_product_change_events',
   'creator product change audit table exists');
@@ -101,7 +101,7 @@ select is(
   (select count(*)::integer from public.creator_product_change_events
    where product_id='62000000-0000-0000-0000-000000000001'
      and creator_id='61000000-0000-0000-0000-000000000001'
-     and operation='UPDATE'),
+),
   5,
   'product, variant and inventory inserts and updates each create an audit event'
 );
