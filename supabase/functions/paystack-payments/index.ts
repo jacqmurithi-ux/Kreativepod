@@ -231,11 +231,23 @@ async function handleWebhook(admin: ReturnType<typeof serviceClient>, req: Reque
     payload_hash: payloadHash,
     signature_valid: true,
     redacted_payload: redacted,
-    processing_status: redacted.event === "charge.success" ? "received" : "ignored",
+    processing_status: redacted.event === "charge.success" ? "processing" : "ignored",
     processed_at: redacted.event === "charge.success" ? null : new Date().toISOString(),
   });
-  if (insertError?.code === "23505") return reply({ received: true, duplicate: true });
-  if (insertError) return reply({ error: "webhook_evidence_write_failed" }, 500);
+  if (insertError?.code === "23505") {
+    const { data: prior, error: priorError } = await admin.from("kp_payment_webhook_events")
+      .select("processing_status").eq("provider", "paystack")
+      .eq("provider_event_id", providerEventId).maybeSingle();
+    if (priorError || !prior) return reply({ error: "webhook_evidence_lookup_failed" }, 500);
+    if (prior.processing_status !== "failed" && prior.processing_status !== "received") {
+      return reply({ received: true, duplicate: true });
+    }
+    await admin.from("kp_payment_webhook_events").update({
+      processing_status: "processing", failure_code: null, processed_at: null,
+    }).eq("provider", "paystack").eq("provider_event_id", providerEventId);
+  } else if (insertError) {
+    return reply({ error: "webhook_evidence_write_failed" }, 500);
+  }
   if (redacted.event !== "charge.success" || !redacted.reference) {
     return reply({ received: true, processed: false });
   }
