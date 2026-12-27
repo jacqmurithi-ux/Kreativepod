@@ -1,5 +1,5 @@
 begin;
-select plan(28);
+select plan(29);
 
 select has_column('public','kp_payment_attempts','authorization_url','checkout URL is stored only on the private payment attempt record');
 select has_column('public','kp_payment_attempts','provider_transaction_id','provider transaction ID is stored without JavaScript integer truncation');
@@ -117,6 +117,10 @@ select ok((select pg_get_functiondef('public.kp_payment_attempt_create(uuid,text
   and pg_get_functiondef('public.kp_payment_attempt_create(uuid,text)'::regprocedure)
   ilike '%order by a.created_at desc, a.id desc limit 1 for update%'),
   'a new request key resumes the one active attempt instead of creating a duplicate charge');
+
+select ok((select pg_get_functiondef('public.kp_payment_attempt_create(uuid,text)'::regprocedure)
+  ilike '%v_attempt.request_fingerprint <> v_fingerprint%'),
+  'resumed active attempt must match the current immutable order amount and currency fingerprint');
 
 select * from finish();
 rollback;
