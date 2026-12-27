@@ -361,7 +361,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
           <strong className="cart-line-total">KES {((line.variant.price_minor * line.quantity) / 100).toFixed(2)}</strong>
         </article>)}</div>
         <div className="cart-total"><span>Merchandise subtotal</span><strong>KES {(total / 100).toFixed(2)}</strong></div>
-        {guestMode && lines.every(line => line.product.product_type === 'physical') ? <form className="guest-order-form" onSubmit={event => void placeGuestOrder(event)}>
+        {guestMode && lines.every(line => line.product.product_type === 'physical') ? <><form className="guest-order-form" onSubmit={event => void placeGuestOrder(event)}>
           <h3>Place a pickup order</h3>
           <p className="cart-inline-note">Your order will be recorded as unpaid. Stock is reserved for up to 20 minutes. No payment is collected.</p>
           <label>Full name<input required minLength={2} maxLength={120} autoComplete="name" value={guestName} onChange={event => setGuestName(event.target.value)} /></label>
@@ -396,8 +396,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
           <label>Contact phone (optional)<input type="tel" maxLength={32} autoComplete="tel" value={guestPhone} onChange={event => setGuestPhone(event.target.value)} /></label>
           <p className="cart-inline-note">The order remains unpaid. Stock is reserved for up to 20 minutes after successful order placement. No payment or fulfilment is initiated.</p>
           <button className="primary-button" type="submit" disabled={!deliveryQuote || deliveryBusy}>{deliveryBusy ? 'Placing order…' : 'Place unpaid delivery order'}</button>
-        </form>
-        : <button className="primary-button cart-checkout-disabled" type="button" disabled>Checkout is not yet available</button>}
+        </form></> : <button className="primary-button cart-checkout-disabled" type="button" disabled>Checkout is not yet available</button>}
         <p className="cart-inline-note">Your bag does not reserve inventory. Order placement does not initiate payment, fulfilment or payout.</p>
       </> : <p className="cart-empty">Your bag is empty. Add a product from the marketplace to get started.</p>}
     <GuestOrderLookup />
