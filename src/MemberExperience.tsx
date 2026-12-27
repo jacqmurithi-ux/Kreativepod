@@ -121,6 +121,7 @@ export default function MemberExperience() {
         {orders.length ? <div className="saved-list">{orders.map(order => <article className="saved-item" key={order.id}>
           <div><strong>{order.order_number}</strong><p>{order.delivery_method === 'digital' ? 'Digital' : order.delivery_method === 'delivery' ? 'Delivery' : 'Pickup'} · {new Date(order.created_at).toLocaleString()}</p>
             <small>{order.payment_status.replaceAll('_', ' ')} · {order.status.replaceAll('_', ' ')}</small>
+            {order.status === 'expired' && order.payment_status !== 'paid' && <p className="form-feedback" role="status">This order expired and its stock reservation was released. Do not start a new payment. If you already paid, refresh the status and contact support for manual reconciliation.</p>}
             <><button className="portal-quiet-button" type="button" disabled={refreshingOrderId === order.id} onClick={() => void refreshPaymentStatus(order.id)}>{refreshingOrderId === order.id ? 'Refreshing…' : 'Refresh payment status'}</button>
               {order.attempts?.map(attempt => <small key={attempt.provider_reference}>Payment attempt: {attempt.status} · {attempt.provider_reference}{attempt.verified_at ? ' · verified ' + new Date(attempt.verified_at).toLocaleString() : ''}</small>)}
               {typeof order.reservation_active === 'boolean' && <small>Inventory reservation: {order.reservation_active ? 'active' : 'not active'}{order.reservation_expires_at ? ' · expires ' + new Date(order.reservation_expires_at).toLocaleString() : ''}</small>}</></div>

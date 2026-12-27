@@ -133,9 +133,11 @@ function GuestOrderLookup({ onVerifyPayment, onInitializePayment, onRefreshStatu
       <p><strong>{String(result.order_number)}</strong> · {String(result.status)} · {String(result.payment_status)}</p>
       <p>Total: KES {(Number(result.total_minor) / 100).toFixed(2)}</p>
       <button type="button" disabled={busy} onClick={() => void refreshStatus()}>{busy ? "Refreshing…" : "Refresh payment status"}</button>
-      {PAYSTACK_CHECKOUT_UI_ENABLED && result.payment_status !== 'paid' && <><button className="primary-button" type="button" onClick={() => onInitializePayment(orderNumber.trim(), accessSecret.trim(), paymentIdempotencyKey)}>Continue to Paystack test checkout</button><button type="button" onClick={() => onVerifyPayment(orderNumber.trim(), accessSecret.trim())}>Verify Paystack payment status</button></>}
+      {PAYSTACK_CHECKOUT_UI_ENABLED && result.payment_status !== 'paid' && result.status !== 'expired' && <button className="primary-button" type="button" onClick={() => onInitializePayment(orderNumber.trim(), accessSecret.trim(), paymentIdempotencyKey)}>Continue to Paystack test checkout</button>}
+      {PAYSTACK_CHECKOUT_UI_ENABLED && result.payment_status !== 'paid' && <button type="button" onClick={() => onVerifyPayment(orderNumber.trim(), accessSecret.trim())}>Verify Paystack payment status</button>}
       {Array.isArray(result.attempts) && result.attempts.map((attempt, index) => { const item = attempt as Record<string, unknown>; return <p key={index}>Payment attempt: {String(item.status)} · reference {String(item.provider_reference)}{item.verified_at ? " · verified " + new Date(String(item.verified_at)).toLocaleString() : ""}</p>; })}
       {typeof result.reservation_active === "boolean" && <p>Inventory reservation: {result.reservation_active ? "active" : "not active"}{result.reservation_expires_at ? " · expires " + new Date(String(result.reservation_expires_at)).toLocaleString() : ""}</p>}
+      {result.status === 'expired' && result.payment_status !== 'paid' && <p className="form-feedback" role="status">This order has expired and its stock reservation has been released. Do not start a new payment. If you already paid, verify the payment status and contact support for manual reconciliation.</p>}
       {Array.isArray(result.items) && result.items.map((item, index) => {
         const line = item as Record<string, unknown>;
         return <p key={index}>{String(line.product_name)} — {String(line.variant_name)} × {String(line.quantity)}</p>;
