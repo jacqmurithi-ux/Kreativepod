@@ -53,6 +53,18 @@ create policy product_variants_creator_delete
       and p.status in ('draft', 'rejected', 'published')
   ));
 
+-- Published products may receive a new variant and its initial stock row.
+-- Deletion and unrelated inventory management remain outside this policy.
+create policy inventory_creator_published_insert
+  on public.inventory for insert to authenticated
+  with check (exists (
+    select 1 from public.product_variants v
+    join public.products p on p.id = v.product_id
+    where v.id = variant_id and p.creator_id = (select auth.uid())
+      and (select private.is_active_creator(p.creator_id))
+      and p.status = 'published'
+  ));
+
 -- Preserve the existing draft-only inventory INSERT/DELETE scope. Add a
 -- separate UPDATE policy for published products rather than broadening ALL.
 create policy inventory_creator_published_update
