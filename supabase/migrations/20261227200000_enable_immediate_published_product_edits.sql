@@ -174,6 +174,13 @@ begin
     select p.id, p.creator_id into product_key, owner_key
     from public.product_variants v join public.products p on p.id = v.product_id
     where v.id = record_key;
+    -- A cascading inventory DELETE can run after its parent variant has been
+    -- removed. Its before-image is recorded by the variant BEFORE DELETE hook.
+    if not found and tg_op = 'DELETE' then
+      return old;
+    elsif not found then
+      raise exception 'could not resolve product owner for inventory audit row %', record_key;
+    end if;
   end if;
 
   if tg_op = 'UPDATE' then before_row := to_jsonb(old); end if;
@@ -191,6 +198,47 @@ begin
   return new;
 end;
 $$;
+
+-- Snapshot a variant's inventory while the parent and child rows still
+-- exist. PostgreSQL may execute the FK cascade after the variant row is gone,
+-- so the inventory AFTER DELETE trigger cannot reliably resolve its owner.
+create or replace function private.audit_variant_inventory_before_delete()
+returns trigger
+language plpgsql
+security definer
+set search_path = ''
+as $
+declare
+  inventory_row public.inventory%rowtype;
+  owner_key uuid;
+begin
+  select p.creator_id into owner_key
+  from public.products p
+  where p.id = old.product_id;
+
+  if owner_key is null then
+    raise exception 'could not resolve product owner for variant %', old.id;
+  end if;
+
+  for inventory_row in
+    select * from public.inventory where variant_id = old.id
+  loop
+    insert into public.creator_product_change_events(
+      product_id, creator_id, actor_user_id, table_name, record_id,
+      operation, before_data, after_data
+    ) values (
+      old.product_id, owner_key, auth.uid(), 'inventory',
+      inventory_row.variant_id, 'DELETE', to_jsonb(inventory_row), null
+    );
+  end loop;
+
+  return old;
+end;
+$;
+revoke all on function private.audit_variant_inventory_before_delete() from public, anon, authenticated;
+create trigger audit_variant_inventory_before_variant_delete
+  before delete on public.product_variants
+  for each row execute function private.audit_variant_inventory_before_delete();
 
 revoke all on function private.audit_creator_product_change() from public, anon, authenticated;
 create trigger audit_creator_product_changes
