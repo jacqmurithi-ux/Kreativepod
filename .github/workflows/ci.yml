@@ -88,6 +88,37 @@ jobs:
             done
             exit 1
           fi
+      - name: Serve and test admin product media publication Edge Function
+        shell: bash
+        run: |
+          eval "$(supabase status -o env)"
+          export SUPABASE_URL="$API_URL"
+          export SUPABASE_ANON_KEY="$ANON_KEY"
+          export SUPABASE_SERVICE_ROLE_KEY="$SERVICE_ROLE_KEY"
+          cat > /tmp/kp-edge.env <<EOF
+          SUPABASE_URL=$API_URL
+          SUPABASE_ANON_KEY=$ANON_KEY
+          SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY
+          EOF
+          supabase functions serve admin-publish-product-media --env-file /tmp/kp-edge.env --no-verify-jwt > /tmp/kp-media-function.log 2>&1 &
+          function_pid=$!
+          trap 'kill "$function_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            http_code=$(curl --silent -o /dev/null -w "%{http_code}" "$API_URL/functions/v1/admin-publish-product-media" || true)
+            if [ "$http_code" = "401" ]; then
+              break
+            fi
+            if ! kill -0 "$function_pid" 2>/dev/null; then
+              cat /tmp/kp-media-function.log
+              exit 1
+            fi
+            sleep 2
+          done
+          if ! kill -0 "$function_pid" 2>/dev/null; then
+            cat /tmp/kp-media-function.log
+            exit 1
+          fi
+          node scripts/test-admin-publish-product-media.mjs
       - name: Run signed-in member HTTP integration tests
         shell: bash
         run: |
