@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import {
   constantTimeHexEqual,
+  extractPaystackProviderChargeMinor,
   hmacSha512Hex,
   isPaystackTestMode,
   redactPaystackWebhook,
@@ -41,6 +42,16 @@ const rotatedHeader = `${signature(body, previousSecret, now, "whk_oldkey")},v1=
 assert.equal(await verifyPaystackSignature(body, rotatedHeader, [secret, previousSecret], now), true);
 assert.equal(await verifyPaystackSignature(body, "v1=bad", secret, now), false);
 assert.equal(await verifyPaystackSignature(body, signed, "sk_test_not_a_webhook_secret", now), false);
+
+// Verified fee parsing: zero is valid evidence; missing or malformed data stays NULL.
+assert.equal(extractPaystackProviderChargeMinor({ fees: 125 }), 125);
+assert.equal(extractPaystackProviderChargeMinor({ fees: 0 }), 0);
+assert.equal(extractPaystackProviderChargeMinor({}), null);
+assert.equal(extractPaystackProviderChargeMinor({ fees: null }), null);
+assert.equal(extractPaystackProviderChargeMinor({ fees: "125" }), null);
+assert.equal(extractPaystackProviderChargeMinor({ fees: -1 }), null);
+assert.equal(extractPaystackProviderChargeMinor({ fees: Number.MAX_SAFE_INTEGER + 1 }), null);
+assert.equal(extractPaystackProviderChargeMinor(null), null);
 
 const expected = { reference: "KP-ABC12345", amountMinor: 12500, currency: "KES" };
 assert.deepEqual(validatePaystackTransaction({
