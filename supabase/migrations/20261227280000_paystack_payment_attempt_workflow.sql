@@ -207,7 +207,7 @@ declare
   v_already_succeeded boolean;
   v_request_id uuid := gen_random_uuid();
 begin
-  if p_provider_reference is null or p_provider_status not in
+  if p_provider_reference is null or p_provider_status is null or p_provider_status not in
      ('success','failed','abandoned','pending','ongoing','processing','reversed')
      or p_amount_minor is null or p_currency is null then
     raise exception 'Invalid provider verification evidence' using errcode = '22023';
