@@ -48,6 +48,21 @@ try{
  const privateHttp=await fetch(`${url}/storage/v1/object/kp-product-media/${encodedGoodPath}`);
  assert([400,401,403,404].includes(privateHttp.status),`anonymous visitor cannot fetch private staging media (received ${privateHttp.status})`);
 
+ // A draft product is deliberately excluded from publication, even when an admin requests its ID.
+ const draftInsert=await db.from("products").insert({creator_id:creator.user.id,slug:`media-draft-${suffix}`,name:"Unpublished media",description:"Private fixture",product_type:"physical",status:"draft",currency:"KES",base_price_minor:1000}).select("id").single();
+ if(draftInsert.error||!draftInsert.data)throw Error(draftInsert.error?.message||"missing draft product");
+ products.push(draftInsert.data.id);
+ const draftPath=`${creator.user.id}/${draftInsert.data.id}/draft.png`;
+ const draftMedia=await db.from("product_media").insert({product_id:draftInsert.data.id,storage_path:draftPath,alt_text:"draft",sort_order:0,is_primary:true});
+ if(draftMedia.error)throw draftMedia.error;
+ await put("kp-product-media",draftPath,png);
+ const draftResponse=await call(admin.token,[draftInsert.data.id]);
+ assert.equal(draftResponse.status,200);
+ assert.equal((await draftResponse.json()).results.length,0,"draft product must never be selected for public publication");
+ const encodedDraftPath=draftPath.split("/").map(encodeURIComponent).join("/");
+ const draftPublicHttp=await fetch(`${url}/storage/v1/object/public/kp-product-media-public/${encodedDraftPath}`);
+ assert.notEqual(draftPublicHttp.status,200,"unpublished product image must not be publicly readable");
+
  const conflictFile=await db.storage.from("kp-product-media-public").download(conflict.path);if(conflictFile.error)throw conflictFile.error;assert.equal(sha(Buffer.from(await conflictFile.data.arrayBuffer())),sha(different),"existing destination must remain unchanged");
  const {data:audits,error:auditError}=await db.from("kp_product_media_publication_audit").select("product_id,outcome,sha256,byte_size").in("product_id",ids);if(auditError)throw auditError;const byId=new Map(audits.map(a=>[a.product_id,a]));
  assert.equal(byId.get(good.id)?.outcome,"copied");assert.equal(byId.get(good.id)?.sha256,sha(png));assert.equal(byId.get(same.id)?.outcome,"already_present");
