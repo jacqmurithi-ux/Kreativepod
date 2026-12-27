@@ -307,7 +307,8 @@ export default function CreatorPortal() {
   const selectedProduct = products.find(row => row.id === selectedProductId) ?? null;
   const selectedVariants = variants.filter(row => row.product_id === selectedProductId);
   const selectedMedia = media.filter(row => row.product_id === selectedProductId);
-  const editable = Boolean(selectedProduct && ['draft', 'pending_review'].includes(selectedProduct.status));
+  const editable = Boolean(selectedProduct && ['draft', 'rejected', 'published'].includes(selectedProduct.status));
+  const mediaEditable = Boolean(selectedProduct && ['draft', 'rejected'].includes(selectedProduct.status));
 
   useEffect(() => {
     if (!selectedProduct) return;
@@ -325,7 +326,7 @@ export default function CreatorPortal() {
       name: editName.trim(), slug: editSlug.trim().toLowerCase(), description: editDescription.trim(),
       product_type: editType, base_price_minor: amount,
     }).eq('id', selectedProduct.id);
-    setMessage(error ? error.message : 'Product draft updated. Publishing remains disabled.');
+    setMessage(error ? error.message : selectedProduct.status === 'published' ? 'Published product updated. Changes are live immediately.' : 'Product draft updated. New product publication still requires review.');
     if (!error) await loadPortal();
   }
 
@@ -506,14 +507,14 @@ export default function CreatorPortal() {
       {products.length === 0 ? <p className="portal-empty">Your product drafts will appear here.</p> : <div className="product-manager">
         <label>Select product<select value={selectedProductId} onChange={e => setSelectedProductId(e.target.value)}>{products.map(row => <option key={row.id} value={row.id}>{row.name} · {row.status}</option>)}</select></label>
         {selectedProduct && <>
-          <div className="portal-subheading"><div><p className="eyebrow">DRAFT EDITOR</p><h3>{selectedProduct.name}</h3></div><span className="review-status">{selectedProduct.status.toUpperCase()}</span></div>
+          <div className="portal-subheading"><div><p className="eyebrow">PRODUCT EDITOR</p><h3>{selectedProduct.name}</h3></div><span className="review-status">{selectedProduct.status.toUpperCase()}</span></div>
           {editable ? <form className="portal-form product-edit-form" onSubmit={saveProduct}>
             <label>Product name<input value={editName} onChange={e => setEditName(e.target.value)} maxLength={160} required /></label>
             <label>Handle<input value={editSlug} onChange={e => setEditSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} pattern="[a-z0-9]+(-[a-z0-9]+)*" required /></label>
             <label>Description<textarea rows={3} value={editDescription} onChange={e => setEditDescription(e.target.value)} maxLength={10000} /></label>
             <div className="portal-inline-fields"><label>Type<select value={editType} onChange={e => setEditType(e.target.value as 'physical' | 'digital')}><option value="physical">Physical</option><option value="digital">Digital</option></select></label><label>Base price (KES)<input type="number" min="0" step="0.01" value={editPrice} onChange={e => setEditPrice(e.target.value)} required /></label></div>
             <button className="portal-primary" type="submit">Save product changes</button>
-          </form> : <p className="portal-notice">This product is not editable in its current state. Publishing and post-publication edits remain disabled.</p>}
+          </form> : <p className="portal-notice">This product is locked while it is awaiting review. Published products can be edited by their owning active creator; changes take effect immediately. New images remain subject to the protected media-publication process.</p>}
           {selectedProduct && ['draft', 'rejected'].includes(selectedProduct.status) && <div className="product-subsection"><p className="portal-footnote">Ready for review? Add a primary image, confirm your variant and price, and submit the product to the platform team.</p><button className="portal-primary" type="button" onClick={() => void submitProduct(selectedProduct)}>Submit for review</button></div>}
           <div className="product-subsection"><div className="portal-subheading"><div><p className="eyebrow">OPTIONS & PRICING</p><h4>Variants</h4></div><span className="portal-count">{selectedVariants.length} variants</span></div>
             {selectedVariants.map(variant => <div className="variant-row" key={variant.id}><div><strong>{variant.name}</strong><small>{variant.sku || 'No SKU'} · KES {(variant.price_minor / 100).toFixed(2)}</small></div>{editable && <button className="portal-primary" type="button" onClick={() => void saveVariant(variant)}>Edit variant</button>}</div>)}
@@ -523,12 +524,12 @@ export default function CreatorPortal() {
             {selectedVariants.map(variant => <div className="stock-row" key={variant.id}><div><strong>{variant.name}</strong><small>{variant.quantity_reserved} reserved · {Math.max(0, variant.quantity_on_hand - variant.quantity_reserved)} available</small></div><label>On hand<input type="number" min={variant.quantity_reserved} step="1" disabled={!editable} value={stockDrafts[variant.id] ?? String(variant.quantity_on_hand)} onChange={e => setStockDrafts(v => ({ ...v, [variant.id]: e.target.value }))} /></label>{editable && <button className="portal-primary" type="button" onClick={() => void saveStock(variant)}>Save stock</button>}</div>)}
           </div>
           <div className="product-subsection"><div className="portal-subheading"><div><p className="eyebrow">PRODUCT ARTWORK</p><h4>Media library</h4></div><span className="portal-count">{selectedMedia.length} images</span></div>
-            {editable && <form className="media-upload-form" onSubmit={uploadMedia}><label>Image<input name="product-image" type="file" accept="image/jpeg,image/png,image/webp,image/avif" required /></label><label>Alt text<input value={mediaAlt} onChange={e => setMediaAlt(e.target.value)} maxLength={250} placeholder="Describe the image" /></label><button className="portal-primary" type="submit" disabled={mediaBusy}>{mediaBusy ? 'Uploading…' : 'Upload private image'}</button><small>JPEG, PNG, WebP or AVIF · max 5 MB · private until publication is approved.</small></form>}
-            {selectedMedia.length === 0 ? <p className="portal-empty">No product images yet.</p> : <div className="product-media-grid">{selectedMedia.map(item => <article className="product-media-card" key={item.id}>{item.signed_url ? <img src={item.signed_url} alt={item.alt_text || 'Product image'} /> : <p>Preview unavailable</p>}<p>{item.alt_text || 'No alt text'}</p>{item.is_primary && <span className="review-status active">PRIMARY</span>}{editable && <div><button type="button" className="portal-quiet-button" disabled={item.is_primary} onClick={() => void setPrimaryMedia(item)}>Make primary</button><button type="button" className="portal-danger" onClick={() => void deleteMedia(item)}>Remove</button></div>}</article>)}</div>}
+            {mediaEditable && <form className="media-upload-form" onSubmit={uploadMedia}><label>Image<input name="product-image" type="file" accept="image/jpeg,image/png,image/webp,image/avif" required /></label><label>Alt text<input value={mediaAlt} onChange={e => setMediaAlt(e.target.value)} maxLength={250} placeholder="Describe the image" /></label><button className="portal-primary" type="submit" disabled={mediaBusy}>{mediaBusy ? 'Uploading…' : 'Upload private image'}</button><small>JPEG, PNG, WebP or AVIF · max 5 MB · private until publication is approved.</small></form>}
+            {selectedMedia.length === 0 ? <p className="portal-empty">No product images yet.</p> : <div className="product-media-grid">{selectedMedia.map(item => <article className="product-media-card" key={item.id}>{item.signed_url ? <img src={item.signed_url} alt={item.alt_text || 'Product image'} /> : <p>Preview unavailable</p>}<p>{item.alt_text || 'No alt text'}</p>{item.is_primary && <span className="review-status active">PRIMARY</span>}{mediaEditable && <div><button type="button" className="portal-quiet-button" disabled={item.is_primary} onClick={() => void setPrimaryMedia(item)}>Make primary</button><button type="button" className="portal-danger" onClick={() => void deleteMedia(item)}>Remove</button></div>}</article>)}</div>}
           </div>
         </>}
       </div>}
-      <div className="portal-notice"><strong>Not enabled yet:</strong> product publishing, public media delivery, checkout, order fulfilment, earnings, commissions and payouts. Products remain drafts or pending review.</div>
+      <div className="portal-notice"><strong>Still restricted:</strong> new products require moderation before publication. New artwork remains private until the protected publication process completes. Checkout, order fulfilment, earnings, commissions and payouts remain disabled.</div>
     </div>}
 
     {membership === 'active' && !profile && <div className="application-state" role="status">
