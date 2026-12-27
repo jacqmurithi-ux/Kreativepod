@@ -68,6 +68,96 @@ begin
       and tgname='kp_payment_attempt_transition_guard' and not tgisinternal
   ) then raise exception 'Payment attempt transition guard trigger is missing'; end if;
 
+  -- Match the wider hosted commerce dependency surface, not just the two
+  -- payment tables. These checks catch drift hidden by an oversimplified fixture.
+  if not exists (
+    select 1 from pg_attribute
+    where attrelid='public.kp_orders'::regclass and attname='total_minor'
+      and attgenerated='s' and not attisdropped
+  ) then raise exception 'Hosted order total_minor generated column is missing'; end if;
+  if exists (
+    select 1 from information_schema.columns
+    where table_schema='public' and table_name='kp_orders' and column_name='delivery_fee_minor'
+  ) then raise exception 'Unexpected delivery_fee_minor column: fixture does not match hosted orders'; end if;
+  if not exists (
+    select 1 from information_schema.columns
+    where table_schema='public' and table_name='kp_orders' and column_name='guest_contact_name'
+  ) or not exists (
+    select 1 from information_schema.columns
+    where table_schema='public' and table_name='kp_orders' and column_name='guest_phone'
+  ) then raise exception 'Hosted guest order identity columns are missing'; end if;
+
+  if not exists (
+    select 1 from pg_attribute
+    where attrelid='public.kp_order_items'::regclass and attname='merchandise_total_minor'
+      and attgenerated='s' and not attisdropped
+  ) then raise exception 'Hosted order-item merchandise_total_minor generated column is missing'; end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid='public.kp_order_items'::regclass
+      and conname='kp_order_items_discount_policy_creator_fk'
+  ) then raise exception 'Hosted discount-policy composite FK is missing'; end if;
+
+  if not exists (
+    select 1 from pg_policies
+    where schemaname='public' and tablename='kp_orders'
+      and policyname='kp_orders_customer_read' and cmd='SELECT'
+  ) then raise exception 'Hosted order customer-read policy is missing'; end if;
+  if (select count(*) from pg_policies
+      where schemaname='public' and tablename='kp_order_items') <> 2 then
+    raise exception 'Hosted order-item policy count differs from expected 2';
+  end if;
+  if not exists (
+    select 1 from pg_policies
+    where schemaname='public' and tablename='kp_commerce_audit_events'
+      and policyname='kp_audit_admin_read' and cmd='SELECT'
+  ) then raise exception 'Hosted audit admin-read policy is missing'; end if;
+  if (select count(*) from pg_policies
+      where schemaname='public' and tablename='kp_payment_attempts') <> 0
+     or (select count(*) from pg_policies
+      where schemaname='public' and tablename='kp_payment_webhook_events') <> 0 then
+    raise exception 'Payment evidence tables unexpectedly expose browser RLS policies';
+  end if;
+  if (select count(*) from pg_policies
+      where schemaname='public' and tablename='inventory') <> 2 then
+    raise exception 'Hosted inventory policy count differs from expected 2';
+  end if;
+
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid='public.kp_outbox_events'::regclass
+      and conname='kp_outbox_delivery_timestamp_check'
+  ) then raise exception 'Hosted outbox delivery timestamp constraint is missing'; end if;
+  if not exists (
+    select 1 from pg_index i
+    where i.indrelid='public.kp_outbox_events'::regclass
+      and i.indisvalid and pg_get_indexdef(i.indexrelid) like '%dedupe_key%'
+  ) then raise exception 'Hosted outbox dedupe index is missing'; end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid='public.kp_commerce_audit_events'::regclass
+      and conname='kp_commerce_audit_events_actor_type_check'
+  ) then raise exception 'Hosted audit actor-type constraint is missing'; end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid='public.kp_inventory_reservations'::regclass
+      and conname='kp_inventory_reservations_item_order_fk'
+  ) then raise exception 'Hosted reservation composite order FK is missing'; end if;
+  if not exists (
+    select 1 from pg_constraint
+    where conrelid='public.inventory'::regclass and conname='inventory_check'
+  ) then raise exception 'Hosted inventory reserved-quantity constraint is missing'; end if;
+
+  foreach missing in array array[
+    'kp_orders','kp_order_items','kp_inventory_reservations','inventory',
+    'kp_payment_attempts','kp_payment_webhook_events','kp_commerce_audit_events','kp_outbox_events'
+  ] loop
+    if not exists (
+      select 1 from information_schema.tables
+      where table_schema='public' and table_name=missing
+    ) then raise exception 'Required hosted dependency table is missing: %', missing; end if;
+  end loop;
+
   if not exists (
     select 1 from pg_index i
     where i.indrelid='public.kp_payment_webhook_events'::regclass
