@@ -93,6 +93,13 @@ export async function verifyPaystackSignature(
   return false;
 }
 
+// Paystack's verified transaction API returns fees in provider minor units.
+// Keep absent, unsafe, negative, or non-numeric values as NULL accounting evidence.
+export function extractPaystackProviderChargeMinor(data) {
+  const fees = data && typeof data === "object" && !Array.isArray(data) ? data.fees : null;
+  return typeof fees === "number" && Number.isSafeInteger(fees) && fees >= 0 ? fees : null;
+}
+
 export function validatePaystackTransaction(data, expected) {
   if (!data || typeof data !== "object" || Array.isArray(data)) {
     return { valid: false, reason: "invalid_provider_payload" };
