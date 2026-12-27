@@ -9,6 +9,7 @@ const mocks = vi.hoisted(() => ({
   saved: [{ product_id: 'product-a', created_at: '2026-12-23T10:00:00.000Z' }],
   notices: [{ id: 41, title: 'Creator update', body: 'Your application has an update.', created_at: '2026-12-23T10:00:00.000Z', read_at: null }],
   orders: [{ id: 'order-a', order_number: 'KP-2026-0001', currency: 'KES', merchandise_subtotal_minor: 125000, discount_total_minor: 0, total_minor: 125000, delivery_method: 'pickup', status: 'pending_payment', payment_status: 'unpaid', created_at: '2026-12-24T10:00:00.000Z' }],
+  orderItems: [{ id: 'item-a', order_id: 'order-a', product_name_snapshot: 'Sample print', variant_name_snapshot: 'A3 matte', quantity: 2, unit_price_minor: 62500, merchandise_total_minor: 125000, currency: 'KES' }],
   product: { id: 'product-a', name: 'Sample print', slug: 'sample-print', description: 'A saved marketplace product.', currency: 'KES', base_price_minor: 125000, product_type: 'physical', creator_id: 'creator-a' },
   profileUpdates: [] as Array<Record<string, unknown>>,
   deletes: [] as Array<Record<string, unknown>>,
@@ -35,6 +36,7 @@ function queryFor(table: string) {
       if (table === 'member_saved_products' && operation === 'select') result = { data: [...mocks.saved], error: null };
       if (table === 'user_notifications' && operation === 'select') result = { data: [...mocks.notices], error: null };
       if (table === 'kp_orders' && operation === 'select') result = { data: [...mocks.orders], error: null };
+      if (table === 'kp_order_items' && operation === 'select') result = { data: [...mocks.orderItems], error: null };
       if (table === 'products' && operation === 'select') result = { data: [mocks.product], error: null };
       if (table === 'profiles' && operation === 'update') {
         mocks.profileUpdates.push(payload); mocks.profile = { ...mocks.profile, ...payload };
@@ -59,6 +61,7 @@ describe('signed-in member journey', () => {
     mocks.saved = [{ product_id: 'product-a', created_at: '2026-12-23T10:00:00.000Z' }];
     mocks.notices = [{ id: 41, title: 'Creator update', body: 'Your application has an update.', created_at: '2026-12-23T10:00:00.000Z', read_at: null }];
     mocks.orders = [{ id: 'order-a', order_number: 'KP-2026-0001', currency: 'KES', merchandise_subtotal_minor: 125000, discount_total_minor: 0, total_minor: 125000, delivery_method: 'pickup', status: 'pending_payment', payment_status: 'unpaid', created_at: '2026-12-24T10:00:00.000Z' }];
+    mocks.orderItems = [{ id: 'item-a', order_id: 'order-a', product_name_snapshot: 'Sample print', variant_name_snapshot: 'A3 matte', quantity: 2, unit_price_minor: 62500, merchandise_total_minor: 125000, currency: 'KES' }];
     mocks.invoke.mockReset();
     mocks.profileUpdates = []; mocks.deletes = []; mocks.rpcCalls = [];
     mocks.from.mockImplementation((table: string) => queryFor(table));
@@ -101,6 +104,13 @@ describe('signed-in member journey', () => {
     expect(host.textContent).not.toContain('Mark read');
   });
 
+
+  it('shows immutable product and variant snapshots with the member order', async () => {
+    await act(async () => { root.render(<MemberExperience />); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(host.textContent).toContain('Sample print — A3 matte × 2');
+    expect(host.textContent).toContain('KES 625.00 each');
+    expect(host.textContent).toContain('line total KES 1,250.00');
+  });
 
   it('loads private order history and refreshes payment, attempt and reservation evidence', async () => {
     mocks.invoke.mockResolvedValue({
