@@ -70,6 +70,9 @@ export function validatePaystackTransaction(data, expected) {
   if (typeof data.reference !== "string" || data.reference !== expected.reference) {
     return { valid: false, reason: "reference_mismatch" };
   }
+  if (expected.mode === "test" && data.domain !== "test") {
+    return { valid: false, reason: "provider_mode_mismatch" };
+  }
   const allowed = new Set(["success", "failed", "abandoned", "pending", "ongoing", "processing", "reversed"]);
   if (!allowed.has(data.status)) return { valid: false, reason: "unknown_provider_status" };
   return { valid: true, status: data.status };
