@@ -26,6 +26,18 @@ begin
     if new.status <> 'paid' then
       raise exception 'Paid payment evidence must transition the order to paid' using errcode = '23514';
     end if;
+    if not exists (
+      select 1 from public.kp_payment_attempts pa
+       where pa.order_id = new.id
+         and pa.provider = 'paystack'
+         and pa.status = 'succeeded'
+         and pa.verified_at is not null
+         and pa.amount_minor = new.total_minor
+         and pa.currency = new.currency
+    ) then
+      raise exception 'A server-verified matching Paystack payment attempt is required'
+        using errcode = '23514';
+    end if;
 
     select count(*)::integer into v_physical_count
       from public.kp_order_items oi
