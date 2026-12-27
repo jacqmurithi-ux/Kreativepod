@@ -63,6 +63,11 @@ insert into public.kp_inventory_reservations (
   ('76000000-0000-0000-0000-000000000004','74000000-0000-0000-0000-000000000003','75000000-0000-0000-0000-000000000004','73000000-0000-0000-0000-000000000001',1,'reserved',now()+interval '20 minutes'),
   ('76000000-0000-0000-0000-000000000005','74000000-0000-0000-0000-000000000004','75000000-0000-0000-0000-000000000005','73000000-0000-0000-0000-000000000001',1,'reserved',now()+interval '20 minutes');
 
+-- Direct fixture inserts bypass the order-placement command that normally increments
+-- inventory.quantity_reserved. Seed the counter to match all five live reservations.
+insert into public.inventory (variant_id, quantity_on_hand, quantity_reserved)
+values ('73000000-0000-0000-0000-000000000001', 5, 5);
+
 insert into public.kp_payment_attempts (
   id,order_id,provider,provider_reference,idempotency_key,amount_minor,
   currency,status,request_fingerprint
