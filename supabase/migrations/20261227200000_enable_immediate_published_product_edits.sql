@@ -93,6 +93,7 @@ set search_path = ''
 as $status_guard$
 begin
   if new.status is distinct from old.status
+     and current_user <> 'postgres'
      and not private.is_platform_admin() then
     raise exception 'product publication status is controlled by the moderation workflow'
       using errcode = '42501';
