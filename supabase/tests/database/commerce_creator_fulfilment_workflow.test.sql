@@ -1,5 +1,5 @@
 begin;
-select plan(15);
+select plan(16);
 
 select has_column('public','kp_fulfilments','dispatch_reference',
   'fulfilment records can retain dispatch evidence');
@@ -63,6 +63,13 @@ select ok((select pg_get_functiondef(
   and pg_get_functiondef('private.kp_orders_after_payment_paid()'::regprocedure)
   ilike '%pa.amount_minor = new.total_minor%'),
   'fulfilment requires a successful server-verified Paystack attempt matching the order total');
+
+select ok((select pg_get_functiondef(
+  'public.kp_creator_fulfilment_transition(uuid,text,uuid,text)'::regprocedure)
+  ilike '%update public.kp_fulfilment_items as fi%'
+  and pg_get_functiondef('public.kp_creator_fulfilment_transition(uuid,text,uuid,text)'::regprocedure)
+  ilike '%where fi.fulfilment_id = p_fulfilment_id%'),
+  'fulfilment item update qualifies the column that shares an output parameter name');
 
 select * from finish();
 rollback;
