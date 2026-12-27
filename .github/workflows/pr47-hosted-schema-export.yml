@@ -1,0 +1,40 @@
+name: PR47 intended hosted schema export
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "scripts/export-hosted-schema-baseline.sh"
+      - "scripts/export-intended-hosted-schema-baseline.sql"
+      - ".github/workflows/pr47-hosted-schema-export.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  export-hosted-schema:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out exact workflow revision
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client-17
+      - name: Export actual intended hosted DDL (read-only)
+        env:
+          SUPABASE_READONLY_DB_URL: ${{ secrets.SUPABASE_READONLY_DB_URL }}
+          EXPECTED_PROJECT_REF: owvvimydkjsjlrmnzvdi
+          ARTIFACT_DIR: hosted-baseline-artifacts
+        run: bash scripts/export-hosted-schema-baseline.sh
+      - name: Upload hosted schema baseline evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pr47-intended-hosted-schema-baseline
+          path: hosted-baseline-artifacts/
+          if-no-files-found: error
+          retention-days: 30
