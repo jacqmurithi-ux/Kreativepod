@@ -9,7 +9,7 @@ type Product = { id: string; name: string; currency: string; product_type: 'phys
 type CartLine = CartItem & { product: Product; variant: Variant };
 type GuestOrderAttempt = { secret: string; idempotencyKey: string };
 type GuestOrderReceipt = { orderNumber: string; totalMinor: number; accessSecret: string; paymentIdempotencyKey: string };
-type MemberOrderReceipt = { orderNumber: string; totalMinor: number };
+type MemberOrderReceipt = { orderNumber: string; totalMinor: number; deliveryFeeMinor: number };
 type DeliveryQuote = { id: string; feeMinor: number; expiresAt: string };
 
 function announceCartChange() {
@@ -168,6 +168,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
   const [guestReceipt, setGuestReceipt] = useState<GuestOrderReceipt | null>(null);
   const [memberReceipt, setMemberReceipt] = useState<MemberOrderReceipt | null>(null);
   const [memberOrderIdempotencyKey, setMemberOrderIdempotencyKey] = useState('');
+  const [memberDeliveryIdempotencyKey, setMemberDeliveryIdempotencyKey] = useState('');
   const [placingMemberOrder, setPlacingMemberOrder] = useState(false);
   const [placingOrder, setPlacingOrder] = useState(false);
   const [paymentBusy, setPaymentBusy] = useState(false);
@@ -293,11 +294,44 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
       setMessage('The order response could not be verified. Refresh your bag before retrying.');
       return;
     }
-    setMemberReceipt({ orderNumber: row.order_number, totalMinor: Number(row.total_minor) });
+    setMemberReceipt({ orderNumber: row.order_number, totalMinor: Number(row.total_minor), deliveryFeeMinor: 0 });
     setMemberOrderIdempotencyKey('');
     setLines([]);
     onCountChange?.(0);
     setMessage('');
+  }
+
+  async function requestMemberDeliveryQuote(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || guestMode || deliveryBusy) return;
+    setDeliveryBusy(true); setMessage(''); setDeliveryQuote(null);
+    const { data, error } = await supabase.rpc('kp_member_delivery_quote', {
+      p_recipient_name: deliveryRecipient, p_phone: deliveryPhone,
+      p_address_text: deliveryAddress, p_town: deliveryTown, p_county: deliveryCounty,
+      p_delivery_instructions: deliveryInstructions || null,
+    });
+    setDeliveryBusy(false);
+    const row = Array.isArray(data) ? data[0] : data;
+    if (error || !row?.quote_id) { setMessage(error?.message || 'A delivery quote could not be issued for this address.'); return; }
+    setDeliveryQuote({ id: row.quote_id, feeMinor: Number(row.delivery_fee_minor), expiresAt: row.expires_at });
+    setMemberDeliveryIdempotencyKey('');
+  }
+
+  async function placeMemberDeliveryOrder(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || guestMode || deliveryBusy || !deliveryQuote) return;
+    const idempotencyKey = memberDeliveryIdempotencyKey || createGuestIdempotencyKey();
+    setMemberDeliveryIdempotencyKey(idempotencyKey);
+    setDeliveryBusy(true); setMessage('');
+    const { data, error } = await supabase.rpc('kp_member_order_create_delivery', {
+      p_delivery_quote_id: deliveryQuote.id, p_idempotency_key: idempotencyKey,
+    });
+    setDeliveryBusy(false);
+    if (error) { setMessage(error.message || 'Your delivery order could not be placed. Request a fresh quote and retry.'); return; }
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row?.order_number || row.total_minor == null) { setMessage('The delivery order response could not be verified. Refresh your bag before retrying.'); return; }
+    setMemberReceipt({ orderNumber: row.order_number, totalMinor: Number(row.total_minor), deliveryFeeMinor: Number(row.delivery_fee_minor) });
+    setMemberDeliveryIdempotencyKey(''); setDeliveryQuote(null); setLines([]); onCountChange?.(0); setMessage('');
   }
 
   async function placeGuestOrder(event: FormEvent<HTMLFormElement>) {
@@ -445,12 +479,35 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
         </article>)}</div>
         <div className="cart-total"><span>Merchandise subtotal</span><strong>KES {(total / 100).toFixed(2)}</strong></div>
         {!guestMode ? lines.every(line => line.product.product_type === 'physical')
-          ? <form className="guest-order-form" onSubmit={event => void placeMemberPickupOrder(event)}>
+          ? <>
+            <form className="guest-order-form" onSubmit={event => void placeMemberPickupOrder(event)}>
               <h3>Place a pickup order</h3>
               <p className="cart-inline-note">Your order will be placed using your signed-in account. Stock is reserved for up to 20 minutes. The order remains unpaid; no payment or fulfilment is initiated.</p>
               <button className="primary-button" type="submit" disabled={placingMemberOrder}>{placingMemberOrder ? 'Placing order…' : 'Place unpaid pickup order'}</button>
             </form>
-          : <p className="cart-inline-note">Signed-in checkout currently supports physical pickup orders only.</p>
+            <form className="guest-order-form" onSubmit={event => void requestMemberDeliveryQuote(event)}>
+              <h3>Delivery to your address</h3>
+              <p className="cart-inline-note">Your address is kept in a private account-bound quote and order snapshot. The delivery fee is calculated from the active server-side county and town rate.</p>
+              <label>Recipient name<input required minLength={2} maxLength={160} autoComplete="name" value={deliveryRecipient} onChange={event => { setDeliveryRecipient(event.target.value); setDeliveryQuote(null); setMemberDeliveryIdempotencyKey(''); }} /></label>
+              <label>Delivery phone<input required type="tel" maxLength={24} autoComplete="tel" value={deliveryPhone} onChange={event => { setDeliveryPhone(event.target.value); setDeliveryQuote(null); setMemberDeliveryIdempotencyKey(''); }} /></label>
+              <label>Street, building, estate or landmark<input required minLength={5} maxLength={500} value={deliveryAddress} onChange={event => { setDeliveryAddress(event.target.value); setDeliveryQuote(null); setMemberDeliveryIdempotencyKey(''); }} /></label>
+              <label>Town<input required minLength={2} maxLength={120} value={deliveryTown} onChange={event => { setDeliveryTown(event.target.value); setDeliveryQuote(null); setMemberDeliveryIdempotencyKey(''); }} /></label>
+              <label>County<input required minLength={2} maxLength={120} value={deliveryCounty} onChange={event => { setDeliveryCounty(event.target.value); setDeliveryQuote(null); setMemberDeliveryIdempotencyKey(''); }} /></label>
+              <label>Delivery instructions (optional)<textarea maxLength={1000} value={deliveryInstructions} onChange={event => { setDeliveryInstructions(event.target.value); setDeliveryQuote(null); setMemberDeliveryIdempotencyKey(''); }} /></label>
+              <button className="primary-button" type="submit" disabled={deliveryBusy}>{deliveryBusy ? 'Getting quote…' : 'Get delivery quote'}</button>
+              {deliveryQuote && <div className="delivery-quote-summary" role="status">
+                <p>Delivery fee: <strong>KES {(deliveryQuote.feeMinor / 100).toFixed(2)}</strong></p>
+                <p>Order total: <strong>KES {((total + deliveryQuote.feeMinor) / 100).toFixed(2)}</strong></p>
+                <small>Quote expires {new Date(deliveryQuote.expiresAt).toLocaleString()}.</small>
+              </div>}
+            </form>
+            <form className="guest-order-form" onSubmit={event => void placeMemberDeliveryOrder(event)}>
+              <h3>Confirm delivery order</h3>
+              <p className="cart-inline-note">Your order is linked to your signed-in account. The accepted address and rate are retained as a private immutable snapshot. Stock is reserved for up to 20 minutes. Payment remains unpaid; no payment or fulfilment is initiated.</p>
+              <button className="primary-button" type="submit" disabled={!deliveryQuote || deliveryBusy}>{deliveryBusy ? 'Placing order…' : 'Place unpaid delivery order'}</button>
+            </form>
+          </>
+          : <p className="cart-inline-note">Signed-in checkout currently supports physical products only.</p>
           : lines.every(line => line.product.product_type === 'physical') ? <><form className="guest-order-form" onSubmit={event => void placeGuestOrder(event)}>
           <h3>Place a pickup order</h3>
           <p className="cart-inline-note">Your order will be recorded as unpaid. Stock is reserved for up to 20 minutes. No payment is collected.</p>
@@ -493,6 +550,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
     {memberReceipt && <div className="guest-order-receipt" role="status">
       <h3>Order placed</h3>
       <p>Order reference: <strong>{memberReceipt.orderNumber}</strong></p>
+      <p>Delivery fee: <strong>KES {(memberReceipt.deliveryFeeMinor / 100).toFixed(2)}</strong></p>
       <p>Total due: <strong>KES {(memberReceipt.totalMinor / 100).toFixed(2)}</strong></p>
       <p>Payment status: <strong>Unpaid</strong></p>
       <p>This order is linked to your signed-in account. You can find it in your order history. No payment or fulfilment has been initiated.</p>

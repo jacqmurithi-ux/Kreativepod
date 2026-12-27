@@ -130,6 +130,84 @@ describe('guest order payment status journey', () => {
     expect(mocks.invoke).not.toHaveBeenCalled();
   });
 
+  it('quotes and places a signed-in delivery order without exposing address data', async () => {
+    mocks.getUser.mockResolvedValue({ data: { user: { id: 'customer-1', email: 'member@example.test' } }, error: null });
+    mocks.from.mockImplementation((table: string) => {
+      const query: Record<string, unknown> = {};
+      query.select = () => query;
+      query.eq = () => query;
+      query.order = async () => ({ data: [{ id: 'cart-item-1', product_id: 'product-1', variant_id: 'variant-1', quantity: 1 }], error: null });
+      query.maybeSingle = async () => ({ data: { id: 'cart-1' }, error: null });
+      query.in = async () => ({
+        data: table === 'products'
+          ? [{ id: 'product-1', name: 'Member tee', currency: 'KES', product_type: 'physical' }]
+          : [{ id: 'variant-1', name: 'Large', price_minor: 245000 }],
+        error: null,
+      });
+      return query;
+    });
+    mocks.rpc.mockImplementation(async (name: string) => {
+      if (name === 'kp_member_delivery_quote') return {
+        data: [{ quote_id: 'quote-1', delivery_fee_minor: 25000, currency: 'KES', expires_at: '2026-12-27T12:15:00.000Z' }],
+        error: null,
+      };
+      if (name === 'kp_member_order_create_delivery') return {
+        data: [{ order_id: 'order-2', order_number: 'KP-2026-MEMBER-DELIVERY', merchandise_subtotal_minor: 245000, delivery_fee_minor: 25000, total_minor: 270000 }],
+        error: null,
+      };
+      return { data: null, error: null };
+    });
+
+    await renderCart();
+    const fields: Record<string, string> = {
+      'Recipient name': 'Member Recipient',
+      'Delivery phone': '+254700000000',
+      'Street, building, estate or landmark': '12 Example Lane',
+      'Town': 'Nairobi',
+      'County': 'Nairobi',
+    };
+    for (const [labelText, value] of Object.entries(fields)) {
+      const label = [...host.querySelectorAll('label')].find(node => node.textContent?.startsWith(labelText));
+      const input = label?.querySelector('input') as HTMLInputElement | null;
+      expect(input).toBeTruthy();
+      await act(async () => {
+        Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set?.call(input, value);
+        input?.dispatchEvent(new Event('input', { bubbles: true }));
+      });
+    }
+
+    const forms = host.querySelectorAll('form');
+    await act(async () => {
+      forms[1]?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(mocks.rpc).toHaveBeenCalledWith('kp_member_delivery_quote', {
+      p_recipient_name: 'Member Recipient',
+      p_phone: '+254700000000',
+      p_address_text: '12 Example Lane',
+      p_town: 'Nairobi',
+      p_county: 'Nairobi',
+      p_delivery_instructions: null,
+    });
+    expect(host.textContent).toContain('Delivery fee: KES 250.00');
+    expect(host.textContent).toContain('Order total: KES 2700.00');
+
+    const updatedForms = host.querySelectorAll('form');
+    await act(async () => {
+      updatedForms[2]?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(mocks.rpc).toHaveBeenCalledWith('kp_member_order_create_delivery', {
+      p_delivery_quote_id: 'quote-1',
+      p_idempotency_key: 'b'.repeat(64),
+    });
+    expect(host.textContent).toContain('KP-2026-MEMBER-DELIVERY');
+    expect(host.textContent).toContain('KES 250.00');
+    expect(host.textContent).toContain('KES 2700.00');
+    expect(host.textContent).toContain('Payment status: Unpaid');
+    expect(mocks.invoke).not.toHaveBeenCalled();
+  });
+
   it('looks up a guest order and refreshes only its authorized redacted payment projection', async () => {
     mocks.invoke.mockResolvedValue({
       data: {
