@@ -1,5 +1,5 @@
 begin;
-select plan(14);
+select plan(15);
 
 select has_column('public','kp_fulfilments','dispatch_reference',
   'fulfilment records can retain dispatch evidence');
@@ -54,6 +54,15 @@ select ok((select pg_get_functiondef(
   and pg_get_functiondef('private.kp_orders_after_payment_paid()'::regprocedure)
   ilike '%status = ''consumed''%'),
   'verified payment consumes on-hand and reserved stock atomically');
+
+select ok((select pg_get_functiondef(
+  'private.kp_orders_after_payment_paid()'::regprocedure)
+  ilike '%kp_payment_attempts%'
+  and pg_get_functiondef('private.kp_orders_after_payment_paid()'::regprocedure)
+  ilike '%verified_at is not null%'
+  and pg_get_functiondef('private.kp_orders_after_payment_paid()'::regprocedure)
+  ilike '%pa.amount_minor = new.total_minor%'),
+  'fulfilment requires a successful server-verified Paystack attempt matching the order total');
 
 select * from finish();
 rollback;
