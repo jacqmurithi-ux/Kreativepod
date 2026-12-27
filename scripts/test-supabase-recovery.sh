@@ -102,10 +102,31 @@ echo "Preparing a second, independent local Supabase project on non-overlapping 
 mkdir -p "$TARGET_WORKDIR/supabase"
 cp -a supabase/migrations "$TARGET_WORKDIR/supabase/"
 cp supabase/config.toml "$TARGET_WORKDIR/supabase/config.toml"
+read -r TARGET_API_PORT TARGET_DB_PORT TARGET_SHADOW_PORT < <(python3 - <<'PY'
+import random
+import socket
+
+selected = []
+while len(selected) < 3:
+    candidate = random.randrange(20000, 60000)
+    if candidate in selected:
+        continue
+    probe = socket.socket()
+    try:
+        probe.bind(("0.0.0.0", candidate))
+    except OSError:
+        continue
+    finally:
+        probe.close()
+    selected.append(candidate)
+print(*selected)
+PY
+)
+echo "Independent recovery stack ports: API=$TARGET_API_PORT DB=$TARGET_DB_PORT shadow=$TARGET_SHADOW_PORT"
 sed -i \
-  -e 's/port = 54321/port = 55321/' \
-  -e 's/port = 54322/port = 55322/' \
-  -e 's/shadow_port = 54320/shadow_port = 55320/' \
+  -e "s/port = 54321/port = $TARGET_API_PORT/" \
+  -e "s/port = 54322/port = $TARGET_DB_PORT/" \
+  -e "s/shadow_port = 54320/shadow_port = $TARGET_SHADOW_PORT/" \
   "$TARGET_WORKDIR/supabase/config.toml"
 {
   printf 'project_id = "%s"\n\n' "$TARGET_PROJECT_ID"
