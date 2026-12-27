@@ -131,6 +131,30 @@ describe('signed-in member journey', () => {
     expect(host.textContent).toContain('Payment status refreshed from the secure order record.');
   });
 
+  it('explains an expired unpaid member order after secure status refresh', async () => {
+    mocks.invoke.mockResolvedValue({
+      data: {
+        order_status: 'expired',
+        payment_status: 'unpaid',
+        attempts: [],
+        reservation_active: false,
+        reservation_expires_at: '2026-12-24T10:30:00.000Z',
+      },
+      error: null,
+    });
+    await act(async () => { root.render(<MemberExperience />); await new Promise(resolve => setTimeout(resolve, 0)); });
+    const refresh = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Refresh payment status');
+    expect(refresh).toBeTruthy();
+    await act(async () => {
+      refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    expect(host.textContent).toContain('expired');
+    expect(host.textContent).toContain('stock reservation was released');
+    expect(host.textContent).toContain('Do not start a new payment');
+    expect(host.textContent).toContain('manual reconciliation');
+  });
+
   it('does not expose account data without an authenticated session', async () => {
     mocks.getUser.mockResolvedValue({ data: { user: null }, error: null });
     await act(async () => { root.render(<MemberExperience />); await new Promise(resolve => setTimeout(resolve, 0)); });
