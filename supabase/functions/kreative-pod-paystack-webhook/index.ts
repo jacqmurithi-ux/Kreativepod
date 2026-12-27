@@ -58,7 +58,7 @@ async function verifyAndApply(admin: ReturnType<typeof createClient>, secretKey:
   if (!check.valid) throw new Error(check.reason);
 
   const transactionId = verified.data.id == null ? null : String(verified.data.id);
-  if (transactionId !== null && !/^\\d{1,20}$/.test(transactionId)) {
+  if (transactionId !== null && !/^\d{1,20}$/.test(transactionId)) {
     throw new Error("invalid_provider_transaction_id");
   }
   const { data, error } = await admin.rpc("kp_payment_attempt_apply_verification", {
