@@ -4,7 +4,8 @@ import CreatorPortal from './CreatorPortal';
 import MemberExperience from './MemberExperience';
 import ProductCard from './ProductCard';
 import CreatorDirectory, { CreatorProfilePage, type PublicCreator } from './CreatorDirectory';
-import CartPanel, { AddToCartButton } from './CommerceCart';
+import CartPanel from './CommerceCart';
+import { mapKpCategories, mapKpCreators, mapKpProducts } from './lib/kpCatalogue';
 
 const categories = ['All work', 'Art & prints', 'Fashion', 'Home & living', 'Digital', 'Accessories'];
 type CatalogueCategory = { id: string; name: string; slug: string };
@@ -57,22 +58,30 @@ export default function App() {
     if (!supabase) { setCatalogueLoading(false); return; }
     let cancelled = false;
     async function loadPublicCatalogue() {
-      const [{ data: products }, { data: categoryRows }, { data: creatorRows }, { data: mediaRows }] = await Promise.all([
-        supabase!.from('products').select('id,creator_id,category_id,name,slug,description,product_type,currency,base_price_minor').eq('status', 'published').order('published_at', { ascending: false }).limit(60),
-        supabase!.from('categories').select('id,name,slug').eq('is_active', true).order('sort_order', { ascending: true }),
-        supabase!.from('creator_profiles').select('user_id,slug,display_name,bio,avatar_path,cover_path').order('display_name', { ascending: true }),
-        supabase!.from('product_media').select('product_id,storage_path').eq('is_primary', true),
+      const [
+        { data: products, error: productsError },
+        { data: categoryRows, error: categoriesError },
+        { data: creatorRows, error: creatorsError },
+      ] = await Promise.all([
+        supabase!.from('kp_products').select('id,creator_id,category_id,title,slug,description,price_kes').eq('status', 'published').order('created_at', { ascending: false }).limit(60),
+        supabase!.from('kp_categories').select('id,name,slug').eq('active', true).order('sort_order', { ascending: true }),
+        supabase!.from('kp_creators').select('id,slug,display_name,bio').eq('status', 'active').order('display_name', { ascending: true }),
       ]);
       if (cancelled) return;
-      const mediaByProduct = new Map((mediaRows ?? []).map(row => [row.product_id, supabase!.storage.from('kp-product-media-public').getPublicUrl(row.storage_path).data.publicUrl]));
-      const productRows = ((products ?? []) as CatalogueProduct[]).map(product => ({ ...product, image_url: mediaByProduct.get(product.id) ?? null }));
-      setCatalogueProducts(productRows);
-      setCatalogueCategories((categoryRows ?? []) as CatalogueCategory[]);
-      setCreatorProfiles((creatorRows ?? []) as PublicCreator[]);
-      const creatorIds = [...new Set(productRows.map(product => product.creator_id))];
-      if (creatorIds.length) {
-        const { data: creators } = await supabase!.from('creator_profiles').select('user_id,display_name').in('user_id', creatorIds);
-        if (!cancelled) setCreatorNames(Object.fromEntries((creators ?? []).map(creator => [creator.user_id, creator.display_name])));
+      if (productsError || categoriesError || creatorsError) {
+        setFeedback('The marketplace catalogue could not be loaded. Please refresh shortly.');
+        setCatalogueLoading(false);
+        return;
+      }
+      try {
+        const productRows = mapKpProducts(products ?? []);
+        const creators = mapKpCreators(creatorRows ?? []);
+        setCatalogueProducts(productRows);
+        setCatalogueCategories(mapKpCategories(categoryRows ?? []));
+        setCreatorProfiles(creators);
+        setCreatorNames(Object.fromEntries(creators.map(creator => [creator.user_id, creator.display_name])));
+      } catch {
+        setFeedback('Some catalogue prices need review before they can be displayed.');
       }
       if (!cancelled) setCatalogueLoading(false);
     }
@@ -206,7 +215,7 @@ export default function App() {
         </section>
         <section className="category-section"><div className="section-heading"><div><p className="eyebrow">FIND YOUR KIND OF THING</p><h2>Explore by <em>category.</em></h2></div></div><div className="category-row" aria-label="Filter by category">{categories.map(category => <button key={category} className={activeCategory === category ? 'category-chip active' : 'category-chip'} onClick={() => { setActiveCategory(category); window.location.hash = 'discover'; }}>{category}</button>)}</div></section>
 
-        {selectedProduct && <div className="product-dialog-backdrop" onClick={() => setSelectedProduct(null)}><section className="product-dialog" role="dialog" aria-modal="true" aria-labelledby="product-dialog-title" onClick={event => event.stopPropagation()}><button className="product-dialog-close" type="button" aria-label="Close product details" onClick={() => setSelectedProduct(null)}>×</button>{selectedProduct.image_url && <img className="product-dialog-image" src={selectedProduct.image_url} alt={selectedProduct.name} />}<p className="eyebrow">CREATIVE GOODS</p><p className="marketplace-creator">{creatorNames[selectedProduct.creator_id] ?? 'Independent creator'}</p><h2 id="product-dialog-title">{selectedProduct.name}</h2><p>{selectedProduct.description || 'Thoughtfully made by an independent creator.'}</p><div className="product-dialog-meta"><strong>{selectedProduct.currency} {(selectedProduct.base_price_minor / 100).toFixed(2)}</strong><span>{selectedProduct.product_type === 'digital' ? 'Digital product' : 'Physical product'}</span></div><AddToCartButton productId={selectedProduct.id} />
+        {selectedProduct && <div className="product-dialog-backdrop" onClick={() => setSelectedProduct(null)}><section className="product-dialog" role="dialog" aria-modal="true" aria-labelledby="product-dialog-title" onClick={event => event.stopPropagation()}><button className="product-dialog-close" type="button" aria-label="Close product details" onClick={() => setSelectedProduct(null)}>×</button>{selectedProduct.image_url && <img className="product-dialog-image" src={selectedProduct.image_url} alt={selectedProduct.name} />}<p className="eyebrow">CREATIVE GOODS</p><p className="marketplace-creator">{creatorNames[selectedProduct.creator_id] ?? 'Independent creator'}</p><h2 id="product-dialog-title">{selectedProduct.name}</h2><p>{selectedProduct.description || 'Thoughtfully made by an independent creator.'}</p><div className="product-dialog-meta"><strong>{selectedProduct.currency} {(selectedProduct.base_price_minor / 100).toFixed(2)}</strong><span>{selectedProduct.product_type === 'digital' ? 'Digital product' : 'Physical product'}</span></div><p className="cart-inline-note">Ordering is being integrated with the hosted variant inventory and checkout services. No stock is reserved and no payment can be started here yet.</p>
           <p className="product-dialog-note">Checkout, payments and fulfilment are not available yet.</p><a className="ask-creator-dialog-link" href={"#creator/" + (creatorProfiles.find(creator => creator.user_id === selectedProduct.creator_id)?.slug ?? "")}>Ask the creator ↗</a><button className="primary-button" type="button" onClick={() => setSelectedProduct(null)}>Back to marketplace</button></section></div>}
 
         <section className="creator-spotlight-section" id="creator-spotlight">
