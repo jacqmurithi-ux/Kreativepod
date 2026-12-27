@@ -1,13 +1,13 @@
 begin;
 select plan(12);
 
-select ok(has_function('public','kp_guest_cart_add_item',array['text','uuid','uuid','integer']),
+select has_function('public','kp_guest_cart_add_item',array['text','uuid','uuid','integer'],
   'guest cart add command exists');
-select ok(has_function('public','kp_guest_cart_get',array['text']),
+select has_function('public','kp_guest_cart_get',array['text'],
   'guest cart read command exists');
-select ok(has_function('public','kp_guest_cart_set_quantity',array['text','uuid','integer']),
+select has_function('public','kp_guest_cart_set_quantity',array['text','uuid','integer'],
   'guest cart quantity command exists');
-select ok(has_function('public','kp_guest_cart_remove_item',array['text','uuid']),
+select has_function('public','kp_guest_cart_remove_item',array['text','uuid'],
   'guest cart remove command exists');
 
 select ok(has_function_privilege('anon',
