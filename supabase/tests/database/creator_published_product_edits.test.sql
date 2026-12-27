@@ -57,7 +57,7 @@ insert into public.products (
    '61000000-0000-0000-0000-000000000001',
    'live-edit-owner-product','Owner Published Product',
    'A published product used to verify immediate creator edits.',
-   'physical','published','KES',25000,now());
+   'physical','draft','KES',25000,null);
 
 insert into public.product_media (id, product_id, storage_path, alt_text, is_primary)
 values ('64000000-0000-0000-0000-000000000001',
