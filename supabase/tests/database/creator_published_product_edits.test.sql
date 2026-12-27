@@ -1,6 +1,6 @@
 -- Immediate published-product edit security and audit regression tests.
 begin;
-select plan(20);
+select plan(25);
 
 select has_table('public', 'creator_product_change_events',
   'creator product change audit table exists');
@@ -120,6 +120,39 @@ select is(
 select ok((select count(*) > 0 from public.creator_product_change_events
   where product_id='62000000-0000-0000-0000-000000000001'),
   'owning creator can read their product change audit history');
+select lives_ok(
+  $q$delete from public.product_variants
+     where id='63000000-0000-0000-0000-000000000002'$q$,
+  'owning creator can delete a published product variant'
+);
+select is(
+  (select count(*)::integer from public.inventory
+   where variant_id='63000000-0000-0000-0000-000000000002'),
+  0,
+  'deleting a variant cascades its inventory row'
+);
+select is(
+  (select count(*)::integer from public.creator_product_change_events
+   where product_id='62000000-0000-0000-0000-000000000001'
+     and table_name='product_variants' and record_id='63000000-0000-0000-0000-000000000002'
+     and operation='DELETE' and before_data->>'name'='New Size' and after_data is null),
+  1,
+  'variant deletion writes one complete before-image audit event'
+);
+select is(
+  (select count(*)::integer from public.creator_product_change_events
+   where product_id='62000000-0000-0000-0000-000000000001'
+     and table_name='inventory' and record_id='63000000-0000-0000-0000-000000000002'
+     and operation='DELETE' and before_data->>'quantity_on_hand'='0' and after_data is null),
+  1,
+  'cascaded inventory deletion writes one complete before-image audit event'
+);
+select ok(not exists (
+  select 1 from public.creator_product_change_events
+  where product_id='62000000-0000-0000-0000-000000000001'
+    and table_name='inventory' and record_id='63000000-0000-0000-0000-000000000002'
+    and operation='DELETE' and (before_data is null or after_data is not null)
+), 'inventory cascade audit snapshot is complete and unambiguous');
 
 reset role;
 select set_config('request.jwt.claim.sub','61000000-0000-0000-0000-000000000002',true);
