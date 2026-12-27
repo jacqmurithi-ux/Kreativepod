@@ -107,8 +107,8 @@ end;
 $status_guard$;
 revoke all on function private.prevent_creator_product_status_change() from public, anon, authenticated;
 -- The trusted service-role backend must be able to run controlled publication workflows.
-grant usage on schema private to service_role;
-grant execute on function private.is_platform_admin() to service_role;
+grant usage on schema private to service_role, supabase_admin;
+grant execute on function private.is_platform_admin() to service_role, supabase_admin;
 create trigger prevent_creator_product_status_change
   before update of status on public.products
   for each row execute function private.prevent_creator_product_status_change();
