@@ -207,7 +207,7 @@ returns trigger
 language plpgsql
 security definer
 set search_path = ''
-as $
+as $variant_inventory_delete$
 declare
   inventory_row public.inventory%rowtype;
   owner_key uuid;
@@ -234,7 +234,7 @@ begin
 
   return old;
 end;
-$;
+$variant_inventory_delete$;
 revoke all on function private.audit_variant_inventory_before_delete() from public, anon, authenticated;
 create trigger audit_variant_inventory_before_variant_delete
   before delete on public.product_variants
