@@ -27,7 +27,7 @@ assert.equal(await verifyPaystackSignature(body, signature, "sk_test_not_a_webho
 
 const expected = { reference: "KP-ABC12345", amountMinor: 12500, currency: "KES" };
 assert.deepEqual(validatePaystackTransaction({
-  reference: expected.reference, amount: 12500, currency: "KES", status: "success",
+  reference: expected.reference, amount: 12500, currency: "KES", domain: "test", status: "success",
 }, expected), { valid: true, status: "success" });
 assert.equal(validatePaystackTransaction({
   reference: expected.reference, amount: 12501, currency: "KES", status: "success",
@@ -41,6 +41,9 @@ assert.equal(validatePaystackTransaction({
 assert.equal(validatePaystackTransaction({
   reference: expected.reference, amount: 12500, currency: "KES", status: "unknown",
 }, expected).reason, "unknown_provider_status");
+assert.equal(validatePaystackTransaction({
+  reference: expected.reference, amount: 12500, currency: "KES", domain: "live", status: "success",
+}, { ...expected, mode: "test" }).reason, "provider_mode_mismatch");
 
 assert.equal(isPaystackTestMode({
   PAYSTACK_TRANSACTIONS_ENABLED: "true", PAYSTACK_MODE: "test", PAYSTACK_SECRET_KEY: "sk_test_ci_only",
