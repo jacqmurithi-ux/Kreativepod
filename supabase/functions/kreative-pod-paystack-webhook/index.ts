@@ -29,7 +29,7 @@ function config() {
   const enabled = Deno.env.get("KREATIVE_POD_PAYSTACK_WEBHOOK_ENABLED") === "true";
   const mode = Deno.env.get("PAYSTACK_MODE");
   const secretKey = Deno.env.get("PAYSTACK_SECRET_KEY") ?? "";
-  const signingSecret = Deno.env.get("PAYSTACK_WEBHOOK_SECRET") ?? "";
+  const signingSecret = Deno.env.get("PAYSTACK_WEBHOOK_SECRET") ?? "";\n  const previousSigningSecret = Deno.env.get("PAYSTACK_WEBHOOK_SECRET_PREVIOUS") ?? "";
   if (!url || !serviceKey || !enabled || mode !== "test" ||
       !secretKey.startsWith("sk_test_") || !signingSecret.startsWith("whsec_")) return null;
   return { url, serviceKey, secretKey, signingSecret };
@@ -160,5 +160,5 @@ Deno.serve(async (req) => {
   const admin = createClient(settings.url, settings.serviceKey, {
     auth: { persistSession: false, autoRefreshToken: false },
   });
-  return await processEvent(admin, settings.secretKey, req, rawBody, settings.signingSecret);
+  return await processEvent(admin, settings.secretKey, req, rawBody, settings.signingSecrets);
 });
