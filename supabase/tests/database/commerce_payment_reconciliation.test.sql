@@ -1,5 +1,5 @@
 begin;
-select plan(13);
+select plan(12);
 
 select has_column('public','kp_payment_webhook_events','processing_started_at',
   'webhook processing lease timestamp is persisted');
