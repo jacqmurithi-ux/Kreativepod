@@ -23,6 +23,8 @@ jobs:
         run: npm ci --no-audit --no-fund
       - name: Run frontend tests
         run: npm test
+      - name: Run Paystack signature and verification tests
+        run: node scripts/test-paystack-core.mjs
       - name: Build production assets
         run: npm run build
 
@@ -119,6 +121,32 @@ jobs:
             exit 1
           fi
           node scripts/test-admin-publish-product-media.mjs
+      - name: Run disabled Paystack Edge Function safety tests
+        shell: bash
+        run: |
+          eval "$(supabase status -o env)"
+          export SUPABASE_URL="$API_URL"
+          export SUPABASE_ANON_KEY="$ANON_KEY"
+          cat > /tmp/kp-paystack.env <<EOF
+          SUPABASE_URL=$API_URL
+          SUPABASE_ANON_KEY=$ANON_KEY
+          SUPABASE_SERVICE_ROLE_KEY=$SERVICE_ROLE_KEY
+          PAYSTACK_TRANSACTIONS_ENABLED=false
+          PAYSTACK_MODE=test
+          PAYSTACK_SECRET_KEY=sk_test_ci_disabled
+          PAYSTACK_WEBHOOK_SECRET=whsec_ci_disabled
+          EOF
+          supabase functions serve paystack-payments --env-file /tmp/kp-paystack.env --no-verify-jwt > /tmp/kp-paystack-function.log 2>&1 &
+          function_pid=$!
+          trap 'kill "$function_pid" 2>/dev/null || true' EXIT
+          for attempt in $(seq 1 60); do
+            http_code=$(curl --silent -o /dev/null -w "%{http_code}" "$API_URL/functions/v1/paystack-payments" || true)
+            if [ "$http_code" = "405" ]; then break; fi
+            if ! kill -0 "$function_pid" 2>/dev/null; then cat /tmp/kp-paystack-function.log; exit 1; fi
+            sleep 2
+          done
+          if ! kill -0 "$function_pid" 2>/dev/null; then cat /tmp/kp-paystack-function.log; exit 1; fi
+          node scripts/test-paystack-disabled.mjs
       - name: Run signed-in member HTTP integration tests
         shell: bash
         run: |
