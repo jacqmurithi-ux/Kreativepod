@@ -1,5 +1,5 @@
 begin;
-select plan(24);
+select plan(25);
 
 select has_column('public','kp_payment_attempts','authorization_url','checkout URL is stored only on the private payment attempt record');
 select has_column('public','kp_payment_attempts','provider_transaction_id','provider transaction ID is stored without JavaScript integer truncation');
@@ -93,6 +93,14 @@ select ok((select pg_get_functiondef('public.kp_payment_attempt_mark_initialized
   ilike '%checkout.paystack.com%' and pg_get_functiondef('public.kp_payment_attempt_mark_initialized(uuid,text,text,text)'::regprocedure)
   ilike '%authorization_url%'),
   'only Paystack hosted checkout URLs are recorded');
+
+select ok((select pg_get_functiondef('public.kp_payment_attempt_create(uuid,text)'::regprocedure)
+  ilike '%order by r.id for update%'
+  and pg_get_functiondef('public.kp_payment_attempt_apply_verification(text,text,bigint,text,numeric)'::regprocedure)
+  ilike '%order by r.id for update%'
+  and pg_get_functiondef('public.kp_payment_order_authorize(uuid,text,text,uuid)'::regprocedure)
+  ilike '%order by r.id for update%'),
+  'payment initialization and verification lock inventory reservations before the order to serialize safely with expiry');
 
 select * from finish();
 rollback;
