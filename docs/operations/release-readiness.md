@@ -1,9 +1,9 @@
 # KREATIVE POD release-readiness assessment
 
-**Assessment date:** 2026-12-23 (updated after lockfile and CI verification)  
-**Branch:** `feat/creator-product-management`  
-**PR:** #1 — draft, open, unmerged  
-**Release decision:** **NO-GO — implementation CI is green; operational readiness is not established.**
+**Historical assessment date:** 2026-12-23 — superseded by the mainline update below  
+**Historical branch assessed:** `feat/creator-product-management`  
+**Historical PR state:** #1 was draft at the time of this assessment; it has since merged  
+**Current release decision:** **NO-GO for live commerce activation — local implementation and static frontend checks are green, but end-to-end financial and hosted operational readiness is not established.**
 
 ## Verified on the feature branch
 
@@ -84,3 +84,27 @@ PR #1 remains open, draft and unmerged. The current head `d1a880f80e6f14635e2caf
 - Confirm whether the Pages deployment was expected and explicitly authorize any disable/rollback response. No remediation has been performed.
 - Review hosted Auth redirects/providers/SMTP, Storage configuration/policies, network exposure, backup/PITR retention and restore access directly in the owner dashboard. Available connector inspection is read-only and does not expose all these settings.
 - Approve named rollback operator/approver, incident contacts, monitoring and escalation, and measurable RPO/RTO. No values or owners are assumed in this assessment.
+
+---
+
+## Mainline reconciliation — 2026-12-27
+
+This section supersedes stale branch/PR/deployment statements in the historical assessment above.
+
+- Current main commit: `4869950fad8280698c87815db3215f3f61cf6204`, merged from PR #27.
+- PRs #1–#27 are closed and merged. In particular, PR #1 is not open or draft.
+- Mainline CI run [52060492400](https://github.com/jacqmurithi-ux/Kreativepod/actions/runs/52060492400) completed successfully on the current main commit.
+- GitHub Pages deployment [52060492606](https://github.com/jacqmurithi-ux/Kreativepod/actions/runs/52060492606) completed successfully for the same commit. Environment URL: https://jacqmurithi-ux.github.io/Kreativepod/.
+- Mainline now includes commerce migrations/tests from PRs #17–#19 and the subsequent cart/pickup concurrency work. The signed-in cart is implemented, but its UI deliberately disables checkout.
+- Payment-attempt/webhook-event records, refund/fulfilment records, financial ledger foundations and payout records are present. They must be treated as dormant foundations, not a complete provider integration or active financial workflow.
+- The repository currently contains only the audited product-media Edge Function. No payment-provider/webhook Edge Function or complete provider verification-to-order-to-ledger path is evidenced in the mainline tree.
+- Local signed-in member HTTP, pickup reservation concurrency/expiry and isolated recovery rehearsals are included in CI. The local recovery test is not hosted PITR evidence and does not prove a hosted restore.
+- The current implementation gaps and ordered work plan are maintained in [implementation-gap-assessment.md](implementation-gap-assessment.md).
+
+### Current hosted-readiness boundary
+
+The successful Pages deployment publishes the static frontend only. It does not deploy Supabase migrations or Edge Functions. Hosted Auth redirect/provider/SMTP, Storage configuration, backup/PITR retention, network restrictions, secret handling, monitoring and hosted recovery remain unverified. Review them read-only in the KREATIVE POD project; do not use the Timau Union FC project.
+
+### Commerce activation boundary
+
+Sandbox/local code and tests may be implemented and expanded. Live payment capture, provider refunds, production fulfilment, earning/ledger posting and payout transfers remain disabled pending completed security, integration and operational gates and a separate explicit activation approval.
