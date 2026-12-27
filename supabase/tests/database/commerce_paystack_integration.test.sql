@@ -1,9 +1,13 @@
 begin;
-select plan(29);
+select plan(33);
 
 select has_column('public','kp_payment_attempts','authorization_url','checkout URL is stored only on the private payment attempt record');
 select has_column('public','kp_payment_attempts','provider_transaction_id','provider transaction ID is stored without JavaScript integer truncation');
 select has_column('public','kp_payment_attempts','verified_at','server verification timestamp is retained');
+select has_column('public','kp_payment_attempts','provider_charge_minor','actual provider processing charge is captured separately from merchandise amount');
+select has_function('public','kp_payment_attempt_apply_verification_with_charge',
+  array['text','text','bigint','text','numeric','bigint'],
+  'atomic verification and actual provider-charge capture RPC exists');
 
 select has_function('public','kp_payment_order_authorize',
   array['uuid','text','text','uuid'],'server-only order ownership and guest-secret authorization exists');
@@ -29,6 +33,25 @@ select ok(has_table_privilege('service_role','public.kp_payment_attempts','SELEC
 select ok(has_table_privilege('service_role','public.kp_payment_webhook_events','INSERT')
   and has_table_privilege('service_role','public.kp_payment_webhook_events','UPDATE'),
   'trusted Edge Function service role can persist and reconcile webhook evidence');
+
+select ok(has_function_privilege('service_role',
+  'public.kp_payment_attempt_apply_verification_with_charge(text,text,bigint,text,numeric,bigint)','EXECUTE')
+  and not has_function_privilege('anon',
+  'public.kp_payment_attempt_apply_verification_with_charge(text,text,bigint,text,numeric,bigint)','EXECUTE')
+  and not has_function_privilege('authenticated',
+  'public.kp_payment_attempt_apply_verification_with_charge(text,text,bigint,text,numeric,bigint)','EXECUTE'),
+  'only service role can apply verification with processor charge evidence');
+
+select ok((select pg_get_functiondef(
+  'public.kp_payment_attempt_apply_verification_with_charge(text,text,bigint,text,numeric,bigint)'::regprocedure)
+  ilike '%verified provider charge conflicts%'
+  and pg_get_functiondef(
+  'public.kp_payment_attempt_apply_verification_with_charge(text,text,bigint,text,numeric,bigint)'::regprocedure)
+  ilike '%provider_charge_minor%'
+  and pg_get_functiondef(
+  'public.kp_payment_attempt_apply_verification_with_charge(text,text,bigint,text,numeric,bigint)'::regprocedure)
+  ilike '%kp_payment_attempt_apply_verification%'),
+  'provider charge capture is idempotent and cannot overwrite conflicting verified evidence');
 
 select ok((select prosecdef from pg_proc
   where oid='public.kp_payment_order_authorize(uuid,text,text,uuid)'::regprocedure),
