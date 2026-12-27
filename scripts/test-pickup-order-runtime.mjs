@@ -517,7 +517,7 @@ try {
   });
   assert(expiredAttempt.error, 'payment attempt creation rejects an expired order whose inventory reservation was released');
 
-  console.log('PASS: order concurrency and expiry plus Paystack attempt creation/resume, KES reconciliation, customer status, webhook claim concurrency and stale recovery, mismatch rejection, idempotency, audit and outbox; no provider HTTP or real transaction.');
+  console.log('PASS: order concurrency/expiry, synthetic Paystack verification, atomic stock consumption, creator-isolated paid fulfilment groups, guarded idempotent fulfilment transitions, customer status and webhook recovery; no provider HTTP or real transaction.');
 } finally {
   if (ids.webhookEvents.length) await admin.from('kp_payment_webhook_events').delete().in('id', ids.webhookEvents);
   if (ids.paymentAttempts.length) {
