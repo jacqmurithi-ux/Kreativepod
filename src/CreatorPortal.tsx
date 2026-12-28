@@ -133,7 +133,7 @@ export default function CreatorPortal() {
       </div>
       <div className="portal-card"><p className="eyebrow">PRODUCT VARIANTS</p><h3>Add a variant</h3>
         <form className="portal-form" onSubmit={addVariant}>
-          <label>Draft product<select value={variantProductId} onChange={e => setVariantProductId(e.target.value)} required><option value="">Select product</option>{products.filter(p => ['draft','pending_review','rejected'].includes(p.status)).map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
+          <label>Draft product<select value={variantProductId} onChange={e => setVariantProductId(e.target.value)} required><option value="">Select product</option>{products.filter(p => ['draft','pending_review'].includes(p.status)).map(p => <option key={p.id} value={p.id}>{p.title}</option>)}</select></label>
           <label>SKU (optional)<input value={sku} onChange={e => setSku(e.target.value)} maxLength={80} /></label>
           <label>Size / option<input value={size} onChange={e => setSize(e.target.value)} maxLength={80} /></label>
           <label>Colour<input value={color} onChange={e => setColor(e.target.value)} maxLength={80} /></label>
