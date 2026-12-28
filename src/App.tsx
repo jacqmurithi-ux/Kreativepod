@@ -5,7 +5,7 @@ import MemberExperience from './MemberExperience';
 import ProductCard from './ProductCard';
 import CreatorDirectory, { CreatorProfilePage, type PublicCreator } from './CreatorDirectory';
 import CartPanel from './CommerceCart';
-import { mapKpCategories, mapKpCreators, mapKpProducts } from './lib/kpCatalogue';
+import { mapKpCategories, mapKpCreators, mapKpProducts } from './lib/catalogue';
 
 const categories = ['All work', 'Art & prints', 'Fashion', 'Home & living', 'Digital', 'Accessories'];
 type CatalogueCategory = { id: string; name: string; slug: string };
