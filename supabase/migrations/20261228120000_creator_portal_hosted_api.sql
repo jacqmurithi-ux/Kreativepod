@@ -297,3 +297,46 @@ begin
   return jsonb_build_object('applications',v_apps,'creators',v_creators,'products',v_products,'stats',v_stats);
 end $$;
 grant execute on function public.kp_admin_creator_workspace() to authenticated;
+
+create policy kp_marketplace_product_media_delete
+  on storage.objects for delete to authenticated
+  using (
+    bucket_id='kp-marketplace-product-media'
+    and exists (
+      select 1 from public.kp_product_media m
+      where m.storage_path=name and private.kp_is_creator_member(m.creator_id)
+    )
+  );
+
+create or replace function public.kp_creator_product_media_set_primary(p_media_id uuid)
+returns jsonb language plpgsql security definer set search_path=''
+as $$
+declare v_actor uuid:=auth.uid(); v_media public.kp_product_media%rowtype; v_product public.kp_products%rowtype;
+begin
+  if v_actor is null then raise exception 'authentication required' using errcode='28000'; end if;
+  select * into v_media from public.kp_product_media where id=p_media_id for update;
+  if not found then raise exception 'media not found' using errcode='P0002'; end if;
+  if not private.kp_is_creator_member(v_media.creator_id) then raise exception 'creator membership required' using errcode='42501'; end if;
+  select * into v_product from public.kp_products where id=v_media.product_id for update;
+  if v_product.status not in ('draft','rejected') then raise exception 'product media is locked' using errcode='55000'; end if;
+  update public.kp_product_media set is_primary=false where product_id=v_media.product_id;
+  update public.kp_product_media set is_primary=true where id=p_media_id;
+  return jsonb_build_object('media_id',p_media_id,'is_primary',true);
+end $$;
+grant execute on function public.kp_creator_product_media_set_primary(uuid) to authenticated;
+
+create or replace function public.kp_creator_product_media_delete(p_media_id uuid)
+returns jsonb language plpgsql security definer set search_path=''
+as $$
+declare v_actor uuid:=auth.uid(); v_media public.kp_product_media%rowtype; v_product public.kp_products%rowtype;
+begin
+  if v_actor is null then raise exception 'authentication required' using errcode='28000'; end if;
+  select * into v_media from public.kp_product_media where id=p_media_id for update;
+  if not found then raise exception 'media not found' using errcode='P0002'; end if;
+  if not private.kp_is_creator_member(v_media.creator_id) then raise exception 'creator membership required' using errcode='42501'; end if;
+  select * into v_product from public.kp_products where id=v_media.product_id for update;
+  if v_product.status not in ('draft','rejected') then raise exception 'product media is locked' using errcode='55000'; end if;
+  delete from public.kp_product_media where id=p_media_id;
+  return jsonb_build_object('media_id',p_media_id,'deleted',true,'storage_path',v_media.storage_path);
+end $$;
+grant execute on function public.kp_creator_product_media_delete(uuid) to authenticated;
