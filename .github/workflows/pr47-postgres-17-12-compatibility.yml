@@ -1,0 +1,62 @@
+name: PR47 PostgreSQL 17.12 hosted-schema compatibility
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "supabase/migrations/20261227280000_paystack_payment_attempt_workflow.sql"
+      - "supabase/migrations/20261227290000_payment_reconciliation_recovery.sql"
+      - "supabase/migrations/20261227330000_capture_verified_paystack_processing_charge.sql"
+      - "scripts/test-hosted-payment-schema-compatibility.sh"
+      - "scripts/fixtures/hosted-payment-schema-baseline.sql"
+      - ".github/workflows/pr47-postgres-17-12-compatibility.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  postgres-17-12-compatibility:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17.12
+        env:
+          POSTGRES_DB: kreativepod_compat
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: disposable_ci_only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d kreativepod_compat"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Check out exact PR head
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Install PostgreSQL 17 client
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes postgresql-client
+      - name: Confirm disposable server identity
+        env:
+          DATABASE_URL: postgresql://postgres:disposable_ci_only@127.0.0.1:5432/kreativepod_compat
+        run: |
+          psql "$DATABASE_URL" -X -v ON_ERROR_STOP=1 -c "select version(), current_database(), inet_server_addr();"
+      - name: Apply PR47 migrations and verify hosted-schema compatibility
+        env:
+          DATABASE_URL: postgresql://postgres:disposable_ci_only@127.0.0.1:5432/kreativepod_compat
+          ARTIFACT_DIR: compatibility-artifacts
+        run: bash scripts/test-hosted-payment-schema-compatibility.sh
+      - name: Upload compatibility logs and schema evidence
+        if: always()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: pr47-postgres-17-12-compatibility
+          path: compatibility-artifacts/
+          if-no-files-found: warn
+          retention-days: 30

@@ -1,5 +1,6 @@
 import { createClient } from "npm:@supabase/supabase-js@2";
 import {
+  extractPaystackProviderChargeMinor,
   redactPaystackWebhook,
   sha256Hex,
   validatePaystackTransaction,
@@ -44,7 +45,7 @@ function config() {
 
 async function verifyAndApply(admin: ReturnType<typeof createClient>, secretKey: string, reference: string) {
   const { data: attempts, error: attemptError } = await admin.from("kp_payment_attempts")
-    .select("id,order_id,provider_reference,amount_minor,currency,status")
+    .select("id,order_id,provider_reference,amount_minor,currency,status,provider_charge_minor")
     .eq("provider", "paystack").eq("provider_reference", reference).limit(1);
   const attempt = firstRow(attempts);
   if (attemptError || !attempt) throw new Error("payment_reference_not_found");
@@ -68,12 +69,14 @@ async function verifyAndApply(admin: ReturnType<typeof createClient>, secretKey:
   if (transactionId !== null && !/^\d{1,20}$/.test(transactionId)) {
     throw new Error("invalid_provider_transaction_id");
   }
-  const { data, error } = await admin.rpc("kp_payment_attempt_apply_verification", {
+  const providerChargeMinor = extractPaystackProviderChargeMinor(verified.data);
+  const { data, error } = await admin.rpc("kp_payment_attempt_apply_verification_with_charge", {
     p_provider_reference: reference,
     p_provider_status: verified.data.status,
     p_amount_minor: Number(verified.data.amount),
     p_currency: verified.data.currency,
     p_provider_transaction_id: transactionId,
+    p_provider_charge_minor: providerChargeMinor,
   });
   if (error) throw new Error("payment_verification_apply_failed");
   return firstRow(data);
