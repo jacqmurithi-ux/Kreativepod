@@ -1,25 +1,17 @@
 import ProductCard, { type MarketplaceProduct } from './ProductCard';
-import { supabase } from './lib/supabase';
 
 export type PublicCreator = {
   user_id: string;
   slug: string;
   display_name: string;
   bio: string;
-  avatar_path: string | null;
-  cover_path?: string | null;
 };
 
 type DirectoryProps = { creators: PublicCreator[] };
 
 function CreatorAvatar({ creator, large = false }: { creator: PublicCreator; large?: boolean }) {
-  const url = creator.avatar_path && supabase
-    ? supabase.storage.from('kp-creator-avatars').getPublicUrl(creator.avatar_path).data.publicUrl
-    : null;
   const className = large ? 'creator-avatar creator-avatar-large' : 'creator-avatar';
-  return url
-    ? <img className={className} src={url} alt={`${creator.display_name} profile`} loading="lazy" />
-    : <div className={className} aria-hidden="true">{creator.display_name.slice(0, 1).toUpperCase()}</div>;
+  return <div className={className} aria-hidden="true">{creator.display_name.slice(0, 1).toUpperCase()}</div>;
 }
 
 type ProfileProps = {
@@ -44,7 +36,7 @@ export default function CreatorDirectory({ creators }: DirectoryProps) {
 export function CreatorProfilePage({ creator, products, onBack, onOpenProduct }: ProfileProps) {
   return <div className="creator-profile-page">
     <a className="creator-back-link" href="#creators" onClick={onBack}>← Back to creators</a>
-    <div className="creator-profile-cover">{creator.cover_path && supabase ? <img src={supabase.storage.from('kp-creator-avatars').getPublicUrl(creator.cover_path).data.publicUrl} alt="" /> : null}</div>
+    <div className="creator-profile-cover" />
     <div className="creator-profile-heading">
       <CreatorAvatar creator={creator} large />
       <div><p className="eyebrow">CREATOR PROFILE</p><h2>{creator.display_name}</h2><p>{creator.bio || 'An independent creator in the KREATIVE POD marketplace.'}</p></div>
