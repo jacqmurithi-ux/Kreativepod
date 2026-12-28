@@ -33,20 +33,20 @@ export default function CreatorPortal() {
 
   const load = useCallback(async () => {
     if (!supabase) { setLoading(false); setMessage('Supabase is not configured.'); return; }
-    setLoading(true);
+    setLoading(true); setMessage('');
     const { data: auth } = await supabase.auth.getUser();
-    if (!auth.user) { setUserId(''); setLoading(false); setMessage('Sign in to open your creator workspace.'); return; }
+    if (!auth.user) { setUserId(''); setInventory([]); setVariants([]); setLoading(false); setMessage('Sign in to open your creator workspace.'); return; }
     setUserId(auth.user.id);
     const { data: memberships, error: membershipError } = await supabase
       .from('kp_creator_members').select('creator_id,membership_role,status')
       .eq('user_id', auth.user.id).eq('status', 'active');
-    if (membershipError) { setMessage(membershipError.message); setMembership(null); setCreator(null); setProducts([]); setLoading(false); return; }
+    if (membershipError) { setMessage(membershipError.message); setMembership(null); setCreator(null); setProducts([]); setVariants([]); setInventory([]); setLoading(false); return; }
     const active = (memberships ?? []) as Membership[];
     if (!active.length) {
-      setMembership(null); setCreator(null); setProducts([]); setVariants([]);
+      setMembership(null); setCreator(null); setProducts([]); setVariants([]); setInventory([]);
       setMessage('No active KREATIVE POD creator membership is linked to this account. Submit a creator application from the marketplace.');
     } else if (active.length > 1) {
-      setMembership(null); setCreator(null); setProducts([]); setVariants([]);
+      setMembership(null); setCreator(null); setProducts([]); setVariants([]); setInventory([]);
       setMessage('This account has multiple active creator memberships. Ask marketplace support to select the correct workspace before editing products.');
     } else {
       const selected = active[0]; setMembership(selected);
@@ -63,8 +63,7 @@ export default function CreatorPortal() {
         const { data: variantRows, error: variantError } = await supabase.from('kp_product_variants')
           .select('id,product_id,creator_id,sku,size_label,color_label,price_override_kes')
           .in('product_id', ps.map(p => p.id));
-        if (variantError) setMessage(variantError.message);
-        setVariants((variantRows ?? []) as Variant[]);
+        if (variantError) { setMessage(variantError.message); setVariants([]); setInventory([]); } else setVariants((variantRows ?? []) as Variant[]);
         const ids = (variantRows ?? []).map((v: Variant) => v.id);
         if (ids.length) {
           const { data: stockRows, error: stockError } = await supabase.from('kp_variant_inventory').select('variant_id,quantity_on_hand,quantity_reserved').in('variant_id', ids);
