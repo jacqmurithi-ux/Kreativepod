@@ -39,7 +39,7 @@ describe('member experience hosted-schema safety boundary', () => {
       root.render(<MemberExperience />);
       await new Promise(resolve => setTimeout(resolve, 0));
     });
-    expect(host.textContent).toContain('member-a@example.test');
+    expect((host.querySelector('input[aria-label="Email address"]') as HTMLInputElement).value).toBe('member-a@example.test');
     expect(host.textContent).toContain('Shortlist temporarily unavailable');
     expect(host.textContent).toContain('Order history temporarily unavailable');
     expect(host.textContent).toContain('Notifications temporarily unavailable');
