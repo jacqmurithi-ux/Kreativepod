@@ -15,7 +15,7 @@ export default function App() {
   const [query, setQuery] = useState('');
   const [activeCategory, setActiveCategory] = useState('All work');
   const [cartCount, setCartCount] = useState(0);
-  const [savedProductIds, setSavedProductIds] = useState<string[]>([]);
+
   const [catalogueProducts, setCatalogueProducts] = useState<CatalogueProduct[]>([]);
   const [selectedProduct, setSelectedProduct] = useState<CatalogueProduct | null>(null);
   const [catalogueCategories, setCatalogueCategories] = useState<CatalogueCategory[]>([]);
@@ -90,19 +90,6 @@ export default function App() {
   }, []);
 
   useEffect(() => {
-    if (!supabase || !authenticated) { setSavedProductIds([]); return; }
-    let cancelled = false;
-    async function loadSavedProducts() {
-      const { data: userData } = await supabase!.auth.getUser();
-      if (!userData.user) return;
-      const { data } = await supabase!.from('member_saved_products').select('product_id').eq('user_id', userData.user.id);
-      if (!cancelled) setSavedProductIds((data ?? []).map(row => row.product_id));
-    }
-    void loadSavedProducts();
-    return () => { cancelled = true; };
-  }, [authenticated]);
-
-  useEffect(() => {
     if (!supabase) return;
     supabase.auth.getSession().then(({ data }) => setAuthenticated(Boolean(data.session)));
     const { data: listener } = supabase.auth.onAuthStateChange((_event, session) => {
@@ -120,7 +107,6 @@ export default function App() {
       return;
     }
     setAuthenticated(false);
-    setSavedProductIds([]);
     setFeedback('You have been signed out.');
   }
 
@@ -141,21 +127,6 @@ export default function App() {
     }
   }
 
-  async function toggleSavedProduct(productId: string) {
-    if (!supabase || !authenticated) { setFeedback('Sign in to save products to your member shortlist.'); return; }
-    const { data: userData } = await supabase.auth.getUser();
-    if (!userData.user) { setFeedback('Sign in to save products.'); return; }
-    if (savedProductIds.includes(productId)) {
-      const { error } = await supabase.from('member_saved_products').delete()
-        .eq('user_id', userData.user.id).eq('product_id', productId);
-      if (error) { setFeedback(error.message); return; }
-      setSavedProductIds(ids => ids.filter(id => id !== productId));
-    } else {
-      const { error } = await supabase.from('member_saved_products').insert({ user_id: userData.user.id, product_id: productId });
-      if (error) { setFeedback(error.message); return; }
-      setSavedProductIds(ids => [...ids, productId]);
-    }
-  }
 
   async function submitApplication(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -212,7 +183,7 @@ export default function App() {
           <div className="section-heading"><div><p className="eyebrow">FRESH FROM THE COMMUNITY</p><h2>New from <em>our creators.</em></h2></div><p>Original work, made by independent people with something to share.</p></div>
           <label className="search-box"><span aria-hidden="true">⌕</span><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search products, creators and ideas" aria-label="Search marketplace" /><kbd>SEARCH</kbd></label>
           
-          {catalogueLoading ? <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">THE MARKETPLACE</p><h3>Finding good things…</h3><p>Loading published products from the shared catalogue.</p></div> : visibleProducts.length > 0 ? <div className="marketplace-grid">{visibleProducts.map(product => <ProductCard key={product.id} product={product} creatorName={creatorNames[product.creator_id] ?? 'Independent creator'} creatorSlug={creatorProfiles.find(creator => creator.user_id === product.creator_id)?.slug} isSaved={savedProductIds.includes(product.id)} onOpen={() => setSelectedProduct(product)} onToggleSaved={() => void toggleSavedProduct(product.id)} />)}</div> : <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">A FRESH CANVAS</p><h3>{searchLabel}</h3><p>{catalogueProducts.length ? 'No published products match this search or category yet.' : 'The shared catalogue is ready for approved creators. Products will appear here once they are published.'}</p><span className="status-note">{activeCategory} · {catalogueProducts.length} published products</span></div>}
+          {catalogueLoading ? <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">THE MARKETPLACE</p><h3>Finding good things…</h3><p>Loading published products from the shared catalogue.</p></div> : visibleProducts.length > 0 ? <div className="marketplace-grid">{visibleProducts.map(product => <ProductCard key={product.id} product={product} creatorName={creatorNames[product.creator_id] ?? 'Independent creator'} creatorSlug={creatorProfiles.find(creator => creator.user_id === product.creator_id)?.slug} isSaved={false} onOpen={() => setSelectedProduct(product)} onToggleSaved={() => setFeedback('Saved-product lists are unavailable until their hosted schema and authorization policies are verified.')} />)}</div> : <div className="catalogue-empty"><div className="empty-mark">✳</div><p className="eyebrow">A FRESH CANVAS</p><h3>{searchLabel}</h3><p>{catalogueProducts.length ? 'No published products match this search or category yet.' : 'The shared catalogue is ready for approved creators. Products will appear here once they are published.'}</p><span className="status-note">{activeCategory} · {catalogueProducts.length} published products</span></div>}
         </section>
         <section className="category-section"><div className="section-heading"><div><p className="eyebrow">FIND YOUR KIND OF THING</p><h2>Explore by <em>category.</em></h2></div></div><div className="category-row" aria-label="Filter by category">{categories.map(category => <button key={category} className={activeCategory === category ? 'category-chip active' : 'category-chip'} onClick={() => { setActiveCategory(category); window.location.hash = 'discover'; }}>{category}</button>)}</div></section>
 
@@ -221,7 +192,7 @@ export default function App() {
 
         <section className="creator-spotlight-section" id="creator-spotlight">
           {spotlightCreator && <div className="creator-spotlight">
-            <div className="creator-spotlight-cover">{spotlightCreator.cover_path && supabase ? <img src={supabase.storage.from('kp-creator-avatars').getPublicUrl(spotlightCreator.cover_path).data.publicUrl} alt="" /> : <span>Meet the maker</span>}</div>
+            <div className="creator-spotlight-cover"><span>Meet the maker</span></div>
             <div className="creator-spotlight-copy">
               <p className="eyebrow">CREATOR SPOTLIGHT</p><h2>{spotlightCreator.display_name}</h2>
               <p>{spotlightCreator.bio || 'A little story behind the work.'}</p>
