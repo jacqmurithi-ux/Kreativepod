@@ -327,8 +327,12 @@ create policy kp_marketplace_product_media_delete
   using (
     bucket_id='kp-marketplace-product-media'
     and exists (
-      select 1 from public.kp_product_media m
-      where m.storage_path=name and private.kp_is_creator_member(m.creator_id)
+      select 1
+      from public.kp_product_media m
+      join public.kp_products p on p.id=m.product_id and p.creator_id=m.creator_id
+      where m.storage_path=name
+        and p.status in ('draft','rejected')
+        and private.kp_is_creator_member(m.creator_id)
     )
   );
 
@@ -338,10 +342,16 @@ as $$
 declare v_actor uuid:=auth.uid(); v_media public.kp_product_media%rowtype; v_product public.kp_products%rowtype;
 begin
   if v_actor is null then raise exception 'authentication required' using errcode='28000'; end if;
-  select * into v_media from public.kp_product_media where id=p_media_id for update;
+  -- Lock order is product first, then media. This matches delete/update paths
+  -- and avoids deadlocks between concurrent primary-image changes.
+  select m.product_id into v_media.product_id
+  from public.kp_product_media m where m.id=p_media_id;
   if not found then raise exception 'media not found' using errcode='P0002'; end if;
-  if not private.kp_is_creator_member(v_media.creator_id) then raise exception 'creator membership required' using errcode='42501'; end if;
   select * into v_product from public.kp_products where id=v_media.product_id for update;
+  if not found then raise exception 'product not found' using errcode='P0002'; end if;
+  select * into v_media from public.kp_product_media where id=p_media_id for update;
+  if not found or v_media.product_id <> v_product.id then raise exception 'media not found' using errcode='P0002'; end if;
+  if not private.kp_is_creator_member(v_media.creator_id) then raise exception 'creator membership required' using errcode='42501'; end if;
   if v_product.status not in ('draft','rejected') then raise exception 'product media is locked' using errcode='55000'; end if;
   update public.kp_product_media set is_primary=false where product_id=v_media.product_id;
   update public.kp_product_media set is_primary=true where id=p_media_id;
@@ -356,10 +366,15 @@ as $$
 declare v_actor uuid:=auth.uid(); v_media public.kp_product_media%rowtype; v_product public.kp_products%rowtype;
 begin
   if v_actor is null then raise exception 'authentication required' using errcode='28000'; end if;
-  select * into v_media from public.kp_product_media where id=p_media_id for update;
+  -- Keep the same product-before-media lock order as set_primary.
+  select m.product_id into v_media.product_id
+  from public.kp_product_media m where m.id=p_media_id;
   if not found then raise exception 'media not found' using errcode='P0002'; end if;
-  if not private.kp_is_creator_member(v_media.creator_id) then raise exception 'creator membership required' using errcode='42501'; end if;
   select * into v_product from public.kp_products where id=v_media.product_id for update;
+  if not found then raise exception 'product not found' using errcode='P0002'; end if;
+  select * into v_media from public.kp_product_media where id=p_media_id for update;
+  if not found or v_media.product_id <> v_product.id then raise exception 'media not found' using errcode='P0002'; end if;
+  if not private.kp_is_creator_member(v_media.creator_id) then raise exception 'creator membership required' using errcode='42501'; end if;
   if v_product.status not in ('draft','rejected') then raise exception 'product media is locked' using errcode='55000'; end if;
   delete from public.kp_product_media where id=p_media_id;
   return jsonb_build_object('media_id',p_media_id,'deleted',true,'storage_path',v_media.storage_path);
