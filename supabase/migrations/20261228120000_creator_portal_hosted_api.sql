@@ -271,6 +271,18 @@ begin
   if p_cover_path is not null and p_cover_path !~ ('^'||p_creator_id::text||'/cover-[A-Za-z0-9-]+\.(jpg|png|webp|avif)$') then
     raise exception 'invalid cover storage path' using errcode='22023';
   end if;
+  if p_avatar_path is not null and not exists (
+    select 1 from storage.objects o
+    where o.bucket_id='kp-creator-profile-media' and o.name=p_avatar_path
+  ) then
+    raise exception 'avatar object is not present in creator profile storage' using errcode='22023';
+  end if;
+  if p_cover_path is not null and not exists (
+    select 1 from storage.objects o
+    where o.bucket_id='kp-creator-profile-media' and o.name=p_cover_path
+  ) then
+    raise exception 'cover object is not present in creator profile storage' using errcode='22023';
+  end if;
   if not exists (
     select 1 from public.kp_creator_members m
     where m.creator_id=p_creator_id and m.user_id=v_actor
