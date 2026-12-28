@@ -6,7 +6,7 @@ type Application = {
   id: string; user_id: string; display_name: string; requested_handle: string;
   about: string; portfolio_url: string | null; status: string; submitted_at: string;
 };
-type CreatorProfile = { user_id: string; slug: string; display_name: string; bio: string; avatar_path: string | null; cover_path?: string | null };
+type CreatorProfile = { creator_id: string; slug: string; display_name: string; bio: string | null };
 type Product = {
   id: string; slug: string; name: string; description: string; product_type: 'physical' | 'digital';
   status: string; currency: string; base_price_minor: number; created_at: string;
@@ -68,48 +68,71 @@ export default function CreatorPortal() {
     if (!user) { setLoading(false); setMessage('Sign in to open your workspace.'); return; }
     setUserId(user.id);
     const [{ data: adminRow }, { data: member }, { data: ownApplication }] = await Promise.all([
-      supabase.from('platform_admins').select('user_id').eq('user_id', user.id).maybeSingle(),
-      supabase.from('creator_memberships').select('status').eq('user_id', user.id).maybeSingle(),
-      supabase.from('creator_applications').select('id,user_id,display_name,requested_handle,about,portfolio_url,status,submitted_at').eq('user_id', user.id).order('submitted_at', { ascending: false }).limit(1).maybeSingle(),
+      supabase.from('kp_creator_members').select('creator_id,status').eq('user_id', user.id).eq('status', 'active').maybeSingle(),
+      supabase.from('kp_creator_members').select('status').eq('user_id', user.id).maybeSingle(),
+      supabase.from('kp_creator_applications').select('id,applicant_user_id,display_name,business_name,category,bio,public_link,location_label,status,reviewer_user_id,reviewed_at,created_at').eq('applicant_user_id', user.id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
     ]);
     setIsAdmin(Boolean(adminRow));
     setMembership(member?.status ?? '');
-    setApplication((ownApplication as Application | null) ?? null);
+    setApplication(ownApplication ? {
+      id: ownApplication.id, user_id: ownApplication.applicant_user_id,
+      display_name: ownApplication.display_name, requested_handle: '',
+      about: ownApplication.bio, portfolio_url: ownApplication.public_link,
+      status: ownApplication.status, submitted_at: ownApplication.created_at,
+    } : null);
     if (member?.status === 'active') {
+      const creatorId = member?.creator_id;
       const [{ data: creatorProfile, error: creatorProfileError }, { data: creatorProducts, error: creatorProductsError }] = await Promise.all([
-        supabase.from('creator_profiles').select('user_id,slug,display_name,bio,avatar_path,cover_path').eq('user_id', user.id).maybeSingle(),
-        supabase.from('products').select('id,slug,name,description,product_type,status,currency,base_price_minor,created_at').eq('creator_id', user.id).order('created_at', { ascending: false }),
+        creatorId
+          ? supabase.from('kp_creators').select('id,slug,display_name,bio').eq('id', creatorId).maybeSingle()
+          : Promise.resolve({ data: null, error: new Error('Active creator membership has no creator_id.') }),
+        creatorId
+          ? supabase.from('kp_products').select('id,creator_id,category_id,title,slug,description,price_kes,status,condition,created_at').eq('creator_id', creatorId).order('created_at', { ascending: false })
+          : Promise.resolve({ data: [], error: null }),
       ]);
-      const p = (creatorProfile as CreatorProfile | null) ?? null;
+      const p = creatorProfile ? {
+        creator_id: creatorProfile.id, slug: creatorProfile.slug,
+        display_name: creatorProfile.display_name, bio: creatorProfile.bio ?? '',
+      } as CreatorProfile : null;
       setProfile(p);
       setProfileLoadIssue(creatorProfileError?.message ?? (!p ? 'Your active creator membership has no readable creator profile. Please contact marketplace support; your access has not been changed.' : ''));
       if (creatorProductsError) setMessage(`Your profile loaded, but products could not be loaded: ${creatorProductsError.message}`);
-      const productRows = (creatorProducts as Product[] | null) ?? [];
+      const productRows = ((creatorProducts as Array<{id:string;slug:string;title:string;description:string;status:string;price_kes:number;created_at:string}> | null) ?? []).map(row => ({
+        id: row.id, slug: row.slug, name: row.title, description: row.description,
+        product_type: 'physical' as const, status: row.status, currency: 'KES',
+        base_price_minor: row.price_kes * 100, created_at: row.created_at,
+      }));
       setProducts(productRows);
       if (productRows.length) {
         const ids = productRows.map(row => row.id);
         setSelectedProductId(current => ids.includes(current) ? current : ids[0]);
         const [{ data: variantRows }, { data: mediaRows }] = await Promise.all([
-          supabase.from('product_variants').select('id,product_id,sku,name,price_minor').in('product_id', ids),
-          supabase.from('product_media').select('id,product_id,storage_path,alt_text,sort_order,is_primary').in('product_id', ids).order('sort_order'),
+          supabase.from('kp_product_variants').select('id,product_id,creator_id,sku,size_label,color_label,attributes,price_override_kes').in('product_id', ids),
+          Promise.resolve({ data: [] }),
         ]);
         const rawVariants = variantRows ?? [];
         const variantIds = rawVariants.map(row => row.id);
         const { data: stocks } = variantIds.length
-          ? await supabase.from('inventory').select('variant_id,quantity_on_hand,quantity_reserved').in('variant_id', variantIds)
+          ? await supabase.from('kp_variant_inventory').select('variant_id,quantity_on_hand,quantity_reserved').in('variant_id', variantIds)
           : { data: [] };
         const stockMap = new Map((stocks ?? []).map(row => [row.variant_id, row]));
+        const productPriceById = new Map(productRows.map(row => [row.id, row.base_price_minor]));
         const fullVariants = rawVariants.map(row => {
           const stock = stockMap.get(row.id);
-          return { ...row, quantity_on_hand: stock?.quantity_on_hand ?? 0, quantity_reserved: stock?.quantity_reserved ?? 0 };
+          const labels = [row.size_label, row.color_label].filter(Boolean);
+          return {
+            id: row.id, product_id: row.product_id, sku: row.sku,
+            name: labels.length ? labels.join(' / ') : 'Default variant',
+            price_minor: row.price_override_kes == null
+              ? (productPriceById.get(row.product_id) ?? 0)
+              : Number(row.price_override_kes) * 100,
+            quantity_on_hand: stock?.quantity_on_hand ?? 0,
+            quantity_reserved: stock?.quantity_reserved ?? 0,
+          };
         }) as ProductVariant[];
         setVariants(fullVariants);
         setStockDrafts(Object.fromEntries(fullVariants.map(row => [row.id, String(row.quantity_on_hand)])));
-        const signed = await Promise.all((mediaRows ?? []).map(async row => {
-          const { data } = await supabase!.storage.from(MEDIA_BUCKET).createSignedUrl(row.storage_path, 3600);
-          return { ...row, signed_url: data?.signedUrl ?? '' };
-        }));
-        setMedia(signed as ProductMedia[]);
+        setMedia([]);
       } else {
         setSelectedProductId(''); setVariants([]); setMedia([]);
       }
