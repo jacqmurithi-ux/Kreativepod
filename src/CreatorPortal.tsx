@@ -143,36 +143,30 @@ export default function CreatorPortal() {
     } else {
       setProfile(null); setProfileLoadIssue(''); setProducts([]); setVariants([]); setMedia([]); setSelectedProductId('');
     }
-    if (adminRow) {
-      const [{ data: pending }, { data: memberships }, { data: profiles }, { data: stats }, { data: members }, { data: inbox }, { data: pendingProducts }] = await Promise.all([
-        supabase.from('creator_applications').select('id,user_id,display_name,requested_handle,about,portfolio_url,status,submitted_at').eq('status', 'pending').order('submitted_at', { ascending: true }),
-        supabase.from('creator_memberships').select('user_id,status,approved_at').order('approved_at', { ascending: false }),
-        supabase.from('creator_profiles').select('user_id,slug,display_name'),
-        supabase.rpc('admin_platform_statistics'),
-        supabase.rpc('admin_list_members', { p_query: null, p_limit: 50, p_offset: 0 }),
-        supabase.from('user_notifications').select('id,event_type,title,body,created_at,read_at').order('created_at', { ascending: false }).limit(8),
-        supabase.from('products').select('id,creator_id,name,slug,description,product_type,currency,base_price_minor,created_at').eq('status', 'pending_review').order('created_at', { ascending: true }),
-      ]);
-      setApplications((pending as Application[] | null) ?? []);
-      setReviewProducts((pendingProducts as ReviewProduct[] | null) ?? []);
-      const profileByUser = new Map((profiles ?? []).map(row => [row.user_id, row]));
-      setCreators((memberships ?? []).flatMap(row => {
-        const creator = profileByUser.get(row.user_id);
-        return creator ? [{ user_id: row.user_id, slug: creator.slug, display_name: creator.display_name, status: row.status as 'active' | 'suspended', approved_at: row.approved_at }] : [];
-      }));
-      const totals = (stats ?? {}) as Record<string, number>;
-      setAdminStats({
-        members: totals.members_total ?? 0,
-        pending: totals.applications_pending ?? 0,
-        active: totals.creators_active ?? 0,
-        suspended: totals.creators_suspended ?? 0,
-        products: totals.products_total ?? 0,
-        draft: totals.products_draft ?? 0,
-        review: totals.products_pending_review ?? 0,
-        published: totals.products_published ?? 0,
-      });
-      setAdminMembers((members as AdminMember[] | null) ?? []);
-      setNotifications((inbox as UserNotification[] | null) ?? []);
+    if (adminRow === true) {
+      const { data: workspace, error: workspaceError } = await supabase.rpc('kp_admin_creator_workspace');
+      if (workspaceError) {
+        setMessage(`Admin workspace could not load: ${workspaceError.message}`);
+        setApplications([]); setReviewProducts([]); setCreators([]); setAdminMembers([]); setNotifications([]);
+      } else {
+        setApplications((workspace?.applications ?? []) as Application[]);
+        setReviewProducts((workspace?.products ?? []) as ReviewProduct[]);
+        setCreators((workspace?.creators ?? []) as CreatorSummary[]);
+        const totals = (workspace?.stats ?? {}) as Record<string, number>;
+        setAdminStats({
+          members: totals.members_total ?? 0,
+          pending: totals.applications_pending ?? 0,
+          active: totals.creators_active ?? 0,
+          suspended: totals.creators_suspended ?? 0,
+          products: totals.products_total ?? 0,
+          draft: totals.products_draft ?? 0,
+          review: totals.products_pending_review ?? 0,
+          published: totals.products_published ?? 0,
+        });
+        // Member-directory and inbox integrations remain disabled until their hosted KP data contracts are reconciled.
+        setAdminMembers([]);
+        setNotifications([]);
+      }
     } else {
       setApplications([]); setReviewProducts([]); setCreators([]); setAdminMembers([]); setNotifications([]);
     }
