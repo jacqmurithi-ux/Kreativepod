@@ -339,15 +339,15 @@ create policy kp_marketplace_product_media_delete
 create or replace function public.kp_creator_product_media_set_primary(p_media_id uuid)
 returns jsonb language plpgsql security definer set search_path=''
 as $$
-declare v_actor uuid:=auth.uid(); v_media public.kp_product_media%rowtype; v_product public.kp_products%rowtype;
+declare v_actor uuid:=auth.uid(); v_product_id uuid; v_media public.kp_product_media%rowtype; v_product public.kp_products%rowtype;
 begin
   if v_actor is null then raise exception 'authentication required' using errcode='28000'; end if;
   -- Lock order is product first, then media. This matches delete/update paths
   -- and avoids deadlocks between concurrent primary-image changes.
-  select m.product_id into v_media.product_id
+  select m.product_id into v_product_id
   from public.kp_product_media m where m.id=p_media_id;
   if not found then raise exception 'media not found' using errcode='P0002'; end if;
-  select * into v_product from public.kp_products where id=v_media.product_id for update;
+  select * into v_product from public.kp_products where id=v_product_id for update;
   if not found then raise exception 'product not found' using errcode='P0002'; end if;
   select * into v_media from public.kp_product_media where id=p_media_id for update;
   if not found or v_media.product_id <> v_product.id then raise exception 'media not found' using errcode='P0002'; end if;
@@ -367,10 +367,10 @@ declare v_actor uuid:=auth.uid(); v_media public.kp_product_media%rowtype; v_pro
 begin
   if v_actor is null then raise exception 'authentication required' using errcode='28000'; end if;
   -- Keep the same product-before-media lock order as set_primary.
-  select m.product_id into v_media.product_id
+  select m.product_id into v_product_id
   from public.kp_product_media m where m.id=p_media_id;
   if not found then raise exception 'media not found' using errcode='P0002'; end if;
-  select * into v_product from public.kp_products where id=v_media.product_id for update;
+  select * into v_product from public.kp_products where id=v_product_id for update;
   if not found then raise exception 'product not found' using errcode='P0002'; end if;
   select * into v_media from public.kp_product_media where id=p_media_id for update;
   if not found or v_media.product_id <> v_product.id then raise exception 'media not found' using errcode='P0002'; end if;
