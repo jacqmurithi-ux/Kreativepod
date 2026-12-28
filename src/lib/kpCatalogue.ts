@@ -21,7 +21,7 @@ export type LiveProduct = {
 };
 
 type KpCategoryRow = { id: string; name: string; slug: string };
-type KpCreatorRow = { id: string; slug: string; display_name: string; bio: string | null };
+type KpCreatorRow = { id: string; slug: string; display_name: string; bio: string | null; avatar_path: string | null; cover_path: string | null };
 type KpProductRow = {
   id: string;
   creator_id: string;
@@ -50,8 +50,8 @@ export function mapKpCreators(rows: KpCreatorRow[]): LiveCreator[] {
     slug: row.slug,
     display_name: row.display_name,
     bio: row.bio ?? '',
-    avatar_path: null,
-    cover_path: null,
+    avatar_path: row.avatar_path,
+    cover_path: row.cover_path,
   }));
 }
 
