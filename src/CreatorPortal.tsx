@@ -6,13 +6,14 @@ type Application = {
   id: string; user_id: string; display_name: string; requested_handle: string;
   about: string; portfolio_url: string | null; status: string; submitted_at: string;
 };
-type CreatorProfile = { creator_id: string; user_id: string; slug: string; display_name: string; bio: string | null; avatar_path: string | null; cover_path: string | null };
+type CreatorProfile = { user_id: string; slug: string; display_name: string; bio: string; avatar_path: string | null; cover_path?: string | null };
 type Product = {
   id: string; slug: string; name: string; description: string; product_type: 'physical' | 'digital';
   status: string; currency: string; base_price_minor: number; created_at: string;
 };
 type ProductVariant = { id: string; product_id: string; sku: string | null; name: string; price_minor: number; quantity_on_hand: number; quantity_reserved: number };
 type ProductMedia = { id: string; product_id: string; storage_path: string; alt_text: string; sort_order: number; is_primary: boolean; signed_url: string };
+const MEDIA_BUCKET = 'kp-product-media';
 type CreatorSummary = { user_id: string; slug: string; display_name: string; status: 'active' | 'suspended'; approved_at: string };
 type AdminStats = { members: number; pending: number; active: number; suspended: number; products: number; draft: number; review: number; published: number };
 type AdminMember = { user_id: string; email: string | null; display_name: string; joined_at: string; creator_status: string | null; creator_slug: string | null; latest_application_status: string | null };
@@ -23,6 +24,7 @@ export default function CreatorPortal() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [profileLoadIssue, setProfileLoadIssue] = useState('');
+  const [userId, setUserId] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
   const [membership, setMembership] = useState('');
   const [application, setApplication] = useState<Application | null>(null);
@@ -41,6 +43,7 @@ export default function CreatorPortal() {
   const [productName, setProductName] = useState('');
   const [productSlug, setProductSlug] = useState('');
   const [productDescription, setProductDescription] = useState('');
+  const [productType, setProductType] = useState<'physical' | 'digital'>('physical');
   const [price, setPrice] = useState('');
   const [variants, setVariants] = useState<ProductVariant[]>([]);
   const [media, setMedia] = useState<ProductMedia[]>([]);
@@ -48,6 +51,7 @@ export default function CreatorPortal() {
   const [editName, setEditName] = useState('');
   const [editSlug, setEditSlug] = useState('');
   const [editDescription, setEditDescription] = useState('');
+  const [editType, setEditType] = useState<'physical' | 'digital'>('physical');
   const [editPrice, setEditPrice] = useState('');
   const [variantName, setVariantName] = useState('');
   const [variantSku, setVariantSku] = useState('');
@@ -62,74 +66,47 @@ export default function CreatorPortal() {
     const { data: auth } = await supabase.auth.getUser();
     const user = auth.user;
     if (!user) { setLoading(false); setMessage('Sign in to open your workspace.'); return; }
+    setUserId(user.id);
     const [{ data: adminRow }, { data: member }, { data: ownApplication }] = await Promise.all([
-      supabase.rpc('kp_is_marketplace_admin'),
-      supabase.from('kp_creator_members').select('creator_id,status').eq('user_id', user.id).eq('status', 'active').maybeSingle(),
-      supabase.from('kp_creator_applications').select('id,applicant_user_id,display_name,business_name,category,bio,public_link,location_label,status,reviewer_user_id,reviewed_at,created_at').eq('applicant_user_id', user.id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
+      supabase.from('platform_admins').select('user_id').eq('user_id', user.id).maybeSingle(),
+      supabase.from('creator_memberships').select('status').eq('user_id', user.id).maybeSingle(),
+      supabase.from('creator_applications').select('id,user_id,display_name,requested_handle,about,portfolio_url,status,submitted_at').eq('user_id', user.id).order('submitted_at', { ascending: false }).limit(1).maybeSingle(),
     ]);
-    setIsAdmin(adminRow === true);
+    setIsAdmin(Boolean(adminRow));
     setMembership(member?.status ?? '');
-    setApplication(ownApplication ? {
-      id: ownApplication.id, user_id: ownApplication.applicant_user_id,
-      display_name: ownApplication.display_name, requested_handle: '',
-      about: ownApplication.bio, portfolio_url: ownApplication.public_link,
-      status: ownApplication.status, submitted_at: ownApplication.created_at,
-    } : null);
+    setApplication((ownApplication as Application | null) ?? null);
     if (member?.status === 'active') {
-      const creatorId = member?.creator_id;
       const [{ data: creatorProfile, error: creatorProfileError }, { data: creatorProducts, error: creatorProductsError }] = await Promise.all([
-        creatorId
-          ? supabase.from('kp_creators').select('id,slug,display_name,bio,avatar_path,cover_path').eq('id', creatorId).maybeSingle()
-          : Promise.resolve({ data: null, error: new Error('Active creator membership has no creator_id.') }),
-        creatorId
-          ? supabase.from('kp_products').select('id,creator_id,category_id,title,slug,description,price_kes,status,condition,created_at').eq('creator_id', creatorId).order('created_at', { ascending: false })
-          : Promise.resolve({ data: [], error: null }),
+        supabase.from('creator_profiles').select('user_id,slug,display_name,bio,avatar_path,cover_path').eq('user_id', user.id).maybeSingle(),
+        supabase.from('products').select('id,slug,name,description,product_type,status,currency,base_price_minor,created_at').eq('creator_id', user.id).order('created_at', { ascending: false }),
       ]);
-      const p = creatorProfile ? {
-        creator_id: creatorProfile.id, user_id: user.id, slug: creatorProfile.slug,
-        display_name: creatorProfile.display_name, bio: creatorProfile.bio ?? '',
-        avatar_path: creatorProfile.avatar_path ?? null, cover_path: creatorProfile.cover_path ?? null,
-      } as CreatorProfile : null;
+      const p = (creatorProfile as CreatorProfile | null) ?? null;
       setProfile(p);
       setProfileLoadIssue(creatorProfileError?.message ?? (!p ? 'Your active creator membership has no readable creator profile. Please contact marketplace support; your access has not been changed.' : ''));
       if (creatorProductsError) setMessage(`Your profile loaded, but products could not be loaded: ${creatorProductsError.message}`);
-      const productRows = ((creatorProducts as Array<{id:string;slug:string;title:string;description:string;status:string;price_kes:number;created_at:string}> | null) ?? []).map(row => ({
-        id: row.id, slug: row.slug, name: row.title, description: row.description,
-        product_type: 'physical' as const, status: row.status, currency: 'KES',
-        base_price_minor: row.price_kes * 100, created_at: row.created_at,
-      }));
+      const productRows = (creatorProducts as Product[] | null) ?? [];
       setProducts(productRows);
       if (productRows.length) {
         const ids = productRows.map(row => row.id);
         setSelectedProductId(current => ids.includes(current) ? current : ids[0]);
         const [{ data: variantRows }, { data: mediaRows }] = await Promise.all([
-          supabase.from('kp_product_variants').select('id,product_id,creator_id,sku,size_label,color_label,attributes,price_override_kes').in('product_id', ids),
-          supabase.from('kp_product_media').select('id,product_id,storage_path,alt_text,sort_order,is_primary').in('product_id', ids).order('sort_order'),
+          supabase.from('product_variants').select('id,product_id,sku,name,price_minor').in('product_id', ids),
+          supabase.from('product_media').select('id,product_id,storage_path,alt_text,sort_order,is_primary').in('product_id', ids).order('sort_order'),
         ]);
         const rawVariants = variantRows ?? [];
         const variantIds = rawVariants.map(row => row.id);
         const { data: stocks } = variantIds.length
-          ? await supabase.from('kp_variant_inventory').select('variant_id,quantity_on_hand,quantity_reserved').in('variant_id', variantIds)
+          ? await supabase.from('inventory').select('variant_id,quantity_on_hand,quantity_reserved').in('variant_id', variantIds)
           : { data: [] };
         const stockMap = new Map((stocks ?? []).map(row => [row.variant_id, row]));
-        const productPriceById = new Map(productRows.map(row => [row.id, row.base_price_minor]));
         const fullVariants = rawVariants.map(row => {
           const stock = stockMap.get(row.id);
-          const labels = [row.size_label, row.color_label].filter(Boolean);
-          return {
-            id: row.id, product_id: row.product_id, sku: row.sku,
-            name: labels.length ? labels.join(' / ') : 'Default variant',
-            price_minor: row.price_override_kes == null
-              ? (productPriceById.get(row.product_id) ?? 0)
-              : Number(row.price_override_kes) * 100,
-            quantity_on_hand: stock?.quantity_on_hand ?? 0,
-            quantity_reserved: stock?.quantity_reserved ?? 0,
-          };
+          return { ...row, quantity_on_hand: stock?.quantity_on_hand ?? 0, quantity_reserved: stock?.quantity_reserved ?? 0 };
         }) as ProductVariant[];
         setVariants(fullVariants);
         setStockDrafts(Object.fromEntries(fullVariants.map(row => [row.id, String(row.quantity_on_hand)])));
         const signed = await Promise.all((mediaRows ?? []).map(async row => {
-          const { data } = await supabase!.storage.from('kp-marketplace-product-media').createSignedUrl(row.storage_path, 900);
+          const { data } = await supabase!.storage.from(MEDIA_BUCKET).createSignedUrl(row.storage_path, 3600);
           return { ...row, signed_url: data?.signedUrl ?? '' };
         }));
         setMedia(signed as ProductMedia[]);
@@ -139,30 +116,36 @@ export default function CreatorPortal() {
     } else {
       setProfile(null); setProfileLoadIssue(''); setProducts([]); setVariants([]); setMedia([]); setSelectedProductId('');
     }
-    if (adminRow === true) {
-      const { data: workspace, error: workspaceError } = await supabase.rpc('kp_admin_creator_workspace');
-      if (workspaceError) {
-        setMessage(`Admin workspace could not load: ${workspaceError.message}`);
-        setApplications([]); setReviewProducts([]); setCreators([]); setAdminMembers([]); setNotifications([]);
-      } else {
-        setApplications((workspace?.applications ?? []) as Application[]);
-        setReviewProducts((workspace?.products ?? []) as ReviewProduct[]);
-        setCreators((workspace?.creators ?? []) as CreatorSummary[]);
-        const totals = (workspace?.stats ?? {}) as Record<string, number>;
-        setAdminStats({
-          members: totals.members_total ?? 0,
-          pending: totals.applications_pending ?? 0,
-          active: totals.creators_active ?? 0,
-          suspended: totals.creators_suspended ?? 0,
-          products: totals.products_total ?? 0,
-          draft: totals.products_draft ?? 0,
-          review: totals.products_pending_review ?? 0,
-          published: totals.products_published ?? 0,
-        });
-        // Member-directory and inbox integrations remain disabled until their hosted KP data contracts are reconciled.
-        setAdminMembers([]);
-        setNotifications([]);
-      }
+    if (adminRow) {
+      const [{ data: pending }, { data: memberships }, { data: profiles }, { data: stats }, { data: members }, { data: inbox }, { data: pendingProducts }] = await Promise.all([
+        supabase.from('creator_applications').select('id,user_id,display_name,requested_handle,about,portfolio_url,status,submitted_at').eq('status', 'pending').order('submitted_at', { ascending: true }),
+        supabase.from('creator_memberships').select('user_id,status,approved_at').order('approved_at', { ascending: false }),
+        supabase.from('creator_profiles').select('user_id,slug,display_name'),
+        supabase.rpc('admin_platform_statistics'),
+        supabase.rpc('admin_list_members', { p_query: null, p_limit: 50, p_offset: 0 }),
+        supabase.from('user_notifications').select('id,event_type,title,body,created_at,read_at').order('created_at', { ascending: false }).limit(8),
+        supabase.from('products').select('id,creator_id,name,slug,description,product_type,currency,base_price_minor,created_at').eq('status', 'pending_review').order('created_at', { ascending: true }),
+      ]);
+      setApplications((pending as Application[] | null) ?? []);
+      setReviewProducts((pendingProducts as ReviewProduct[] | null) ?? []);
+      const profileByUser = new Map((profiles ?? []).map(row => [row.user_id, row]));
+      setCreators((memberships ?? []).flatMap(row => {
+        const creator = profileByUser.get(row.user_id);
+        return creator ? [{ user_id: row.user_id, slug: creator.slug, display_name: creator.display_name, status: row.status as 'active' | 'suspended', approved_at: row.approved_at }] : [];
+      }));
+      const totals = (stats ?? {}) as Record<string, number>;
+      setAdminStats({
+        members: totals.members_total ?? 0,
+        pending: totals.applications_pending ?? 0,
+        active: totals.creators_active ?? 0,
+        suspended: totals.creators_suspended ?? 0,
+        products: totals.products_total ?? 0,
+        draft: totals.products_draft ?? 0,
+        review: totals.products_pending_review ?? 0,
+        published: totals.products_published ?? 0,
+      });
+      setAdminMembers((members as AdminMember[] | null) ?? []);
+      setNotifications((inbox as UserNotification[] | null) ?? []);
     } else {
       setApplications([]); setReviewProducts([]); setCreators([]); setAdminMembers([]); setNotifications([]);
     }
@@ -189,51 +172,52 @@ export default function CreatorPortal() {
 
   async function createProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!supabase) return;
-    const amount = Number(price);
-    if (!Number.isSafeInteger(amount) || amount < 0) { setMessage('Enter a whole-shilling KES price.'); return; }
-    setMessage('Creating unpublished draft…');
-    const { data, error } = await supabase.rpc('kp_creator_product_create', {
-      p_title: productName.trim(), p_slug: productSlug.trim().toLowerCase(),
-      p_description: productDescription.trim(), p_price_kes: amount, p_category_id: null,
-    });
-    if (error || !data?.product_id) { setMessage(error?.message ?? 'Could not create product draft.'); return; }
-    setMessage('Draft product and default variant created. Stock starts at zero; publication requires review.');
+    if (!supabase || !userId) return;
+    const minor = Math.round(Number(price) * 100);
+    if (!Number.isFinite(minor) || minor < 0) { setMessage('Enter a valid non-negative price.'); return; }
+    setMessage('Creating draft…');
+    const { data: created, error } = await supabase.from('products').insert({
+      creator_id: userId, slug: productSlug.trim().toLowerCase(), name: productName.trim(),
+      description: productDescription.trim(), product_type: productType, currency: 'KES', base_price_minor: minor,
+    }).select('id').single();
+    if (error || !created) { setMessage(error?.message ?? 'Could not create product.'); return; }
+    const { data: variant, error: variantError } = await supabase.from('product_variants').insert({
+      product_id: created.id, name: 'Default', price_minor: minor, attributes: {},
+    }).select('id').single();
+    if (variantError || !variant) { setMessage(variantError?.message ?? 'Product created; default variant needs attention.'); await loadPortal(); return; }
+    const { error: stockError } = await supabase.from('inventory').insert({ variant_id: variant.id, quantity_on_hand: 0 });
+    setMessage(stockError ? stockError.message : 'Draft product created with a default variant and zero stock. It is not published.');
     setProductName(''); setProductSlug(''); setProductDescription(''); setPrice('');
     await loadPortal();
   }
 
   async function approve(app: Application) {
-    if (!supabase || !isAdmin) return;
-    const slug = (slugs[app.id] || '').trim().toLowerCase();
-    if (!slug) { setMessage('Enter a creator profile handle before approval.'); return; }
-    setMessage('Submitting guarded creator approval…');
-    const { error } = await supabase.rpc('kp_admin_review_creator_application', {
-      p_application_id: app.id, p_decision: 'approved', p_creator_slug: slug, p_reviewer_note: null,
-    });
-    setMessage(error ? error.message : `Approved ${app.display_name}; creator membership and profile were created.`);
+    if (!supabase) return;
+    const slug = (slugs[app.id] || app.requested_handle).trim().toLowerCase();
+    setMessage('Submitting guarded approval…');
+    const { error } = await supabase.rpc('approve_creator_application', { application_id: app.id, creator_slug: slug });
+    setMessage(error ? error.message : `Approved ${app.display_name}. The creator membership and marketplace profile were created.`);
     if (!error) await loadPortal();
   }
 
   async function reject(app: Application) {
-    if (!supabase || !isAdmin) return;
+    if (!supabase) return;
     const reason = (reviewReasons[app.id] || '').trim();
     if (reason.length < 5) { setMessage('Enter a review reason of at least 5 characters before rejecting.'); return; }
-    const { error } = await supabase.rpc('kp_admin_review_creator_application', {
-      p_application_id: app.id, p_decision: 'rejected', p_creator_slug: null, p_reviewer_note: reason,
-    });
-    setMessage(error ? error.message : `Rejected ${app.display_name}; review note recorded.`);
+    setMessage('Submitting guarded rejection…');
+    const { error } = await supabase.rpc('reject_creator_application', { application_id: app.id, reason });
+    setMessage(error ? error.message : `Rejected ${app.display_name}. The review reason was recorded.`);
     if (!error) await loadPortal();
   }
 
   async function submitProduct(product: Product) {
     if (!supabase) return;
-    const { count, error: mediaError } = await supabase.from('kp_product_media')
-      .select('id', { count: 'exact', head: true }).eq('product_id', product.id);
+    const { count, error: mediaError } = await supabase.from('product_media').select('id', { count: 'exact', head: true }).eq('product_id', product.id);
     if (mediaError) { setMessage(mediaError.message); return; }
-    if (!count) { setMessage('Add at least one private product image before submitting for review.'); return; }
-    const { error } = await supabase.rpc('kp_creator_submit_product', { p_product_id: product.id });
-    setMessage(error ? error.message : 'Product submitted for guarded review. It remains unpublished.');
+    if (!count) { setMessage('Add at least one product photo before submitting this product for review.'); return; }
+    setMessage('Submitting product for review…');
+    const { error } = await supabase.rpc('submit_product_for_review', { p_product_id: product.id });
+    setMessage(error ? error.message : 'Product submitted. It is now locked while the platform team reviews it.');
     if (!error) await loadPortal();
   }
 
@@ -257,14 +241,27 @@ export default function CreatorPortal() {
   async function decideProduct(product: ReviewProduct, approveProduct: boolean) {
     if (!supabase || !isAdmin) return;
     const reason = (productReviewReasons[product.id] ?? '').trim();
-    if (!approveProduct && reason.length < 5) { setMessage('Enter a rejection reason of at least 5 characters.'); return; }
-    const { error } = await supabase.rpc('kp_admin_review_product', {
-      p_product_id: product.id, p_decision: approveProduct ? 'published' : 'rejected',
-      p_note: approveProduct ? null : reason,
+    if (!approveProduct && reason.length < 5) {
+      setMessage('Enter a rejection reason of at least 5 characters.');
+      return;
+    }
+    setMessage(approveProduct ? 'Approving product, then publishing its approved photo…' : 'Rejecting product…');
+    const { error } = await supabase.rpc('admin_review_product', {
+      p_product_id: product.id, approve: approveProduct, reason: approveProduct ? null : reason,
     });
-    setMessage(error ? error.message : approveProduct
-      ? `Published ${product.name}. Its media remains private pending a separate public-media publication workflow.`
-      : `Rejected ${product.name}; feedback recorded.`);
+    if (error) {
+      setMessage(error.message);
+    } else if (approveProduct) {
+      try {
+        const copied = await publishProductImages([product.id]);
+        setMessage(`Approved ${product.name}. ${copied} product photo(s) are publicly available; publication was audited. Checkout remains disabled.`);
+      } catch (publicationError) {
+        const detail = publicationError instanceof Error ? publicationError.message : 'Unknown publication error';
+        setMessage(`Product approved, but public photo publication needs retry: ${detail}. Use “Prepare existing product photos” to retry safely.`);
+      }
+    } else {
+      setMessage(`Rejected ${product.name}. The creator has received your feedback.`);
+    }
     if (!error) await loadPortal();
   }
 
@@ -303,80 +300,81 @@ export default function CreatorPortal() {
   const selectedProduct = products.find(row => row.id === selectedProductId) ?? null;
   const selectedVariants = variants.filter(row => row.product_id === selectedProductId);
   const selectedMedia = media.filter(row => row.product_id === selectedProductId);
-  const editable = Boolean(selectedProduct && ['draft', 'rejected'].includes(selectedProduct.status));
+  const editable = Boolean(selectedProduct && ['draft', 'rejected', 'published'].includes(selectedProduct.status));
   const mediaEditable = Boolean(selectedProduct && ['draft', 'rejected'].includes(selectedProduct.status));
 
   useEffect(() => {
     if (!selectedProduct) return;
     setEditName(selectedProduct.name); setEditSlug(selectedProduct.slug);
-    setEditDescription(selectedProduct.description);
+    setEditDescription(selectedProduct.description); setEditType(selectedProduct.product_type);
     setEditPrice((selectedProduct.base_price_minor / 100).toFixed(2));
   }, [selectedProductId]);
 
   async function saveProduct(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !selectedProduct) return;
-    const amount = Number(editPrice);
-    if (!Number.isSafeInteger(amount) || amount < 0) { setMessage('Enter a whole-shilling KES price.'); return; }
-    const { error } = await supabase.rpc('kp_creator_product_update', {
-      p_product_id: selectedProduct.id, p_title: editName.trim(),
-      p_slug: editSlug.trim().toLowerCase(), p_description: editDescription.trim(),
-      p_price_kes: amount, p_category_id: null,
-    });
-    setMessage(error ? error.message : 'Draft product updated. Published products are not editable through this operation.');
+    const amount = Math.round(Number(editPrice) * 100);
+    if (!Number.isSafeInteger(amount) || amount < 0) { setMessage('Enter a valid price.'); return; }
+    const { error } = await supabase.from('products').update({
+      name: editName.trim(), slug: editSlug.trim().toLowerCase(), description: editDescription.trim(),
+      product_type: editType, base_price_minor: amount,
+    }).eq('id', selectedProduct.id);
+    setMessage(error ? error.message : selectedProduct.status === 'published' ? 'Published product updated. Changes are live immediately.' : 'Product draft updated. New product publication still requires review.');
     if (!error) await loadPortal();
   }
 
   async function addVariant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !selectedProduct) return;
-    const amount = Number(variantPrice);
-    if (!variantName.trim() || !Number.isSafeInteger(amount) || amount < 0) {
-      setMessage('Enter a variant label and a whole-shilling KES price.'); return;
-    }
-    const { error } = await supabase.rpc('kp_creator_variant_create', {
-      p_product_id: selectedProduct.id, p_sku: variantSku.trim() || null,
-      p_size_label: variantName.trim(), p_color_label: null, p_attributes: {},
-      p_price_override_kes: amount,
-    });
-    setMessage(error ? error.message : 'Variant created with zero stock.');
-    if (!error) { setVariantName(''); setVariantSku(''); setVariantPrice(''); await loadPortal(); }
+    const amount = Math.round(Number(variantPrice) * 100);
+    if (!variantName.trim() || !Number.isSafeInteger(amount) || amount < 0) { setMessage('Enter a valid variant and price.'); return; }
+    const { data: variant, error } = await supabase.from('product_variants').insert({
+      product_id: selectedProduct.id, name: variantName.trim(), sku: variantSku.trim() || null, price_minor: amount, attributes: {},
+    }).select('id').single();
+    if (error || !variant) { setMessage(error?.message ?? 'Variant could not be added.'); return; }
+    const { error: stockError } = await supabase.from('inventory').insert({ variant_id: variant.id, quantity_on_hand: 0 });
+    setMessage(stockError ? stockError.message : 'Variant added with zero stock.');
+    setVariantName(''); setVariantSku(''); setVariantPrice(''); await loadPortal();
   }
 
   async function saveVariant(variant: ProductVariant) {
     if (!supabase) return;
-    const name = window.prompt('Variant label (size)', variant.name);
+    const name = window.prompt('Variant name', variant.name);
     if (name === null) return;
     const sku = window.prompt('SKU (leave blank for none)', variant.sku ?? '');
     if (sku === null) return;
-    const priceText = window.prompt('Variant price in whole KES (0 to inherit product price)', String(Math.round(variant.price_minor / 100)));
+    const priceText = window.prompt('Variant price in KES', (variant.price_minor / 100).toFixed(2));
     if (priceText === null) return;
-    const amount = Number(priceText);
-    if (!name.trim() || !Number.isSafeInteger(amount) || amount < 0) { setMessage('Invalid variant label or whole-shilling price.'); return; }
-    const { error } = await supabase.rpc('kp_creator_variant_update', {
-      p_variant_id: variant.id, p_sku: sku.trim() || null, p_size_label: name.trim(),
-      p_color_label: null, p_attributes: {}, p_price_override_kes: amount === 0 ? null : amount,
-    });
-    setMessage(error ? error.message : 'Variant saved.');
-    if (!error) await loadPortal();
+    const amount = Math.round(Number(priceText) * 100);
+    if (!name.trim() || !Number.isSafeInteger(amount) || amount < 0) { setMessage('Invalid variant name or price.'); return; }
+    const { error } = await supabase.from('product_variants').update({ name: name.trim(), sku: sku.trim() || null, price_minor: amount }).eq('id', variant.id);
+    setMessage(error ? error.message : 'Variant saved.'); if (!error) await loadPortal();
   }
 
   async function saveStock(variant: ProductVariant) {
     if (!supabase) return;
     const quantity = Number(stockDrafts[variant.id]);
-    if (!Number.isSafeInteger(quantity) || quantity < variant.quantity_reserved) {
-      setMessage(`Stock must be a whole number and at least ${variant.quantity_reserved} reserved units.`); return;
+    if (!Number.isSafeInteger(quantity) || quantity < variant.quantity_reserved) { setMessage(`Stock must be a whole number and at least ${variant.quantity_reserved} reserved units.`); return; }
+    const { data: updated, error } = await supabase.from('inventory')
+      .update({ quantity_on_hand: quantity })
+      .eq('variant_id', variant.id)
+      .select('variant_id')
+      .maybeSingle();
+    if (error) {
+      setMessage(error.message);
+      return;
     }
-    const { error } = await supabase.rpc('kp_creator_inventory_set', {
-      p_variant_id: variant.id, p_quantity: quantity, p_reason: 'Creator stock adjustment',
-    });
-    setMessage(error ? error.message : 'On-hand stock updated. Reserved stock remains protected; adjustment audited.');
-    if (!error) await loadPortal();
+    if (!updated) {
+      setMessage('Stock record was not found. Refresh the workspace and try again.');
+      return;
+    }
+    setMessage('On-hand stock updated. Reserved quantities remain server-controlled.');
+    await loadPortal();
   }
 
   async function uploadMedia(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!supabase || !selectedProduct || !profile) return;
+    if (!supabase || !selectedProduct || !userId) return;
     const form = event.currentTarget;
     const input = form.elements.namedItem('product-image') as HTMLInputElement | null;
     const file = input?.files?.[0];
@@ -384,48 +382,34 @@ export default function CreatorPortal() {
     const allowed = ['image/jpeg', 'image/png', 'image/webp', 'image/avif'];
     if (!allowed.includes(file.type) || file.size > 5 * 1024 * 1024) { setMessage('Use JPEG, PNG, WebP or AVIF up to 5 MB.'); return; }
     const ext = file.type === 'image/jpeg' ? 'jpg' : file.type.split('/')[1];
-    const storagePath = `${profile.creator_id}/${selectedProduct.id}/${crypto.randomUUID()}.${ext}`;
+    const path = `${userId}/${selectedProduct.id}/${crypto.randomUUID()}.${ext}`;
     setMediaBusy(true);
-    const { data: registered, error: registerError } = await supabase.rpc('kp_creator_product_media_register', {
-      p_product_id: selectedProduct.id, p_storage_path: storagePath,
-      p_alt_text: mediaAlt.trim(), p_sort_order: selectedMedia.length,
+    const { error: uploadError } = await supabase.storage.from(MEDIA_BUCKET).upload(path, file, { contentType: file.type });
+    if (uploadError) { setMediaBusy(false); setMessage(uploadError.message); return; }
+    const { error } = await supabase.from('product_media').insert({
+      product_id: selectedProduct.id, storage_path: path, alt_text: mediaAlt.trim(),
+      sort_order: selectedMedia.length, is_primary: selectedMedia.length === 0,
     });
-    if (registerError || !registered?.media_id) {
-      setMediaBusy(false); setMessage(registerError?.message ?? 'Could not register private media metadata.'); return;
-    }
-    const { error: uploadError } = await supabase.storage.from('kp-marketplace-product-media')
-      .upload(storagePath, file, { contentType: file.type, upsert: false });
-    if (uploadError) {
-      // Registration precedes upload so the Storage policy can verify product
-      // ownership. Remove that reservation if the binary upload fails.
-      const { error: cleanupError } = await supabase.rpc('kp_creator_product_media_delete', {
-        p_media_id: registered.media_id,
-      });
-      setMediaBusy(false);
-      setMessage(cleanupError
-        ? `Image upload failed: ${uploadError.message}. Metadata cleanup also failed: ${cleanupError.message}; contact support with this message.`
-        : `Image upload failed: ${uploadError.message}. The unused media record was cleaned up.`);
-      return;
-    }
-    setMediaBusy(false);
-    setMessage('Image uploaded to private marketplace storage. It is not publicly visible.');
-    setMediaAlt(''); if (input) input.value = ''; await loadPortal();
+    if (error) await supabase.storage.from(MEDIA_BUCKET).remove([path]);
+    setMediaBusy(false); setMessage(error ? error.message : 'Image uploaded to private product storage.');
+    if (!error) { setMediaAlt(''); if (input) input.value = ''; await loadPortal(); }
   }
 
   async function deleteMedia(item: ProductMedia) {
     if (!supabase) return;
-    const { error: storageError } = await supabase.storage.from('kp-marketplace-product-media').remove([item.storage_path]);
-    if (storageError) { setMessage(`Private image could not be deleted: ${storageError.message}`); return; }
-    const { error } = await supabase.rpc('kp_creator_product_media_delete', { p_media_id: item.id });
-    setMessage(error ? error.message : 'Private product image removed.');
-    if (!error) await loadPortal();
+    const { error } = await supabase.from('product_media').delete().eq('id', item.id);
+    if (error) { setMessage(error.message); return; }
+    const { error: storageError } = await supabase.storage.from(MEDIA_BUCKET).remove([item.storage_path]);
+    setMessage(storageError ? `Image record removed; storage cleanup needs retry: ${storageError.message}` : 'Product image removed.');
+    await loadPortal();
   }
 
   async function setPrimaryMedia(item: ProductMedia) {
     if (!supabase) return;
-    const { error } = await supabase.rpc('kp_creator_product_media_set_primary', { p_media_id: item.id });
-    setMessage(error ? error.message : 'Primary private product image updated.');
-    if (!error) await loadPortal();
+    const { error: clearError } = await supabase.from('product_media').update({ is_primary: false }).eq('product_id', item.product_id);
+    if (clearError) { setMessage(clearError.message); return; }
+    const { error } = await supabase.from('product_media').update({ is_primary: true }).eq('id', item.id);
+    setMessage(error ? error.message : 'Primary image updated.'); if (!error) await loadPortal();
   }
 
   async function signOut() {
@@ -510,7 +494,7 @@ export default function CreatorPortal() {
       <div className="portal-subheading"><div><p className="eyebrow">CREATOR STUDIO</p><h3>Manage your marketplace presence</h3></div><span className="review-status active">ACTIVE CREATOR</span></div>
       <div className="portal-two-col">
         <CreatorProfileEditor profile={profile} onSaved={() => { void loadPortal(); }} />
-        <form className="portal-form" onSubmit={createProduct}><h4>Create a product draft</h4><label>Product name<input value={productName} onChange={e => setProductName(e.target.value)} maxLength={160} required /></label><label>Product handle<input value={productSlug} onChange={e => setProductSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} pattern="[a-z0-9]+(-[a-z0-9]+)*" required /></label><label>Description<textarea rows={3} value={productDescription} onChange={e => setProductDescription(e.target.value)} maxLength={10000} /></label><div className="portal-inline-fields"><span className="portal-meta">Physical product</span><label>Price (KES)<input type="number" min="0" step="0.01" value={price} onChange={e => setPrice(e.target.value)} required /></label></div><button className="portal-primary" type="submit">Save draft product</button></form>
+        <form className="portal-form" onSubmit={createProduct}><h4>Create a product draft</h4><label>Product name<input value={productName} onChange={e => setProductName(e.target.value)} maxLength={160} required /></label><label>Product handle<input value={productSlug} onChange={e => setProductSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} pattern="[a-z0-9]+(-[a-z0-9]+)*" required /></label><label>Description<textarea rows={3} value={productDescription} onChange={e => setProductDescription(e.target.value)} maxLength={10000} /></label><div className="portal-inline-fields"><label>Type<select value={productType} onChange={e => setProductType(e.target.value as 'physical' | 'digital')}><option value="physical">Physical</option><option value="digital">Digital</option></select></label><label>Price (KES)<input type="number" min="0" step="0.01" value={price} onChange={e => setPrice(e.target.value)} required /></label></div><button className="portal-primary" type="submit">Save draft product</button></form>
       </div>
       <div className="portal-subheading product-list-heading"><div><p className="eyebrow">YOUR CATALOGUE</p><h3>Product management</h3></div><span className="portal-count">{products.length} total</span></div>
       {products.length === 0 ? <p className="portal-empty">Your product drafts will appear here.</p> : <div className="product-manager">
@@ -521,9 +505,9 @@ export default function CreatorPortal() {
             <label>Product name<input value={editName} onChange={e => setEditName(e.target.value)} maxLength={160} required /></label>
             <label>Handle<input value={editSlug} onChange={e => setEditSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} pattern="[a-z0-9]+(-[a-z0-9]+)*" required /></label>
             <label>Description<textarea rows={3} value={editDescription} onChange={e => setEditDescription(e.target.value)} maxLength={10000} /></label>
-            <div className="portal-inline-fields"><span className="portal-meta">Physical product</span><label>Base price (KES)<input type="number" min="0" step="0.01" value={editPrice} onChange={e => setEditPrice(e.target.value)} required /></label></div>
+            <div className="portal-inline-fields"><label>Type<select value={editType} onChange={e => setEditType(e.target.value as 'physical' | 'digital')}><option value="physical">Physical</option><option value="digital">Digital</option></select></label><label>Base price (KES)<input type="number" min="0" step="0.01" value={editPrice} onChange={e => setEditPrice(e.target.value)} required /></label></div>
             <button className="portal-primary" type="submit">Save product changes</button>
-          </form> : <p className="portal-notice">This product is locked while it is awaiting review. Published products are locked. Submit a new draft or request a platform review for catalogue changes. New images remain subject to the protected media-publication process.</p>}
+          </form> : <p className="portal-notice">This product is locked while it is awaiting review. Published products can be edited by their owning active creator; changes take effect immediately. New images remain subject to the protected media-publication process.</p>}
           {selectedProduct && ['draft', 'rejected'].includes(selectedProduct.status) && <div className="product-subsection"><p className="portal-footnote">Ready for review? Add a primary image, confirm your variant and price, and submit the product to the platform team.</p><button className="portal-primary" type="button" onClick={() => void submitProduct(selectedProduct)}>Submit for review</button></div>}
           <div className="product-subsection"><div className="portal-subheading"><div><p className="eyebrow">OPTIONS & PRICING</p><h4>Variants</h4></div><span className="portal-count">{selectedVariants.length} variants</span></div>
             {selectedVariants.map(variant => <div className="variant-row" key={variant.id}><div><strong>{variant.name}</strong><small>{variant.sku || 'No SKU'} · KES {(variant.price_minor / 100).toFixed(2)}</small></div>{editable && <button className="portal-primary" type="button" onClick={() => void saveVariant(variant)}>Edit variant</button>}</div>)}
