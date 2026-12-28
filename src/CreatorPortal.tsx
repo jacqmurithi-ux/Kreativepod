@@ -68,8 +68,8 @@ export default function CreatorPortal() {
     if (!user) { setLoading(false); setMessage('Sign in to open your workspace.'); return; }
     setUserId(user.id);
     const [{ data: adminRow }, { data: member }, { data: ownApplication }] = await Promise.all([
+      supabase.from('platform_admins').select('user_id').eq('user_id', user.id).maybeSingle(),
       supabase.from('kp_creator_members').select('creator_id,status').eq('user_id', user.id).eq('status', 'active').maybeSingle(),
-      supabase.from('kp_creator_members').select('status').eq('user_id', user.id).maybeSingle(),
       supabase.from('kp_creator_applications').select('id,applicant_user_id,display_name,business_name,category,bio,public_link,location_label,status,reviewer_user_id,reviewed_at,created_at').eq('applicant_user_id', user.id).order('created_at', { ascending: false }).limit(1).maybeSingle(),
     ]);
     setIsAdmin(Boolean(adminRow));
