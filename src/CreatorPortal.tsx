@@ -5,7 +5,7 @@ type Creator = { id: string; slug: string; display_name: string; bio: string | n
 type Membership = { creator_id: string; membership_role: string; status: string };
 type Product = { id: string; creator_id: string; title: string; slug: string; description: string; price_kes: number; status: string; created_at: string };
 type Variant = { id: string; product_id: string; creator_id: string; sku: string | null; size_label: string | null; color_label: string | null; price_override_kes: number | null };
-type Category = { id: string; name: string; slug: string };
+type Category = { id: string; name: string; slug: string };\ntype Inventory = { variant_id: string; quantity_on_hand: number; quantity_reserved: number };
 
 export default function CreatorPortal() {
   const [loading, setLoading] = useState(true);
@@ -14,7 +14,7 @@ export default function CreatorPortal() {
   const [creator, setCreator] = useState<Creator | null>(null);
   const [membership, setMembership] = useState<Membership | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
-  const [variants, setVariants] = useState<Variant[]>([]);
+  const [variants, setVariants] = useState<Variant[]>([]);\n  const [inventory, setInventory] = useState<Inventory[]>([]);\n  const [deltas, setDeltas] = useState<Record<string,string>>({});\n  const [reasons, setReasons] = useState<Record<string,string>>({});
   const [categories, setCategories] = useState<Category[]>([]);
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
@@ -60,8 +60,8 @@ export default function CreatorPortal() {
           .select('id,product_id,creator_id,sku,size_label,color_label,price_override_kes')
           .in('product_id', ps.map(p => p.id));
         if (variantError) setMessage(variantError.message);
-        setVariants((variantRows ?? []) as Variant[]);
-      } else setVariants([]);
+        setVariants((variantRows ?? []) as Variant[]);\n        const ids = (variantRows ?? []).map((v: Variant) => v.id);\n        if (ids.length) {\n          const { data: stockRows, error: stockError } = await supabase.from('kp_variant_inventory').select('variant_id,quantity_on_hand,quantity_reserved').in('variant_id', ids);\n          if (stockError) setMessage(stockError.message);\n          setInventory((stockRows ?? []) as Inventory[]);\n        } else setInventory([]);
+      } else { setVariants([]); setInventory([]); }
     }
     setLoading(false);
   }, []);
@@ -103,7 +103,7 @@ export default function CreatorPortal() {
     await load();
   }
 
-  if (loading) return <section className="portal-section" aria-live="polite"><p className="eyebrow">CREATOR WORKSPACE</p><h2>Loading your workspace…</h2></section>;
+  async function submitForReview(productId: string) {\n    if (!supabase) return; setBusy(true);\n    const { error } = await supabase.rpc('kp_submit_product_for_review', { p_product_id: productId });\n    setBusy(false); if (error) { setMessage(error.message); return; }\n    setMessage('Product submitted for marketplace review.'); await load();\n  }\n\n  async function adjustStock(variantId: string) {\n    if (!supabase) return; const delta = Number(deltas[variantId]); const reason = (reasons[variantId] ?? '').trim();\n    if (!Number.isSafeInteger(delta) || delta === 0) { setMessage('Enter a non-zero whole-unit adjustment.'); return; }\n    if (reason.length < 4 || reason.length > 500) { setMessage('Enter a reason between 4 and 500 characters.'); return; }\n    setBusy(true); const { error } = await supabase.rpc('kp_adjust_variant_inventory', { p_variant_id: variantId, p_delta: delta, p_reason: reason });\n    setBusy(false); if (error) { setMessage(error.message); return; }\n    setDeltas(s => ({...s,[variantId]:''})); setReasons(s => ({...s,[variantId]:''}));\n    setMessage('Inventory adjustment recorded and audited.'); await load();\n  }\n\n  if (loading) return <section className="portal-section" aria-live="polite"><p className="eyebrow">CREATOR WORKSPACE</p><h2>Loading your workspace…</h2></section>;
   if (!userId) return <section className="portal-section"><p className="eyebrow">CREATOR WORKSPACE</p><h2>Sign in to continue</h2><p>{message}</p></section>;
 
   return <section className="portal-section" id="creator-workspace">
@@ -118,7 +118,7 @@ export default function CreatorPortal() {
         {products.length ? <div className="portal-product-list">{products.map(product => <article className="portal-product-row" key={product.id}>
           <div><strong>{product.title}</strong><p>/{product.slug} · KSh {product.price_kes.toLocaleString('en-KE')} · {product.status}</p>
             <small>{variants.filter(v => v.product_id === product.id).length} variants · {product.description}</small></div>
-          <button type="button" className="portal-quiet-button" onClick={() => setVariantProductId(product.id)}>Add variant</button>
+          <div><button type="button" className="portal-quiet-button" onClick={() => setVariantProductId(product.id)}>Add variant</button>{['draft','rejected'].includes(product.status) && <button type="button" className="portal-quiet-button" disabled={busy} onClick={() => void submitForReview(product.id)}>Submit for review</button>}</div>
         </article>)}</div> : <p>No products have been created in this creator workspace.</p>}
       </div>
       <div className="portal-card"><p className="eyebrow">CREATE DRAFT</p><h3>List a product</h3>
@@ -140,11 +140,16 @@ export default function CreatorPortal() {
           <button className="portal-primary" type="submit" disabled={busy || !variantProductId}>{busy ? 'Saving…' : 'Add variant'}</button>
         </form>
       </div>
-      <div className="portal-card"><p className="eyebrow">STOCK & REVIEW</p><h3>Guarded platform operations</h3>
-        <p>Inventory is read from <code>kp_variant_inventory</code> and is never edited directly by this client. Stock adjustments require the private, authenticated inventory RPC.</p>
-        <p>Product submission and admin review require the private guarded RPCs. They are not invoked from this client until the hosted Data API exposure and callable wrapper are verified.</p>
-        <p>Product photography is unavailable until a dedicated KREATIVE POD media table, bucket and policies are approved. Existing Timau shop buckets are not used.</p>
+      <div className="portal-card"><p className="eyebrow">INVENTORY CONTROLS</p><h3>Variant stock</h3>
+        {variants.map(v => { const stock = inventory.find(i => i.variant_id === v.id); return <article className="portal-product-row" key={v.id}>
+          <div><strong>{v.sku || v.size_label || v.color_label || 'Variant'}</strong><p>On hand: {stock?.quantity_on_hand ?? '—'} · Reserved: {stock?.quantity_reserved ?? '—'} · Available: {stock ? stock.quantity_on_hand-stock.quantity_reserved : '—'}</p></div>
+          <div className="portal-form"><label>Adjustment (+/-)<input type="number" step="1" value={deltas[v.id] ?? ''} onChange={e=>setDeltas(s=>({...s,[v.id]:e.target.value}))}/></label>
+          <label>Reason<input value={reasons[v.id] ?? ''} maxLength={500} onChange={e=>setReasons(s=>({...s,[v.id]:e.target.value}))}/></label>
+          <button className="portal-quiet-button" type="button" disabled={busy} onClick={()=>void adjustStock(v.id)}>Apply audited adjustment</button></div></article>; })}
+        <small>Stock changes use the existing guarded RPC with reserved-stock validation and audit logging.</small>
       </div>
+      <div className="portal-card"><p className="eyebrow">PROFILE & MEDIA</p><h3>Public creator details</h3>
+        <p>Profile identity is shown above. Editing and avatar, cover or product-media uploads remain disabled because no dedicated KREATIVE POD media bucket or product-media relation is verified. Timau shop storage is not accessed.</p></div>
     </> : <div className="portal-card"><h3>Creator access not active</h3><p>{message}</p></div>}
     {message && <p className="form-feedback" role="status">{message}</p>}
     <button type="button" className="portal-quiet-button" onClick={() => void load()}>Refresh workspace</button>
