@@ -3,8 +3,60 @@ export type HostedCreator = {
   slug: string;
   display_name: string;
   bio: string | null;
-  status: 'pending' | 'active' | 'suspended' | string;
+  status: string;
+  created_at: string;
+  updated_at: string;
 };
+
+export type CreatorPortalProfile = {
+  creatorId: string;
+  slug: string;
+  displayName: string;
+  bio: string;
+  status: string;
+};
+
+export type CreatorPortalApplication = {
+  id: string;
+  applicantUserId: string;
+  displayName: string;
+  businessName: string | null;
+  category: string;
+  bio: string;
+  publicLink: string | null;
+  locationLabel: string | null;
+  status: string;
+  reviewerUserId: string | null;
+  reviewedAt: string | null;
+  submittedAt: string;
+};
+
+export function mapHostedCreator(row: HostedCreator): CreatorPortalProfile {
+  return {
+    creatorId: row.id,
+    slug: row.slug,
+    displayName: row.display_name,
+    bio: row.bio ?? '',
+    status: row.status,
+  };
+}
+
+export function mapHostedCreatorApplication(row: HostedCreatorApplication): CreatorPortalApplication {
+  return {
+    id: row.id,
+    applicantUserId: row.applicant_user_id,
+    displayName: row.display_name,
+    businessName: row.business_name,
+    category: row.category,
+    bio: row.bio,
+    publicLink: row.public_link,
+    locationLabel: row.location_label,
+    status: row.status,
+    reviewerUserId: row.reviewer_user_id,
+    reviewedAt: row.reviewed_at,
+    submittedAt: row.created_at,
+  };
+}
 
 export type HostedCreatorMembership = {
   creator_id: string;
@@ -107,6 +159,7 @@ export function mapHostedCreatorProduct(row: HostedCreatorProduct): CreatorPorta
 export function mapHostedProductVariants(
   variants: HostedProductVariant[],
   inventory: HostedVariantInventory[],
+  productBasePriceKes: number | string,
 ): CreatorPortalVariant[] {
   const stockByVariant = new Map(inventory.map(row => [row.variant_id, row]));
   return variants.map(row => {
@@ -118,7 +171,7 @@ export function mapHostedProductVariants(
       productId: row.product_id,
       sku: row.sku,
       name: labels.length ? labels.join(' / ') : 'Default variant',
-      priceMinor: price == null ? 0 : kesToMinorUnits(price),
+      priceMinor: kesToMinorUnits(price ?? productBasePriceKes),
       quantityOnHand: stock?.quantity_on_hand ?? 0,
       quantityReserved: stock?.quantity_reserved ?? 0,
     };

@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   isCreatorOwner,
   kesToMinorUnits,
+  mapHostedCreator,
+  mapHostedCreatorApplication,
   mapHostedCreatorProduct,
   mapHostedProductVariants,
 } from './kpCreatorPortal';
@@ -12,6 +14,19 @@ describe('hosted creator portal adapters', () => {
     expect(kesToMinorUnits('0')).toBe(0);
     expect(() => kesToMinorUnits('12.50')).toThrow();
     expect(() => kesToMinorUnits('-1')).toThrow();
+  });
+
+  it('maps the actual hosted creator and application columns', () => {
+    expect(mapHostedCreator({
+      id: 'c1', slug: 'studio-one', display_name: 'Studio One', bio: null,
+      status: 'active', created_at: '2026-12-28T00:00:00Z', updated_at: '2026-12-28T00:00:00Z',
+    })).toEqual({ creatorId: 'c1', slug: 'studio-one', displayName: 'Studio One', bio: '', status: 'active' });
+    expect(mapHostedCreatorApplication({
+      id: 'a1', applicant_user_id: 'u1', display_name: 'Maker', business_name: null,
+      category: 'apparel', bio: 'Handmade', public_link: null, location_label: 'Meru',
+      status: 'submitted', reviewer_user_id: null, reviewed_at: null,
+      created_at: '2026-12-28T00:00:00Z',
+    }).submittedAt).toBe('2026-12-28T00:00:00Z');
   });
 
   it('maps hosted kp_products fields and keeps creator record ownership', () => {
@@ -33,7 +48,7 @@ describe('hosted creator portal adapters', () => {
       id: 'v1', product_id: 'p1', creator_id: 'creator-1', sku: 'TEE-M',
       size_label: 'M', color_label: 'Black', attributes: {},
       price_override_kes: 1000,
-    }], [{ variant_id: 'v1', quantity_on_hand: 8, quantity_reserved: 2 }]);
+    }], [{ variant_id: 'v1', quantity_on_hand: 8, quantity_reserved: 2 }], 950);
     expect(rows[0]).toMatchObject({
       id: 'v1', productId: 'p1', name: 'M / Black',
       priceMinor: 100000, quantityOnHand: 8, quantityReserved: 2,
