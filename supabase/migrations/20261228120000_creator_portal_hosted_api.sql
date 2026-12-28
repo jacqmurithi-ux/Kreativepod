@@ -1,0 +1,201 @@
+-- KREATIVE POD creator portal compatibility API for the existing hosted KP schema.
+-- This migration is additive. It does not alter the Timau Union FC shop.
+-- All writes remain authenticated, creator-scoped, audited, and unpublished by default.
+
+create table if not exists public.kp_product_media (
+  id uuid primary key default gen_random_uuid(),
+  product_id uuid not null references public.kp_products(id) on delete cascade,
+  creator_id uuid not null references public.kp_creators(id) on delete cascade,
+  storage_path text not null unique,
+  alt_text text not null default '',
+  sort_order integer not null default 0 check (sort_order >= 0),
+  is_primary boolean not null default false,
+  created_at timestamptz not null default now(),
+  constraint kp_product_media_product_order_uq unique(product_id, sort_order)
+);
+
+create index if not exists kp_product_media_product_idx
+  on public.kp_product_media(product_id, sort_order);
+
+alter table public.kp_product_media enable row level security;
+
+-- Read metadata only for the owning active creator or an active marketplace admin.
+create policy kp_product_media_read_creator_or_admin
+  on public.kp_product_media for select to authenticated
+  using (
+    private.kp_is_creator_member(creator_id)
+    or private.kp_is_marketplace_admin()
+  );
+
+grant select on public.kp_product_media to authenticated;
+
+insert into storage.buckets(id,name,public,file_size_limit,allowed_mime_types)
+values ('kp-marketplace-product-media','kp-marketplace-product-media',false,5242880,
+  array['image/jpeg','image/png','image/webp','image/avif'])
+on conflict(id) do update set
+  public=false,
+  file_size_limit=excluded.file_size_limit,
+  allowed_mime_types=excluded.allowed_mime_types;
+
+create policy kp_marketplace_product_media_read
+  on storage.objects for select to authenticated
+  using (
+    bucket_id='kp-marketplace-product-media'
+    and (
+      (select private.kp_is_marketplace_admin())
+      or exists (
+        select 1 from public.kp_product_media m
+        where m.storage_path=name
+          and private.kp_is_creator_member(m.creator_id)
+      )
+    )
+  );
+
+create policy kp_marketplace_product_media_upload
+  on storage.objects for insert to authenticated
+  with check (
+    bucket_id='kp-marketplace-product-media'
+    and exists (
+      select 1 from public.kp_product_media m
+      where m.storage_path=name
+        and private.kp_is_creator_member(m.creator_id)
+        and exists (
+          select 1 from public.kp_products p
+          where p.id=m.product_id and p.creator_id=m.creator_id
+            and p.status in ('draft','rejected')
+        )
+    )
+  );
+
+create or replace function public.kp_creator_product_create(
+  p_title text, p_slug text, p_description text, p_price_kes bigint, p_category_id uuid default null
+) returns jsonb
+language plpgsql security definer set search_path=''
+as $$
+declare v_actor uuid:=auth.uid(); v_creator_id uuid; v_product_id uuid;
+begin
+  if v_actor is null then raise exception 'authentication required' using errcode='28000'; end if;
+  if length(btrim(coalesce(p_title,''))) not between 1 and 160
+     or p_slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$'
+     or p_price_kes is null or p_price_kes<0
+     or length(coalesce(p_description,''))>10000 then
+    raise exception 'invalid product fields' using errcode='22023';
+  end if;
+  select m.creator_id into v_creator_id
+  from public.kp_creator_members m
+  where m.user_id=v_actor and m.status='active' and m.membership_role='owner'
+  order by m.created_at limit 1;
+  if v_creator_id is null then raise exception 'active creator owner membership required' using errcode='42501'; end if;
+  if p_category_id is not null and not exists(select 1 from public.kp_categories c where c.id=p_category_id and c.active) then
+    raise exception 'active category not found' using errcode='22023';
+  end if;
+  insert into public.kp_products(creator_id,category_id,title,slug,description,price_kes,status)
+  values(v_creator_id,p_category_id,btrim(p_title),p_slug,btrim(coalesce(p_description,'')),p_price_kes,'draft')
+  returning id into v_product_id;
+  insert into public.kp_product_variants(product_id,creator_id,attributes)
+  values(v_product_id,v_creator_id,'{}'::jsonb);
+  insert into private.kp_marketplace_audit(actor_user_id,action,entity_type,entity_id,details)
+  values(v_actor,'creator_product_created','product',v_product_id,jsonb_build_object('creator_id',v_creator_id,'status','draft'));
+  return jsonb_build_object('product_id',v_product_id,'status','draft');
+end $$;
+
+create or replace function public.kp_creator_product_update(
+  p_product_id uuid, p_title text, p_slug text, p_description text, p_price_kes bigint, p_category_id uuid default null
+) returns jsonb
+language plpgsql security definer set search_path=''
+as $$
+declare v_actor uuid:=auth.uid(); v_product public.kp_products%rowtype;
+begin
+  if v_actor is null then raise exception 'authentication required' using errcode='28000'; end if;
+  if length(btrim(coalesce(p_title,''))) not between 1 and 160
+     or p_slug !~ '^[a-z0-9]+(-[a-z0-9]+)*$'
+     or p_price_kes is null or p_price_kes<0
+     or length(coalesce(p_description,''))>10000 then
+    raise exception 'invalid product fields' using errcode='22023';
+  end if;
+  select * into v_product from public.kp_products where id=p_product_id for update;
+  if not found then raise exception 'product not found' using errcode='P0002'; end if;
+  if not private.kp_is_creator_member(v_product.creator_id) then raise exception 'creator membership required' using errcode='42501'; end if;
+  if v_product.status not in ('draft','rejected') then raise exception 'only draft or rejected products may be edited' using errcode='55000'; end if;
+  if p_category_id is not null and not exists(select 1 from public.kp_categories c where c.id=p_category_id and c.active) then
+    raise exception 'active category not found' using errcode='22023';
+  end if;
+  update public.kp_products set title=btrim(p_title),slug=p_slug,description=btrim(coalesce(p_description,'')),
+    price_kes=p_price_kes,category_id=p_category_id,updated_at=now()
+  where id=p_product_id;
+  insert into private.kp_marketplace_audit(actor_user_id,action,entity_type,entity_id,details)
+  values(v_actor,'creator_product_updated','product',p_product_id,jsonb_build_object('status',v_product.status));
+  return jsonb_build_object('product_id',p_product_id,'status',v_product.status);
+end $$;
+
+create or replace function public.kp_creator_variant_create(
+  p_product_id uuid,p_sku text,p_size_label text,p_color_label text,p_attributes jsonb,p_price_override_kes bigint
+) returns jsonb
+language plpgsql security definer set search_path=''
+as $$
+declare v_actor uuid:=auth.uid(); v_product public.kp_products%rowtype; v_variant_id uuid;
+begin
+  if v_actor is null then raise exception 'authentication required' using errcode='28000'; end if;
+  select * into v_product from public.kp_products where id=p_product_id for update;
+  if not found then raise exception 'product not found' using errcode='P0002'; end if;
+  if not private.kp_is_creator_member(v_product.creator_id) then raise exception 'creator membership required' using errcode='42501'; end if;
+  if v_product.status not in ('draft','rejected') then raise exception 'product is locked for review or published' using errcode='55000'; end if;
+  if p_price_override_kes is not null and p_price_override_kes<0 then raise exception 'invalid variant price' using errcode='22023'; end if;
+  insert into public.kp_product_variants(product_id,creator_id,sku,size_label,color_label,attributes,price_override_kes)
+  values(p_product_id,v_product.creator_id,nullif(btrim(coalesce(p_sku,'')),''),nullif(btrim(coalesce(p_size_label,'')),''),
+    nullif(btrim(coalesce(p_color_label,'')),''),coalesce(p_attributes,'{}'::jsonb),p_price_override_kes)
+  returning id into v_variant_id;
+  insert into public.kp_variant_inventory(variant_id,quantity_on_hand,quantity_reserved)
+  values(v_variant_id,0,0);
+  insert into private.kp_marketplace_audit(actor_user_id,action,entity_type,entity_id,details)
+  values(v_actor,'creator_variant_created','product_variant',v_variant_id,jsonb_build_object('product_id',p_product_id));
+  return jsonb_build_object('variant_id',v_variant_id,'quantity_on_hand',0);
+end $$;
+
+create or replace function public.kp_creator_variant_update(
+  p_variant_id uuid,p_sku text,p_size_label text,p_color_label text,p_attributes jsonb,p_price_override_kes bigint
+) returns jsonb
+language plpgsql security definer set search_path=''
+as $$
+declare v_actor uuid:=auth.uid(); v_variant public.kp_product_variants%rowtype; v_product public.kp_products%rowtype;
+begin
+  if v_actor is null then raise exception 'authentication required' using errcode='28000'; end if;
+  select * into v_variant from public.kp_product_variants where id=p_variant_id for update;
+  if not found then raise exception 'variant not found' using errcode='P0002'; end if;
+  select * into v_product from public.kp_products where id=v_variant.product_id for update;
+  if not private.kp_is_creator_member(v_variant.creator_id) then raise exception 'creator membership required' using errcode='42501'; end if;
+  if v_product.status not in ('draft','rejected') then raise exception 'product is locked for review or published' using errcode='55000'; end if;
+  if p_price_override_kes is not null and p_price_override_kes<0 then raise exception 'invalid variant price' using errcode='22023'; end if;
+  update public.kp_product_variants set sku=nullif(btrim(coalesce(p_sku,'')),''),size_label=nullif(btrim(coalesce(p_size_label,'')),''),
+    color_label=nullif(btrim(coalesce(p_color_label,'')),''),attributes=coalesce(p_attributes,'{}'::jsonb),
+    price_override_kes=p_price_override_kes,updated_at=now() where id=p_variant_id;
+  insert into private.kp_marketplace_audit(actor_user_id,action,entity_type,entity_id,details)
+  values(v_actor,'creator_variant_updated','product_variant',p_variant_id,jsonb_build_object('product_id',v_product.id));
+  return jsonb_build_object('variant_id',p_variant_id,'updated',true);
+end $$;
+
+create or replace function public.kp_creator_inventory_adjust(p_variant_id uuid,p_delta integer,p_reason text)
+returns jsonb language sql security invoker set search_path=''
+as $$ select private.kp_adjust_variant_inventory(p_variant_id,p_delta,p_reason); $$;
+
+create or replace function public.kp_creator_submit_product(p_product_id uuid)
+returns jsonb language sql security invoker set search_path=''
+as $$ select private.kp_submit_product_for_review(p_product_id); $$;
+
+create or replace function public.kp_admin_review_creator_application(
+  p_application_id uuid,p_decision text,p_creator_slug text,p_reviewer_note text default null
+) returns jsonb language sql security invoker set search_path=''
+as $$ select private.kp_review_creator_application(p_application_id,p_decision,p_creator_slug,p_reviewer_note); $$;
+
+create or replace function public.kp_admin_review_product(p_product_id uuid,p_decision text,p_note text default null)
+returns jsonb language sql security invoker set search_path=''
+as $$ select private.kp_review_product(p_product_id,p_decision,p_note); $$;
+
+grant execute on function public.kp_creator_product_create(text,text,text,bigint,uuid) to authenticated;
+grant execute on function public.kp_creator_product_update(uuid,text,text,text,bigint,uuid) to authenticated;
+grant execute on function public.kp_creator_variant_create(uuid,text,text,text,jsonb,bigint) to authenticated;
+grant execute on function public.kp_creator_variant_update(uuid,text,text,text,jsonb,bigint) to authenticated;
+grant execute on function public.kp_creator_inventory_adjust(uuid,integer,text) to authenticated;
+grant execute on function public.kp_creator_submit_product(uuid) to authenticated;
+grant execute on function public.kp_admin_review_creator_application(uuid,text,text,text) to authenticated;
+grant execute on function public.kp_admin_review_product(uuid,text,text) to authenticated;
