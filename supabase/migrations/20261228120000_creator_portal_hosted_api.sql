@@ -258,3 +258,42 @@ create or replace function public.kp_is_marketplace_admin()
 returns boolean language sql stable security definer set search_path=''
 as $$ select private.kp_is_marketplace_admin(); $$;
 grant execute on function public.kp_is_marketplace_admin() to authenticated;
+
+create or replace function public.kp_admin_creator_workspace()
+returns jsonb language plpgsql security definer set search_path=''
+as $$
+declare v_actor uuid:=auth.uid(); v_apps jsonb; v_creators jsonb; v_products jsonb; v_stats jsonb;
+begin
+  if v_actor is null or not private.kp_is_marketplace_admin() then
+    raise exception 'marketplace administrator permission required' using errcode='42501';
+  end if;
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id',a.id,'user_id',a.applicant_user_id,'display_name',a.display_name,
+    'requested_handle','','about',a.bio,'portfolio_url',a.public_link,
+    'status',a.status,'submitted_at',a.created_at
+  ) order by a.created_at),'[]'::jsonb)
+  into v_apps from public.kp_creator_applications a where a.status in ('submitted','under_review');
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'user_id',m.user_id,'creator_id',c.id,'slug',c.slug,'display_name',c.display_name,
+    'status',m.status,'approved_at',m.created_at
+  ) order by m.created_at desc),'[]'::jsonb)
+  into v_creators from public.kp_creator_members m join public.kp_creators c on c.id=m.creator_id;
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id',p.id,'creator_id',p.creator_id,'name',p.title,'slug',p.slug,
+    'description',p.description,'product_type','physical','currency','KES',
+    'base_price_minor',p.price_kes*100,'created_at',p.created_at
+  ) order by p.created_at),'[]'::jsonb)
+  into v_products from public.kp_products p where p.status='pending_review';
+  select jsonb_build_object(
+    'members_total',(select count(distinct user_id) from public.kp_creator_members),
+    'applications_pending',(select count(*) from public.kp_creator_applications where status in ('submitted','under_review')),
+    'creators_active',(select count(*) from public.kp_creator_members where status='active'),
+    'creators_suspended',(select count(*) from public.kp_creator_members where status='suspended'),
+    'products_total',(select count(*) from public.kp_products),
+    'products_draft',(select count(*) from public.kp_products where status='draft'),
+    'products_pending_review',(select count(*) from public.kp_products where status='pending_review'),
+    'products_published',(select count(*) from public.kp_products where status='published')
+  ) into v_stats;
+  return jsonb_build_object('applications',v_apps,'creators',v_creators,'products',v_products,'stats',v_stats);
+end $$;
+grant execute on function public.kp_admin_creator_workspace() to authenticated;
