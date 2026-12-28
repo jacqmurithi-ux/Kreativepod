@@ -54,7 +54,7 @@ describe('KREATIVE POD marketplace shell', () => {
 
   it('renders a creator profile and only the supplied published products', () => {
     const html = renderToStaticMarkup(<CreatorProfilePage
-      creator={{ user_id: 'creator-1', slug: 'mj', display_name: 'MJ-TEES', bio: 'Original apparel.', avatar_path: null }}
+      creator={{ user_id: 'creator-1', slug: 'mj', display_name: 'MJ-TEES', bio: 'Original apparel.' }}
       products={[{ id: 'product-1', creator_id: 'creator-1', name: 'Adventure Tee', description: 'The adventure tee for outdoor lovers', product_type: 'physical', currency: 'KES', base_price_minor: 80000 }]}
       onBack={() => undefined}
       onOpenProduct={() => undefined}
