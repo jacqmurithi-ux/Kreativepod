@@ -84,15 +84,16 @@ export default function CreatorPortal() {
       const creatorId = member?.creator_id;
       const [{ data: creatorProfile, error: creatorProfileError }, { data: creatorProducts, error: creatorProductsError }] = await Promise.all([
         creatorId
-          ? supabase.from('kp_creators').select('id,slug,display_name,bio').eq('id', creatorId).maybeSingle()
+          ? supabase.from('kp_creators').select('id,slug,display_name,bio,avatar_path,cover_path').eq('id', creatorId).maybeSingle()
           : Promise.resolve({ data: null, error: new Error('Active creator membership has no creator_id.') }),
         creatorId
           ? supabase.from('kp_products').select('id,creator_id,category_id,title,slug,description,price_kes,status,condition,created_at').eq('creator_id', creatorId).order('created_at', { ascending: false })
           : Promise.resolve({ data: [], error: null }),
       ]);
       const p = creatorProfile ? {
-        creator_id: creatorProfile.id, slug: creatorProfile.slug,
+        creator_id: creatorProfile.id, user_id: user.id, slug: creatorProfile.slug,
         display_name: creatorProfile.display_name, bio: creatorProfile.bio ?? '',
+        avatar_path: creatorProfile.avatar_path ?? null, cover_path: creatorProfile.cover_path ?? null,
       } as CreatorProfile : null;
       setProfile(p);
       setProfileLoadIssue(creatorProfileError?.message ?? (!p ? 'Your active creator membership has no readable creator profile. Please contact marketplace support; your access has not been changed.' : ''));
