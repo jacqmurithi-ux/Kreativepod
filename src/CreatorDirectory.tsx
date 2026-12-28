@@ -44,7 +44,7 @@ export default function CreatorDirectory({ creators }: DirectoryProps) {
 export function CreatorProfilePage({ creator, products, onBack, onOpenProduct }: ProfileProps) {
   return <div className="creator-profile-page">
     <a className="creator-back-link" href="#creators" onClick={onBack}>← Back to creators</a>
-    <div className="creator-profile-cover">{creator.cover_path && supabase ? <img src={supabase.storage.from('kp-creator-profile-media).getPublicUrl(creator.cover_path).data.publicUrl} alt="" /> : null}</div>
+    <div className="creator-profile-cover">{creator.cover_path && supabase ? <img src={supabase.storage.from('kp-creator-profile-media').getPublicUrl(creator.cover_path).data.publicUrl} alt="" /> : null}</div>
     <div className="creator-profile-heading">
       <CreatorAvatar creator={creator} large />
       <div><p className="eyebrow">CREATOR PROFILE</p><h2>{creator.display_name}</h2><p>{creator.bio || 'An independent creator in the KREATIVE POD marketplace.'}</p></div>
