@@ -175,20 +175,20 @@ begin
 end $$;
 
 create or replace function public.kp_creator_inventory_adjust(p_variant_id uuid,p_delta integer,p_reason text)
-returns jsonb language sql security invoker set search_path=''
+returns jsonb language sql security definer set search_path=''
 as $$ select private.kp_adjust_variant_inventory(p_variant_id,p_delta,p_reason); $$;
 
 create or replace function public.kp_creator_submit_product(p_product_id uuid)
-returns jsonb language sql security invoker set search_path=''
+returns jsonb language sql security definer set search_path=''
 as $$ select private.kp_submit_product_for_review(p_product_id); $$;
 
 create or replace function public.kp_admin_review_creator_application(
   p_application_id uuid,p_decision text,p_creator_slug text,p_reviewer_note text default null
-) returns jsonb language sql security invoker set search_path=''
+) returns jsonb language sql security definer set search_path=''
 as $$ select private.kp_review_creator_application(p_application_id,p_decision,p_creator_slug,p_reviewer_note); $$;
 
 create or replace function public.kp_admin_review_product(p_product_id uuid,p_decision text,p_note text default null)
-returns jsonb language sql security invoker set search_path=''
+returns jsonb language sql security definer set search_path=''
 as $$ select private.kp_review_product(p_product_id,p_decision,p_note); $$;
 
 grant execute on function public.kp_creator_product_create(text,text,text,bigint,uuid) to authenticated;
@@ -199,3 +199,57 @@ grant execute on function public.kp_creator_inventory_adjust(uuid,integer,text) 
 grant execute on function public.kp_creator_submit_product(uuid) to authenticated;
 grant execute on function public.kp_admin_review_creator_application(uuid,text,text,text) to authenticated;
 grant execute on function public.kp_admin_review_product(uuid,text,text) to authenticated;
+
+-- Absolute stock-setting API: serialize the read/modify/write under row locks.
+create or replace function public.kp_creator_inventory_set(p_variant_id uuid,p_quantity integer,p_reason text)
+returns jsonb language plpgsql security definer set search_path=''
+as $$
+declare v_actor uuid:=auth.uid(); v_variant public.kp_product_variants%rowtype;
+  v_inventory public.kp_variant_inventory%rowtype; v_delta integer;
+begin
+  if v_actor is null then raise exception 'authentication required' using errcode='28000'; end if;
+  if p_quantity is null or p_quantity<0 then raise exception 'quantity must be a non-negative integer' using errcode='22023'; end if;
+  if p_reason is null or char_length(btrim(p_reason))<4 or char_length(p_reason)>500 then
+    raise exception 'a reason of 4 to 500 characters is required' using errcode='22023';
+  end if;
+  select * into v_variant from public.kp_product_variants where id=p_variant_id for update;
+  if not found then raise exception 'variant not found' using errcode='P0002'; end if;
+  if not private.kp_is_creator_member(v_variant.creator_id) then raise exception 'creator membership required' using errcode='42501'; end if;
+  insert into public.kp_variant_inventory(variant_id) values(p_variant_id) on conflict(variant_id) do nothing;
+  select * into v_inventory from public.kp_variant_inventory where variant_id=p_variant_id for update;
+  if p_quantity<v_inventory.quantity_reserved then raise exception 'quantity cannot fall below reserved stock' using errcode='23514'; end if;
+  v_delta:=p_quantity-v_inventory.quantity_on_hand;
+  if v_delta=0 then return jsonb_build_object('variant_id',p_variant_id,'quantity_on_hand',p_quantity,'unchanged',true); end if;
+  update public.kp_variant_inventory set quantity_on_hand=p_quantity,updated_at=now() where variant_id=p_variant_id;
+  insert into private.kp_inventory_events(variant_id,event_type,quantity_delta,actor_user_id,reason)
+  values(p_variant_id,case when v_delta>0 then 'restock' else 'adjustment' end,v_delta,v_actor,btrim(p_reason));
+  insert into private.kp_marketplace_audit(actor_user_id,action,entity_type,entity_id,details)
+  values(v_actor,'inventory_adjusted','product_variant',p_variant_id,jsonb_build_object('delta',v_delta,'quantity_on_hand',p_quantity,'reason',btrim(p_reason)));
+  return jsonb_build_object('variant_id',p_variant_id,'quantity_on_hand',p_quantity);
+end $$;
+grant execute on function public.kp_creator_inventory_set(uuid,integer,text) to authenticated;
+
+create or replace function public.kp_creator_product_media_register(
+  p_product_id uuid,p_storage_path text,p_alt_text text,p_sort_order integer
+) returns jsonb language plpgsql security definer set search_path=''
+as $$
+declare v_actor uuid:=auth.uid(); v_product public.kp_products%rowtype; v_media_id uuid;
+begin
+  if v_actor is null then raise exception 'authentication required' using errcode='28000'; end if;
+  select * into v_product from public.kp_products where id=p_product_id for update;
+  if not found then raise exception 'product not found' using errcode='P0002'; end if;
+  if not private.kp_is_creator_member(v_product.creator_id) then raise exception 'creator membership required' using errcode='42501'; end if;
+  if v_product.status not in ('draft','rejected') then raise exception 'product media is locked for review or published' using errcode='55000'; end if;
+  if p_storage_path !~ ('^'||v_product.creator_id::text||'/'||p_product_id::text||'/[A-Za-z0-9._-]+$') then
+    raise exception 'invalid creator media path' using errcode='22023';
+  end if;
+  if p_sort_order is null or p_sort_order<0 or length(coalesce(p_alt_text,''))>250 then
+    raise exception 'invalid media metadata' using errcode='22023';
+  end if;
+  insert into public.kp_product_media(product_id,creator_id,storage_path,alt_text,sort_order,is_primary)
+  values(p_product_id,v_product.creator_id,p_storage_path,btrim(coalesce(p_alt_text,'')),p_sort_order,
+    not exists(select 1 from public.kp_product_media m where m.product_id=p_product_id))
+  returning id into v_media_id;
+  return jsonb_build_object('media_id',v_media_id,'storage_path',p_storage_path);
+end $$;
+grant execute on function public.kp_creator_product_media_register(uuid,text,text,integer) to authenticated;
