@@ -307,7 +307,7 @@ export default function CreatorPortal() {
   const selectedProduct = products.find(row => row.id === selectedProductId) ?? null;
   const selectedVariants = variants.filter(row => row.product_id === selectedProductId);
   const selectedMedia = media.filter(row => row.product_id === selectedProductId);
-  const editable = Boolean(selectedProduct && ['draft', 'rejected', 'published'].includes(selectedProduct.status));
+  const editable = Boolean(selectedProduct && ['draft', 'rejected'].includes(selectedProduct.status));
   const mediaEditable = Boolean(selectedProduct && ['draft', 'rejected'].includes(selectedProduct.status));
 
   useEffect(() => {
@@ -407,19 +407,18 @@ export default function CreatorPortal() {
 
   async function deleteMedia(item: ProductMedia) {
     if (!supabase) return;
-    const { error } = await supabase.from('product_media').delete().eq('id', item.id);
-    if (error) { setMessage(error.message); return; }
-    const { error: storageError } = await supabase.storage.from(MEDIA_BUCKET).remove([item.storage_path]);
-    setMessage(storageError ? `Image record removed; storage cleanup needs retry: ${storageError.message}` : 'Product image removed.');
-    await loadPortal();
+    const { error: storageError } = await supabase.storage.from('kp-marketplace-product-media').remove([item.storage_path]);
+    if (storageError) { setMessage(`Private image could not be deleted: ${storageError.message}`); return; }
+    const { error } = await supabase.rpc('kp_creator_product_media_delete', { p_media_id: item.id });
+    setMessage(error ? error.message : 'Private product image removed.');
+    if (!error) await loadPortal();
   }
 
   async function setPrimaryMedia(item: ProductMedia) {
     if (!supabase) return;
-    const { error: clearError } = await supabase.from('product_media').update({ is_primary: false }).eq('product_id', item.product_id);
-    if (clearError) { setMessage(clearError.message); return; }
-    const { error } = await supabase.from('product_media').update({ is_primary: true }).eq('id', item.id);
-    setMessage(error ? error.message : 'Primary image updated.'); if (!error) await loadPortal();
+    const { error } = await supabase.rpc('kp_creator_product_media_set_primary', { p_media_id: item.id });
+    setMessage(error ? error.message : 'Primary private product image updated.');
+    if (!error) await loadPortal();
   }
 
   async function signOut() {
@@ -504,7 +503,7 @@ export default function CreatorPortal() {
       <div className="portal-subheading"><div><p className="eyebrow">CREATOR STUDIO</p><h3>Manage your marketplace presence</h3></div><span className="review-status active">ACTIVE CREATOR</span></div>
       <div className="portal-two-col">
         <CreatorProfileEditor profile={profile} onSaved={() => { void loadPortal(); }} />
-        <form className="portal-form" onSubmit={createProduct}><h4>Create a product draft</h4><label>Product name<input value={productName} onChange={e => setProductName(e.target.value)} maxLength={160} required /></label><label>Product handle<input value={productSlug} onChange={e => setProductSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} pattern="[a-z0-9]+(-[a-z0-9]+)*" required /></label><label>Description<textarea rows={3} value={productDescription} onChange={e => setProductDescription(e.target.value)} maxLength={10000} /></label><div className="portal-inline-fields"><label>Type<select value={productType} onChange={e => setProductType(e.target.value as 'physical' | 'digital')}><option value="physical">Physical</option><option value="digital">Digital</option></select></label><label>Price (KES)<input type="number" min="0" step="0.01" value={price} onChange={e => setPrice(e.target.value)} required /></label></div><button className="portal-primary" type="submit">Save draft product</button></form>
+        <form className="portal-form" onSubmit={createProduct}><h4>Create a product draft</h4><label>Product name<input value={productName} onChange={e => setProductName(e.target.value)} maxLength={160} required /></label><label>Product handle<input value={productSlug} onChange={e => setProductSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} pattern="[a-z0-9]+(-[a-z0-9]+)*" required /></label><label>Description<textarea rows={3} value={productDescription} onChange={e => setProductDescription(e.target.value)} maxLength={10000} /></label><div className="portal-inline-fields"><span className="portal-meta">Physical product</span><label>Price (KES)<input type="number" min="0" step="0.01" value={price} onChange={e => setPrice(e.target.value)} required /></label></div><button className="portal-primary" type="submit">Save draft product</button></form>
       </div>
       <div className="portal-subheading product-list-heading"><div><p className="eyebrow">YOUR CATALOGUE</p><h3>Product management</h3></div><span className="portal-count">{products.length} total</span></div>
       {products.length === 0 ? <p className="portal-empty">Your product drafts will appear here.</p> : <div className="product-manager">
@@ -515,9 +514,9 @@ export default function CreatorPortal() {
             <label>Product name<input value={editName} onChange={e => setEditName(e.target.value)} maxLength={160} required /></label>
             <label>Handle<input value={editSlug} onChange={e => setEditSlug(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} pattern="[a-z0-9]+(-[a-z0-9]+)*" required /></label>
             <label>Description<textarea rows={3} value={editDescription} onChange={e => setEditDescription(e.target.value)} maxLength={10000} /></label>
-            <div className="portal-inline-fields"><label>Type<select value={editType} onChange={e => setEditType(e.target.value as 'physical' | 'digital')}><option value="physical">Physical</option><option value="digital">Digital</option></select></label><label>Base price (KES)<input type="number" min="0" step="0.01" value={editPrice} onChange={e => setEditPrice(e.target.value)} required /></label></div>
+            <div className="portal-inline-fields"><span className="portal-meta">Physical product</span><label>Base price (KES)<input type="number" min="0" step="0.01" value={editPrice} onChange={e => setEditPrice(e.target.value)} required /></label></div>
             <button className="portal-primary" type="submit">Save product changes</button>
-          </form> : <p className="portal-notice">This product is locked while it is awaiting review. Published products can be edited by their owning active creator; changes take effect immediately. New images remain subject to the protected media-publication process.</p>}
+          </form> : <p className="portal-notice">This product is locked while it is awaiting review. Published products are locked. Submit a new draft or request a platform review for catalogue changes. New images remain subject to the protected media-publication process.</p>}
           {selectedProduct && ['draft', 'rejected'].includes(selectedProduct.status) && <div className="product-subsection"><p className="portal-footnote">Ready for review? Add a primary image, confirm your variant and price, and submit the product to the platform team.</p><button className="portal-primary" type="button" onClick={() => void submitProduct(selectedProduct)}>Submit for review</button></div>}
           <div className="product-subsection"><div className="portal-subheading"><div><p className="eyebrow">OPTIONS & PRICING</p><h4>Variants</h4></div><span className="portal-count">{selectedVariants.length} variants</span></div>
             {selectedVariants.map(variant => <div className="variant-row" key={variant.id}><div><strong>{variant.name}</strong><small>{variant.sku || 'No SKU'} · KES {(variant.price_minor / 100).toFixed(2)}</small></div>{editable && <button className="portal-primary" type="button" onClick={() => void saveVariant(variant)}>Edit variant</button>}</div>)}
