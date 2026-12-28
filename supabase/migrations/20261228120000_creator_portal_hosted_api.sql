@@ -253,3 +253,8 @@ begin
   return jsonb_build_object('media_id',v_media_id,'storage_path',p_storage_path);
 end $$;
 grant execute on function public.kp_creator_product_media_register(uuid,text,text,integer) to authenticated;
+
+create or replace function public.kp_is_marketplace_admin()
+returns boolean language sql stable security definer set search_path=''
+as $$ select private.kp_is_marketplace_admin(); $$;
+grant execute on function public.kp_is_marketplace_admin() to authenticated;
