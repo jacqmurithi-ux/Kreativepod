@@ -399,8 +399,19 @@ export default function CreatorPortal() {
     }
     const { error: uploadError } = await supabase.storage.from('kp-marketplace-product-media')
       .upload(storagePath, file, { contentType: file.type, upsert: false });
+    if (uploadError) {
+      // Registration precedes upload so the Storage policy can verify product
+      // ownership. Remove that reservation if the binary upload fails.
+      const { error: cleanupError } = await supabase.rpc('kp_creator_product_media_delete', {
+        p_media_id: registered.media_id,
+      });
+      setMediaBusy(false);
+      setMessage(cleanupError
+        ? `Image upload failed: ${uploadError.message}. Metadata cleanup also failed: ${cleanupError.message}; contact support with this message.`
+        : `Image upload failed: ${uploadError.message}. The unused media record was cleaned up.`);
+      return;
+    }
     setMediaBusy(false);
-    if (uploadError) { setMessage(`Media metadata registered but upload failed: ${uploadError.message}. Retry or contact support; no public image was created.`); return; }
     setMessage('Image uploaded to private marketplace storage. It is not publicly visible.');
     setMediaAlt(''); if (input) input.value = ''; await loadPortal();
   }
