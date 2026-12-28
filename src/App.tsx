@@ -29,7 +29,7 @@ export default function App() {
   const [password, setPassword] = useState('');
   const [authenticated, setAuthenticated] = useState(false);
   const [applicationName, setApplicationName] = useState('');
-  const [handle, setHandle] = useState('');
+  const [applicationCategory, setApplicationCategory] = useState('');
   const [about, setAbout] = useState('');
   const [portfolio, setPortfolio] = useState('');
   const [feedback, setFeedback] = useState('');
@@ -165,12 +165,13 @@ export default function App() {
     if (userError || !userData.user) {
       setBusy(false); setFeedback('Please sign in before submitting your creator application.'); return;
     }
-    const { error } = await supabase.from('creator_applications').insert({
-      user_id: userData.user.id,
+    const { error } = await supabase.from('kp_creator_applications').insert({
+      applicant_user_id: userData.user.id,
       display_name: applicationName.trim(),
-      requested_handle: handle.trim().toLowerCase(),
-      about: about.trim(),
-      portfolio_url: portfolio.trim() || null,
+      category: applicationCategory.trim(),
+      bio: about.trim(),
+      public_link: portfolio.trim() || null,
+      status: 'submitted',
     });
     setBusy(false);
     setFeedback(error ? (error.code === '23505' ? 'You already have a pending application.' : error.message) : 'Application submitted. The KREATIVE POD team will review it.');
@@ -263,7 +264,7 @@ export default function App() {
             <form className="access-card application-card" id="creator-application" onSubmit={submitApplication}>
               <p className="eyebrow">CREATOR APPLICATION</p><h3>Tell us what you create.</h3>
               <label>Creator / brand name<input value={applicationName} onChange={e => setApplicationName(e.target.value)} minLength={1} maxLength={80} required /></label>
-              <label>Preferred profile handle<input value={handle} onChange={e => setHandle(e.target.value.toLowerCase().replace(/[^a-z0-9-]/g, '-'))} pattern="[a-z0-9]+(-[a-z0-9]+)*" maxLength={60} placeholder="your-creative-name" required /></label>
+              <label>Creative category<input value={applicationCategory} onChange={e => setApplicationCategory(e.target.value)} maxLength={80} required placeholder="Fashion, art, design, crafts…" /></label>
               <label>About your work<textarea value={about} onChange={e => setAbout(e.target.value)} minLength={20} maxLength={1200} rows={4} required placeholder="What do you make, and what should customers know?" /></label>
               <label>Portfolio link <span className="optional">(optional)</span><input type="url" value={portfolio} onChange={e => setPortfolio(e.target.value)} placeholder="https://" /></label>
               <button className="primary-button" type="submit" disabled={busy || !authenticated || !hasSupabaseConfig}>{busy ? 'Submitting…' : 'Submit creator application'}</button>
