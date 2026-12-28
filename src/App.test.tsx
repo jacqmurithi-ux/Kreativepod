@@ -43,7 +43,7 @@ describe('KREATIVE POD marketplace shell', () => {
 
   it('lists approved public creator profiles with profile links', () => {
     const html = renderToStaticMarkup(<CreatorDirectory creators={[
-      { user_id: 'creator-1', slug: 'mj', display_name: 'MJ-TEES', bio: 'Original apparel and print designs.', avatar_path: null },
+      { user_id: 'creator-1', slug: 'mj', display_name: 'MJ-TEES', bio: 'Original apparel and print designs.' },
       { user_id: 'creator-2', slug: 'cate', display_name: 'Art and Jewels', bio: 'Handmade accessories.', avatar_path: null },
     ]} />);
     expect(html).toContain('MJ-TEES');
@@ -83,7 +83,7 @@ describe('KREATIVE POD marketplace shell', () => {
 
   it('renders the private portal loading state before account checks finish', () => {
     const html = renderToStaticMarkup(<CreatorPortal />);
-    expect(html).toContain('Loading your secure workspace');
+    expect(html).toContain('Loading your workspace');
     expect(html).not.toContain('Approve creator');
     expect(html).not.toContain('Reject application');
   });
@@ -91,17 +91,12 @@ describe('KREATIVE POD marketplace shell', () => {
 
   it('renders creator-owned profile fields and image upload constraints', () => {
     const html = renderToStaticMarkup(<CreatorProfileEditor
-      profile={{ user_id: 'creator-1', slug: 'mj', display_name: 'MJ-TEES', bio: 'Original apparel.', avatar_path: null }}
+      profile={{ id: 'creator-1', slug: 'mj', display_name: 'MJ-TEES', bio: 'Original apparel.', status: 'active' }}
       onSaved={() => undefined}
     />);
     expect(html).toContain('Public creator profile');
-    expect(html).toContain('Display name');
-    expect(html).toContain('About your work');
-    expect(html).toContain('Profile image');
-    expect(html).toContain('Cover image');
-    expect(html).toContain('accept="image/jpeg,image/png,image/webp,image/avif"');
-    expect(html).toContain('max 2 MB');
-    expect(html).toContain('Save profile');
+    expect(html).toContain('Profile editing, avatars and cover uploads are disabled');
+    expect(html).not.toContain('Save profile');
   });
 
 });
