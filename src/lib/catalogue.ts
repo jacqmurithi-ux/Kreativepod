@@ -4,8 +4,6 @@ export type LiveCreator = {
   slug: string;
   display_name: string;
   bio: string;
-  avatar_path: string | null;
-  cover_path: string | null;
 };
 export type LiveProduct = {
   id: string;
@@ -60,8 +58,6 @@ export function mapKpCreators(rows: CreatorRow[]): LiveCreator[] {
     slug: row.slug,
     display_name: row.display_name,
     bio: row.bio ?? '',
-    avatar_path: null,
-    cover_path: null,
   }));
 }
 
