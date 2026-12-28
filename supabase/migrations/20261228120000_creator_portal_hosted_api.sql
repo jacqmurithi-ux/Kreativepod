@@ -2,7 +2,7 @@
 -- This migration is additive. It does not alter the Timau Union FC shop.
 -- All writes remain authenticated, creator-scoped, audited, and unpublished by default.
 
-create table if not exists public.kp_product_media (
+create table public.kp_product_media (
   id uuid primary key default gen_random_uuid(),
   product_id uuid not null references public.kp_products(id) on delete cascade,
   creator_id uuid not null references public.kp_creators(id) on delete cascade,
@@ -14,8 +14,13 @@ create table if not exists public.kp_product_media (
   constraint kp_product_media_product_order_uq unique(product_id, sort_order)
 );
 
-create index if not exists kp_product_media_product_idx
+create index kp_product_media_product_idx
   on public.kp_product_media(product_id, sort_order);
+
+-- Enforce the one-primary-image invariant in the database as well as in the
+-- row-locked RPC, so direct or concurrent writers cannot create two primaries.
+create unique index kp_product_media_one_primary_per_product
+  on public.kp_product_media(product_id) where is_primary;
 
 alter table public.kp_product_media enable row level security;
 
@@ -194,6 +199,18 @@ create or replace function public.kp_admin_review_product(p_product_id uuid,p_de
 returns jsonb language sql security definer set search_path=''
 as $$ select private.kp_review_product(p_product_id,p_decision,p_note); $$;
 
+-- PostgreSQL grants EXECUTE on newly-created functions to PUBLIC by default.
+-- Remove that default explicitly before exposing these privileged APIs only to
+-- authenticated callers. Each function also performs its own role/ownership check.
+revoke all on function public.kp_creator_product_create(text,text,text,bigint,uuid) from public, anon, authenticated;
+revoke all on function public.kp_creator_product_update(uuid,text,text,text,bigint,uuid) from public, anon, authenticated;
+revoke all on function public.kp_creator_variant_create(uuid,text,text,text,jsonb,bigint) from public, anon, authenticated;
+revoke all on function public.kp_creator_variant_update(uuid,text,text,text,jsonb,bigint) from public, anon, authenticated;
+revoke all on function public.kp_creator_inventory_adjust(uuid,integer,text) from public, anon, authenticated;
+revoke all on function public.kp_creator_submit_product(uuid) from public, anon, authenticated;
+revoke all on function public.kp_admin_review_creator_application(uuid,text,text,text) from public, anon, authenticated;
+revoke all on function public.kp_admin_review_product(uuid,text,text) from public, anon, authenticated;
+
 grant execute on function public.kp_creator_product_create(text,text,text,bigint,uuid) to authenticated;
 grant execute on function public.kp_creator_product_update(uuid,text,text,text,bigint,uuid) to authenticated;
 grant execute on function public.kp_creator_variant_create(uuid,text,text,text,jsonb,bigint) to authenticated;
@@ -230,6 +247,7 @@ begin
   values(v_actor,'inventory_adjusted','product_variant',p_variant_id,jsonb_build_object('delta',v_delta,'quantity_on_hand',p_quantity,'reason',btrim(p_reason)));
   return jsonb_build_object('variant_id',p_variant_id,'quantity_on_hand',p_quantity);
 end $$;
+revoke all on function public.kp_creator_inventory_set(uuid,integer,text) from public, anon, authenticated;
 grant execute on function public.kp_creator_inventory_set(uuid,integer,text) to authenticated;
 
 create or replace function public.kp_creator_product_media_register(
@@ -255,11 +273,13 @@ begin
   returning id into v_media_id;
   return jsonb_build_object('media_id',v_media_id,'storage_path',p_storage_path);
 end $$;
+revoke all on function public.kp_creator_product_media_register(uuid,text,text,integer) from public, anon, authenticated;
 grant execute on function public.kp_creator_product_media_register(uuid,text,text,integer) to authenticated;
 
 create or replace function public.kp_is_marketplace_admin()
 returns boolean language sql stable security definer set search_path=''
 as $$ select private.kp_is_marketplace_admin(); $$;
+revoke all on function public.kp_is_marketplace_admin() from public, anon, authenticated;
 grant execute on function public.kp_is_marketplace_admin() to authenticated;
 
 create or replace function public.kp_admin_creator_workspace()
@@ -299,6 +319,7 @@ begin
   ) into v_stats;
   return jsonb_build_object('applications',v_apps,'creators',v_creators,'products',v_products,'stats',v_stats);
 end $$;
+revoke all on function public.kp_admin_creator_workspace() from public, anon, authenticated;
 grant execute on function public.kp_admin_creator_workspace() to authenticated;
 
 create policy kp_marketplace_product_media_delete
@@ -326,6 +347,7 @@ begin
   update public.kp_product_media set is_primary=true where id=p_media_id;
   return jsonb_build_object('media_id',p_media_id,'is_primary',true);
 end $$;
+revoke all on function public.kp_creator_product_media_set_primary(uuid) from public, anon, authenticated;
 grant execute on function public.kp_creator_product_media_set_primary(uuid) to authenticated;
 
 create or replace function public.kp_creator_product_media_delete(p_media_id uuid)
@@ -342,4 +364,5 @@ begin
   delete from public.kp_product_media where id=p_media_id;
   return jsonb_build_object('media_id',p_media_id,'deleted',true,'storage_path',v_media.storage_path);
 end $$;
+revoke all on function public.kp_creator_product_media_delete(uuid) from public, anon, authenticated;
 grant execute on function public.kp_creator_product_media_delete(uuid) to authenticated;
