@@ -1,11 +1,11 @@
 begin;
 select plan(16);
 
-select has_function('public','kp_marketplace_admin_access','') as has_admin_access;
-select has_function('public','kp_submit_product_for_review','uuid') as has_submit;
-select has_function('public','kp_adjust_variant_inventory','uuid, integer, text') as has_inventory;
-select has_function('public','kp_review_product','uuid, text, text') as has_product_review;
-select has_function('public','kp_review_creator_application','uuid, text, text, text') as has_application_review;
+select ok(has_function('public','kp_marketplace_admin_access',''), 'admin capability wrapper exists');
+select ok(has_function('public','kp_submit_product_for_review','uuid'), 'submission wrapper exists');
+select ok(has_function('public','kp_adjust_variant_inventory','uuid, integer, text'), 'inventory wrapper exists');
+select ok(has_function('public','kp_review_product','uuid, text, text'), 'product review wrapper exists');
+select ok(has_function('public','kp_review_creator_application','uuid, text, text, text'), 'application review wrapper exists');
 
 select ok(not (select prosecdef from pg_proc where oid='public.kp_marketplace_admin_access()'::regprocedure), 'admin capability wrapper is SECURITY INVOKER');
 select ok(not (select prosecdef from pg_proc where oid='public.kp_submit_product_for_review(uuid)'::regprocedure), 'submission wrapper is SECURITY INVOKER');
