@@ -44,7 +44,7 @@ describe('KREATIVE POD marketplace shell', () => {
   it('lists approved public creator profiles with profile links', () => {
     const html = renderToStaticMarkup(<CreatorDirectory creators={[
       { user_id: 'creator-1', slug: 'mj', display_name: 'MJ-TEES', bio: 'Original apparel and print designs.' },
-      { user_id: 'creator-2', slug: 'cate', display_name: 'Art and Jewels', bio: 'Handmade accessories.', avatar_path: null },
+      { user_id: 'creator-2', slug: 'cate', display_name: 'Art and Jewels', bio: 'Handmade accessories.' },
     ]} />);
     expect(html).toContain('MJ-TEES');
     expect(html).toContain('Art and Jewels');
