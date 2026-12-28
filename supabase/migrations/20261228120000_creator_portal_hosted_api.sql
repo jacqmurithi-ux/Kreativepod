@@ -235,7 +235,7 @@ create policy kp_creator_profile_media_upload
   on storage.objects for insert to authenticated
   with check (
     bucket_id='kp-creator-profile-media'
-    and name ~ '^[0-9a-fA-F-]{36}/(avatar|cover)-[A-Za-z0-9-]+\\.(jpg|png|webp|avif)
+    and name ~ '^[0-9a-fA-F-]{36}/(avatar|cover)-[A-Za-z0-9-]+\.(jpg|png|webp|avif)
 create or replace function public.kp_creator_inventory_set(p_variant_id uuid,p_quantity integer,p_reason text)
 returns jsonb language plpgsql security definer set search_path=''
 as $$
@@ -410,7 +410,7 @@ create policy kp_creator_profile_media_delete
   on storage.objects for delete to authenticated
   using (
     bucket_id='kp-creator-profile-media'
-    and name ~ '^[0-9a-fA-F-]{36}/(avatar|cover)-[A-Za-z0-9-]+\\.(jpg|png|webp|avif)
+    and name ~ '^[0-9a-fA-F-]{36}/(avatar|cover)-[A-Za-z0-9-]+\.(jpg|png|webp|avif)
 create or replace function public.kp_creator_inventory_set(p_variant_id uuid,p_quantity integer,p_reason text)
 returns jsonb language plpgsql security definer set search_path=''
 as $$
@@ -597,7 +597,7 @@ begin
      or length(coalesce(p_bio,''))>1200 then
     raise exception 'invalid creator profile fields' using errcode='22023';
   end if;
-  if p_avatar_path is not null and p_avatar_path !~ ('^'||p_creator_id::text||'/avatar-[A-Za-z0-9-]+\\.(jpg|png|webp|avif)
+  if p_avatar_path is not null and p_avatar_path !~ ('^'||p_creator_id::text||'/avatar-[A-Za-z0-9-]+\.(jpg|png|webp|avif)
 create or replace function public.kp_creator_inventory_set(p_variant_id uuid,p_quantity integer,p_reason text)
 returns jsonb language plpgsql security definer set search_path=''
 as $$
@@ -761,7 +761,7 @@ grant execute on function public.kp_creator_product_media_delete(uuid) to authen
 ) then
     raise exception 'invalid avatar storage path' using errcode='22023';
   end if;
-  if p_cover_path is not null and p_cover_path !~ ('^'||p_creator_id::text||'/cover-[A-Za-z0-9-]+\\.(jpg|png|webp|avif)
+  if p_cover_path is not null and p_cover_path !~ ('^'||p_creator_id::text||'/cover-[A-Za-z0-9-]+\.(jpg|png|webp|avif)
 create or replace function public.kp_creator_inventory_set(p_variant_id uuid,p_quantity integer,p_reason text)
 returns jsonb language plpgsql security definer set search_path=''
 as $$
