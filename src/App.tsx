@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { supabase } from './lib/supabase';
 import CreatorPortal from './CreatorPortal';
+import MarketplaceAdmin from './MarketplaceAdmin';
 import MemberExperience from './MemberExperience';
 import ProductCard from './ProductCard';
 import CreatorDirectory, { CreatorProfilePage, type PublicCreator } from './CreatorDirectory';
@@ -158,14 +159,14 @@ export default function App() {
         </nav>
         <div className="header-actions">
           {authenticated
-            ? <><a className="sign-in" href="#account">Account</a><a className="sign-in" href="#studio">Creator Studio</a><button className="sign-in sign-out-header" type="button" onClick={() => void handleSignOut()}>Sign out</button></>
+            ? <><a className="sign-in" href="#account">Account</a><a className="sign-in" href="#studio">Creator Studio</a><a className="sign-in" href="#admin">Admin</a><button className="sign-in sign-out-header" type="button" onClick={() => void handleSignOut()}>Sign out</button></>
             : <a className="sign-in" href="#account">Sign in</a>}
           <a className="cart-button" href="#cart" aria-label={`Shopping cart with ${cartCount} items`}>Bag <span>{cartCount}</span></a>
         </div>
       </header>
 
       <main id="top">
-        {!['account', 'studio'].includes(currentPage) && <>
+        {!['account', 'studio', 'admin'].includes(currentPage) && <>
         <section className="hero">
           <div className="hero-copy">
             <p className="eyebrow">MADE BY PEOPLE WITH IDEAS</p>
@@ -246,6 +247,7 @@ export default function App() {
         </section>}
         {authenticated && currentPage === 'account' && <section className="member-page"><MemberExperience /></section>}
         {authenticated && currentPage === 'studio' && <CreatorPortal />}
+        {authenticated && currentPage === 'admin' && <MarketplaceAdmin />}
       </main>
 
       <footer className="site-footer"><a className="wordmark" href="#top">KREATIVE<span>POD</span></a><p>One marketplace. More ways to create.</p><small>© {new Date().getFullYear()} KREATIVE POD</small></footer>
