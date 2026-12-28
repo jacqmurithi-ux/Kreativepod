@@ -5,7 +5,8 @@ type Creator = { id: string; slug: string; display_name: string; bio: string | n
 type Membership = { creator_id: string; membership_role: string; status: string };
 type Product = { id: string; creator_id: string; title: string; slug: string; description: string; price_kes: number; status: string; created_at: string };
 type Variant = { id: string; product_id: string; creator_id: string; sku: string | null; size_label: string | null; color_label: string | null; price_override_kes: number | null };
-type Category = { id: string; name: string; slug: string };\ntype Inventory = { variant_id: string; quantity_on_hand: number; quantity_reserved: number };
+type Category = { id: string; name: string; slug: string };
+type Inventory = { variant_id: string; quantity_on_hand: number; quantity_reserved: number };
 
 export default function CreatorPortal() {
   const [loading, setLoading] = useState(true);
@@ -14,7 +15,10 @@ export default function CreatorPortal() {
   const [creator, setCreator] = useState<Creator | null>(null);
   const [membership, setMembership] = useState<Membership | null>(null);
   const [products, setProducts] = useState<Product[]>([]);
-  const [variants, setVariants] = useState<Variant[]>([]);\n  const [inventory, setInventory] = useState<Inventory[]>([]);\n  const [deltas, setDeltas] = useState<Record<string,string>>({});\n  const [reasons, setReasons] = useState<Record<string,string>>({});
+  const [variants, setVariants] = useState<Variant[]>([]);
+  const [inventory, setInventory] = useState<Inventory[]>([]);
+  const [deltas, setDeltas] = useState<Record<string,string>>({});
+  const [reasons, setReasons] = useState<Record<string,string>>({});
   const [categories, setCategories] = useState<Category[]>([]);
   const [title, setTitle] = useState('');
   const [slug, setSlug] = useState('');
@@ -60,7 +64,13 @@ export default function CreatorPortal() {
           .select('id,product_id,creator_id,sku,size_label,color_label,price_override_kes')
           .in('product_id', ps.map(p => p.id));
         if (variantError) setMessage(variantError.message);
-        setVariants((variantRows ?? []) as Variant[]);\n        const ids = (variantRows ?? []).map((v: Variant) => v.id);\n        if (ids.length) {\n          const { data: stockRows, error: stockError } = await supabase.from('kp_variant_inventory').select('variant_id,quantity_on_hand,quantity_reserved').in('variant_id', ids);\n          if (stockError) setMessage(stockError.message);\n          setInventory((stockRows ?? []) as Inventory[]);\n        } else setInventory([]);
+        setVariants((variantRows ?? []) as Variant[]);
+        const ids = (variantRows ?? []).map((v: Variant) => v.id);
+        if (ids.length) {
+          const { data: stockRows, error: stockError } = await supabase.from('kp_variant_inventory').select('variant_id,quantity_on_hand,quantity_reserved').in('variant_id', ids);
+          if (stockError) setMessage(stockError.message);
+          setInventory((stockRows ?? []) as Inventory[]);
+        } else setInventory([]);
       } else { setVariants([]); setInventory([]); }
     }
     setLoading(false);
@@ -103,7 +113,24 @@ export default function CreatorPortal() {
     await load();
   }
 
-  async function submitForReview(productId: string) {\n    if (!supabase) return; setBusy(true);\n    const { error } = await supabase.rpc('kp_submit_product_for_review', { p_product_id: productId });\n    setBusy(false); if (error) { setMessage(error.message); return; }\n    setMessage('Product submitted for marketplace review.'); await load();\n  }\n\n  async function adjustStock(variantId: string) {\n    if (!supabase) return; const delta = Number(deltas[variantId]); const reason = (reasons[variantId] ?? '').trim();\n    if (!Number.isSafeInteger(delta) || delta === 0) { setMessage('Enter a non-zero whole-unit adjustment.'); return; }\n    if (reason.length < 4 || reason.length > 500) { setMessage('Enter a reason between 4 and 500 characters.'); return; }\n    setBusy(true); const { error } = await supabase.rpc('kp_adjust_variant_inventory', { p_variant_id: variantId, p_delta: delta, p_reason: reason });\n    setBusy(false); if (error) { setMessage(error.message); return; }\n    setDeltas(s => ({...s,[variantId]:''})); setReasons(s => ({...s,[variantId]:''}));\n    setMessage('Inventory adjustment recorded and audited.'); await load();\n  }\n\n  if (loading) return <section className="portal-section" aria-live="polite"><p className="eyebrow">CREATOR WORKSPACE</p><h2>Loading your workspace…</h2></section>;
+  async function submitForReview(productId: string) {
+    if (!supabase) return; setBusy(true);
+    const { error } = await supabase.rpc('kp_submit_product_for_review', { p_product_id: productId });
+    setBusy(false); if (error) { setMessage(error.message); return; }
+    setMessage('Product submitted for marketplace review.'); await load();
+  }
+
+  async function adjustStock(variantId: string) {
+    if (!supabase) return; const delta = Number(deltas[variantId]); const reason = (reasons[variantId] ?? '').trim();
+    if (!Number.isSafeInteger(delta) || delta === 0) { setMessage('Enter a non-zero whole-unit adjustment.'); return; }
+    if (reason.length < 4 || reason.length > 500) { setMessage('Enter a reason between 4 and 500 characters.'); return; }
+    setBusy(true); const { error } = await supabase.rpc('kp_adjust_variant_inventory', { p_variant_id: variantId, p_delta: delta, p_reason: reason });
+    setBusy(false); if (error) { setMessage(error.message); return; }
+    setDeltas(s => ({...s,[variantId]:''})); setReasons(s => ({...s,[variantId]:''}));
+    setMessage('Inventory adjustment recorded and audited.'); await load();
+  }
+
+  if (loading) return <section className="portal-section" aria-live="polite"><p className="eyebrow">CREATOR WORKSPACE</p><h2>Loading your workspace…</h2></section>;
   if (!userId) return <section className="portal-section"><p className="eyebrow">CREATOR WORKSPACE</p><h2>Sign in to continue</h2><p>{message}</p></section>;
 
   return <section className="portal-section" id="creator-workspace">
