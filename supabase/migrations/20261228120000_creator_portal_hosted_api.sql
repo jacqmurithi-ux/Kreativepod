@@ -72,7 +72,7 @@ create or replace function public.kp_creator_product_create(
 ) returns jsonb
 language plpgsql security definer set search_path=''
 as $$
-declare v_actor uuid:=auth.uid(); v_creator_id uuid; v_product_id uuid;
+declare v_actor uuid:=auth.uid(); v_creator_id uuid; v_product_id uuid; v_variant_id uuid;
 begin
   if v_actor is null then raise exception 'authentication required' using errcode='28000'; end if;
   if length(btrim(coalesce(p_title,''))) not between 1 and 160
@@ -93,7 +93,10 @@ begin
   values(v_creator_id,p_category_id,btrim(p_title),p_slug,btrim(coalesce(p_description,'')),p_price_kes,'draft')
   returning id into v_product_id;
   insert into public.kp_product_variants(product_id,creator_id,attributes)
-  values(v_product_id,v_creator_id,'{}'::jsonb);
+  values(v_product_id,v_creator_id,'{}'::jsonb)
+  returning id into v_variant_id;
+  insert into public.kp_variant_inventory(variant_id,quantity_on_hand,quantity_reserved)
+  values(v_variant_id,0,0) on conflict(variant_id) do nothing;
   insert into private.kp_marketplace_audit(actor_user_id,action,entity_type,entity_id,details)
   values(v_actor,'creator_product_created','product',v_product_id,jsonb_build_object('creator_id',v_creator_id,'status','draft'));
   return jsonb_build_object('product_id',v_product_id,'status','draft');
