@@ -13,7 +13,7 @@ describe('Timau production kp_* catalogue adapter', () => {
       id: 'creator-1', slug: 'timau-sports', display_name: 'Timau Sports', bio: null,
     }])).toEqual([{
       user_id: 'creator-1', slug: 'timau-sports', display_name: 'Timau Sports',
-      bio: '', avatar_path: null, cover_path: null,
+      bio: '',
     }]);
   });
 
