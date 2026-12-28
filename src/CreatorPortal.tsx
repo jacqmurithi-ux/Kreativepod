@@ -6,14 +6,13 @@ type Application = {
   id: string; user_id: string; display_name: string; requested_handle: string;
   about: string; portfolio_url: string | null; status: string; submitted_at: string;
 };
-type CreatorProfile = { creator_id: string; slug: string; display_name: string; bio: string | null };
+type CreatorProfile = { creator_id: string; user_id: string; slug: string; display_name: string; bio: string | null; avatar_path: string | null; cover_path: string | null };
 type Product = {
   id: string; slug: string; name: string; description: string; product_type: 'physical' | 'digital';
   status: string; currency: string; base_price_minor: number; created_at: string;
 };
 type ProductVariant = { id: string; product_id: string; sku: string | null; name: string; price_minor: number; quantity_on_hand: number; quantity_reserved: number };
 type ProductMedia = { id: string; product_id: string; storage_path: string; alt_text: string; sort_order: number; is_primary: boolean; signed_url: string };
-const MEDIA_BUCKET = 'kp-product-media';
 type CreatorSummary = { user_id: string; slug: string; display_name: string; status: 'active' | 'suspended'; approved_at: string };
 type AdminStats = { members: number; pending: number; active: number; suspended: number; products: number; draft: number; review: number; published: number };
 type AdminMember = { user_id: string; email: string | null; display_name: string; joined_at: string; creator_status: string | null; creator_slug: string | null; latest_application_status: string | null };
@@ -24,7 +23,6 @@ export default function CreatorPortal() {
   const [loading, setLoading] = useState(true);
   const [message, setMessage] = useState('');
   const [profileLoadIssue, setProfileLoadIssue] = useState('');
-  const [userId, setUserId] = useState('');
   const [isAdmin, setIsAdmin] = useState(false);
   const [membership, setMembership] = useState('');
   const [application, setApplication] = useState<Application | null>(null);
@@ -43,7 +41,6 @@ export default function CreatorPortal() {
   const [productName, setProductName] = useState('');
   const [productSlug, setProductSlug] = useState('');
   const [productDescription, setProductDescription] = useState('');
-  const [productType, setProductType] = useState<'physical' | 'digital'>('physical');
   const [price, setPrice] = useState('');
   const [variants, setVariants] = useState<ProductVariant[]>([]);
   const [media, setMedia] = useState<ProductMedia[]>([]);
@@ -51,7 +48,6 @@ export default function CreatorPortal() {
   const [editName, setEditName] = useState('');
   const [editSlug, setEditSlug] = useState('');
   const [editDescription, setEditDescription] = useState('');
-  const [editType, setEditType] = useState<'physical' | 'digital'>('physical');
   const [editPrice, setEditPrice] = useState('');
   const [variantName, setVariantName] = useState('');
   const [variantSku, setVariantSku] = useState('');
@@ -66,7 +62,6 @@ export default function CreatorPortal() {
     const { data: auth } = await supabase.auth.getUser();
     const user = auth.user;
     if (!user) { setLoading(false); setMessage('Sign in to open your workspace.'); return; }
-    setUserId(user.id);
     const [{ data: adminRow }, { data: member }, { data: ownApplication }] = await Promise.all([
       supabase.rpc('kp_is_marketplace_admin'),
       supabase.from('kp_creator_members').select('creator_id,status').eq('user_id', user.id).eq('status', 'active').maybeSingle(),
@@ -314,7 +309,7 @@ export default function CreatorPortal() {
   useEffect(() => {
     if (!selectedProduct) return;
     setEditName(selectedProduct.name); setEditSlug(selectedProduct.slug);
-    setEditDescription(selectedProduct.description); setEditType(selectedProduct.product_type);
+    setEditDescription(selectedProduct.description);
     setEditPrice((selectedProduct.base_price_minor / 100).toFixed(2));
   }, [selectedProductId]);
 
