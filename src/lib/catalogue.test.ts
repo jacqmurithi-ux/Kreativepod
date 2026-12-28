@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { mapKpCategories, mapKpCreators, mapKpProducts } from './kpCatalogue';
+import { mapKpCategories, mapKpCreators, mapKpProducts } from './catalogue';
 
 describe('canonical KREATIVE POD catalogue adapter', () => {
   it('maps canonical categories without changing identifiers', () => {
