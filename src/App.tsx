@@ -63,9 +63,9 @@ export default function App() {
         { data: categoryRows, error: categoriesError },
         { data: creatorRows, error: creatorsError },
       ] = await Promise.all([
-        supabase!.from('kp_products').select('id,creator_id,category_id,title,slug,description,price_kes').eq('status', 'published').order('created_at', { ascending: false }).limit(60),
-        supabase!.from('kp_categories').select('id,name,slug').eq('active', true).order('sort_order', { ascending: true }),
-        supabase!.from('kp_creators').select('id,slug,display_name,bio,avatar_path,cover_path').eq('status', 'active').order('display_name', { ascending: true }),
+        supabase!.from('products').select('id,creator_id,category_id,name,slug,description,product_type,currency,base_price_minor').eq('status', 'published').order('published_at', { ascending: false }).limit(60),
+        supabase!.from('categories').select('id,name,slug').eq('is_active', true).order('sort_order', { ascending: true }),
+        supabase!.from('creator_profiles').select('user_id,slug,display_name,bio,avatar_path,cover_path').order('display_name', { ascending: true }),
       ]);
       if (cancelled) return;
       if (productsError || categoriesError || creatorsError) {
@@ -220,7 +220,7 @@ export default function App() {
 
         <section className="creator-spotlight-section" id="creator-spotlight">
           {spotlightCreator && <div className="creator-spotlight">
-            <div className="creator-spotlight-cover">{spotlightCreator.cover_path && supabase ? <img src={supabase.storage.from('kp-creator-profile-media').getPublicUrl(spotlightCreator.cover_path).data.publicUrl} alt="" /> : <span>Meet the maker</span>}</div>
+            <div className="creator-spotlight-cover">{spotlightCreator.cover_path && supabase ? <img src={supabase.storage.from('kp-creator-avatars').getPublicUrl(spotlightCreator.cover_path).data.publicUrl} alt="" /> : <span>Meet the maker</span>}</div>
             <div className="creator-spotlight-copy">
               <p className="eyebrow">CREATOR SPOTLIGHT</p><h2>{spotlightCreator.display_name}</h2>
               <p>{spotlightCreator.bio || 'A little story behind the work.'}</p>
