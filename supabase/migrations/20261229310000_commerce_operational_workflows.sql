@@ -493,7 +493,7 @@ end $$;
 create or replace function public.kp_admin_retire_fee_policy(
   p_policy_id uuid,p_effective_to timestamptz,p_request_id uuid
 ) returns uuid language plpgsql security definer set search_path=pg_catalog,public,private
-as $
+as $$
 declare v_actor uuid:=auth.uid(); v_policy public.kp_platform_fee_policies%rowtype;
 begin
   if v_actor is null or not private.is_platform_admin() then
@@ -518,7 +518,7 @@ begin
     'fee-policy-retired:'||p_policy_id::text)
   on conflict(dedupe_key) where dedupe_key is not null do nothing;
   return p_policy_id;
-end $;
+end $$;
 
 revoke all on function public.kp_admin_set_provider_staff(uuid,uuid,text,text,uuid) from public,anon;
 revoke all on function public.kp_provider_staff_accept_invite(uuid) from public,anon;
