@@ -21,6 +21,10 @@ begin
   if not found or v_job.status<>'approved' or v_job.accepted_quote_id is null then
     raise exception 'Only an approved and quoted production job can be handed to a provider' using errcode='23514';
   end if;
+  if not exists(select 1 from public.kp_order_items oi join public.kp_orders o on o.id=oi.order_id
+    where oi.id=v_job.order_item_id and o.status='paid' and o.payment_status='paid') then
+    raise exception 'Paid order status is required for provider custody transfer' using errcode='23514';
+  end if;
   select f.* into v_fulfilment from public.kp_fulfilments f
    join public.kp_order_items oi on oi.order_id=f.order_id and oi.creator_id=f.creator_id
    where oi.id=v_job.order_item_id and f.creator_id=v_actor for update of f;
@@ -73,6 +77,10 @@ begin
    for update of j;
   if not found then raise exception 'Assigned production job not found' using errcode='P0002'; end if;
   v_old:=v_job.status;
+  if not exists(select 1 from public.kp_order_items oi join public.kp_orders o on o.id=oi.order_id
+    where oi.id=v_job.order_item_id and o.status='paid' and o.payment_status='paid') then
+    raise exception 'Production job is held because the order is not paid' using errcode='23514';
+  end if;
   if not (
     (v_old='in_production' and p_status in ('quality_check','disputed','cancelled'))
     or (v_old='quality_check' and p_status in ('completed','disputed','cancelled'))
@@ -130,6 +138,10 @@ begin
   if not found or v_job.status<>'completed' then
     raise exception 'Only completed assigned production jobs can be returned' using errcode='23514';
   end if;
+  if not exists(select 1 from public.kp_order_items oi join public.kp_orders o on o.id=oi.order_id
+    where oi.id=v_job.order_item_id and o.status='paid' and o.payment_status='paid') then
+    raise exception 'Production return is held because the order is not paid' using errcode='23514';
+  end if;
   select f.id,fi.id into v_fulfilment_id,v_item_id
     from public.kp_fulfilments f
     join public.kp_fulfilment_items fi on fi.fulfilment_id=f.id
@@ -181,7 +193,9 @@ begin
     raise exception 'Only ready creator fulfilment items can be handed to a customer' using errcode='23514';
   end if;
   select * into v_fulfilment from public.kp_fulfilments where id=v_item.fulfilment_id for update;
-  select customer_user_id into v_customer from public.kp_orders where id=v_item.order_id;
+  select customer_user_id into v_customer from public.kp_orders
+   where id=v_item.order_id and status='paid' and payment_status='paid';
+  if not found then raise exception 'Customer handoff is held because the order is not paid' using errcode='23514'; end if;
   if v_customer is null then
     raise exception 'Guest customer handoff requires a separately verified service workflow' using errcode='23514';
   end if;
@@ -238,6 +252,10 @@ begin
   if not found or v_handoff.status<>'pending' then
     raise exception 'Pending handoff not found' using errcode='P0002';
   end if;
+  if not exists(select 1 from public.kp_orders o where o.id=v_handoff.order_id
+    and o.status='paid' and o.payment_status='paid') then
+    raise exception 'Handoff is held because the order is not paid' using errcode='23514';
+  end if;
   v_recipient:=coalesce(v_handoff.to_creator_id=v_actor,false)
     or coalesce(v_handoff.to_customer_user_id=v_actor,false)
     or (v_handoff.to_provider_id is not null and exists(
@@ -265,6 +283,7 @@ begin
   elsif v_handoff.to_customer_user_id is not null and v_handoff.fulfilment_item_id is not null then
     update public.kp_fulfilment_items set status='completed',updated_at=now()
      where id=v_handoff.fulfilment_item_id and status in ('ready','dispatched');
+    if not found then raise exception 'Fulfilment item is not ready for customer receipt' using errcode='23514'; end if;
     update public.kp_fulfilments f set status='completed',completed_at=now(),updated_at=now()
      where f.id=v_handoff.fulfilment_id and f.status in ('ready','dispatched')
        and not exists(select 1 from public.kp_fulfilment_items fi
