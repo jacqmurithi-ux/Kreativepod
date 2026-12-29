@@ -87,9 +87,46 @@ begin
   return case when p_approve then 'verified' else 'suspended' end;
 end $$;
 
+
+create or replace function public.kp_creator_list_payout_destinations()
+returns table(destination_id uuid,provider text,masked_reference text,status text,is_default boolean,verified_at timestamptz,created_at timestamptz)
+language plpgsql security definer set search_path=pg_catalog,public
+as $
+declare v_actor uuid:=auth.uid();
+begin
+  if v_actor is null then raise exception 'Sign in required' using errcode='42501'; end if;
+  return query select d.id,d.provider,
+    repeat('•',greatest(0,char_length(d.protected_destination_reference)-4))
+      ||right(d.protected_destination_reference,4),
+    d.status,d.is_default,d.verified_at,d.created_at
+  from public.kp_payout_destinations d where d.creator_id=v_actor
+  order by d.created_at desc;
+end $;
+
+create or replace function public.kp_admin_list_pending_payout_destinations()
+returns table(destination_id uuid,creator_id uuid,provider text,masked_reference text,status text,created_at timestamptz)
+language plpgsql security definer set search_path=pg_catalog,public,private
+as $
+begin
+  if auth.uid() is null or not private.is_platform_admin() then
+    raise exception 'Platform administrator access required' using errcode='42501';
+  end if;
+  return query select d.id,d.creator_id,d.provider,
+    repeat('•',greatest(0,char_length(d.protected_destination_reference)-4))
+      ||right(d.protected_destination_reference,4),
+    d.status,d.created_at
+  from public.kp_payout_destinations d
+  where d.status='pending_verification'
+  order by d.created_at;
+end $;
+
 revoke all on function public.kp_creator_submit_payout_destination(text,text,uuid) from public,anon;
 revoke all on function public.kp_admin_verify_payout_destination(uuid,boolean,boolean,uuid) from public,anon;
 grant execute on function public.kp_creator_submit_payout_destination(text,text,uuid) to authenticated;
 grant execute on function public.kp_admin_verify_payout_destination(uuid,boolean,boolean,uuid) to authenticated;
+revoke all on function public.kp_creator_list_payout_destinations() from public,anon;
+revoke all on function public.kp_admin_list_pending_payout_destinations() from public,anon;
+grant execute on function public.kp_creator_list_payout_destinations() to authenticated;
+grant execute on function public.kp_admin_list_pending_payout_destinations() to authenticated;
 
 commit;
