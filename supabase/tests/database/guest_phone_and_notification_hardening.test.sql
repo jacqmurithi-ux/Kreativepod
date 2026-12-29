@@ -1,0 +1,13 @@
+begin;
+select plan(9);
+select has_function('public','mark_notification_read',array['bigint'],'member notification acknowledgement RPC exists');
+select ok((select prosecdef from pg_proc where oid='public.mark_notification_read(bigint)'::regprocedure),'notification acknowledgement runs with controlled definer privileges');
+select ok(has_function_privilege('authenticated','public.mark_notification_read(bigint)','EXECUTE'),'authenticated members can acknowledge notifications');
+select ok(not has_function_privilege('anon','public.mark_notification_read(bigint)','EXECUTE'),'anonymous visitors cannot acknowledge notifications');
+select ok((select pg_get_functiondef('public.mark_notification_read(bigint)'::regprocedure) ilike '%auth.uid()%' and pg_get_functiondef('public.mark_notification_read(bigint)'::regprocedure) ilike '%user_id = v_user_id%' and pg_get_functiondef('public.mark_notification_read(bigint)'::regprocedure) ilike '%read_at = coalesce%'),'notification update is restricted to caller and is idempotent');
+select ok(exists(select 1 from pg_trigger where tgrelid='public.kp_orders'::regclass and tgname='kp_orders_require_guest_phone' and not tgisinternal),'guest phone validation trigger is installed');
+select ok((select pg_get_functiondef('public.kp_require_guest_order_phone()'::regprocedure) ilike '%new.customer_user_id is null%' and pg_get_functiondef('public.kp_require_guest_order_phone()'::regprocedure) ilike '%new.guest_phone%' and pg_get_functiondef('public.kp_require_guest_order_phone()'::regprocedure) ilike '%22023%'),'guest order trigger rejects absent or invalid phone details');
+select ok(not has_function_privilege('anon','public.kp_require_guest_order_phone()','EXECUTE'),'trigger function is not callable by anonymous clients');
+select ok(exists(select 1 from pg_trigger where tgrelid='public.kp_orders'::regclass and tgname='kp_orders_require_guest_phone' and (tgtype & 2)=2),'guest contact validation runs before order insertion');
+select * from finish();
+rollback;
