@@ -17,7 +17,7 @@ export interface CreatorSalesFeeBreakdown {
 /** Round a non-negative integer-minor-unit fee half up, without floating point. */
 export function calculateCreatorSalesPlatformFee(
   paidMerchandiseMinor: number,
-  approvedPodCostMinor = 0,
+  approvedPodCostMinor: number,
   feeBasisPoints: number,
 ): CreatorSalesFeeBreakdown {
   for (const [label, amount] of [
