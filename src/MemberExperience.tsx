@@ -18,7 +18,6 @@ export default function MemberExperience() {
   const [orders, setOrders] = useState<MemberOrder[]>([]);
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
-  const [refreshingOrderId, setRefreshingOrderId] = useState('');
 
   const load = useCallback(async () => {
     if (!supabase) { setLoading(false); setFeedback('Account services are not configured.'); return; }
@@ -87,24 +86,6 @@ export default function MemberExperience() {
     setFeedback('Product removed from your saved list.');
   }
 
-  async function refreshPaymentStatus(orderId: string) {
-    if (!supabase || refreshingOrderId) return;
-    setRefreshingOrderId(orderId);
-    const { data, error } = await supabase.functions.invoke('paystack-payments', {
-      body: { action: 'status', order_id: orderId },
-    });
-    setRefreshingOrderId('');
-    if (error || !data) { setFeedback('Payment status is unavailable right now. No payment action was taken.'); return; }
-    setOrders(items => items.map(order => order.id === orderId ? {
-      ...order,
-      status: String(data.order_status ?? order.status),
-      payment_status: String(data.payment_status ?? order.payment_status),
-      attempts: Array.isArray(data.attempts) ? data.attempts : order.attempts,
-      reservation_active: typeof data.reservation_active === 'boolean' ? data.reservation_active : order.reservation_active,
-      reservation_expires_at: typeof data.reservation_expires_at === 'string' ? data.reservation_expires_at : null,
-    } : order));
-    setFeedback('Payment status refreshed from the secure order record.');
-  }
 
   async function markRead(id: number) {
     if (!supabase) return;
@@ -143,9 +124,7 @@ export default function MemberExperience() {
               <small>{item.currency} {(item.unit_price_minor / 100).toFixed(2)} each · line total {item.currency} {(item.merchandise_total_minor / 100).toFixed(2)}</small>
             </li>)}</ul> : <small>Item details are not available for this order.</small>}
             {order.status === 'expired' && order.payment_status !== 'paid' && <p className="form-feedback" role="status">This order expired and its stock reservation was released. Do not start a new payment. If you already paid, refresh the status and contact support for manual reconciliation.</p>}
-            <><button className="portal-quiet-button" type="button" disabled={refreshingOrderId === order.id} onClick={() => void refreshPaymentStatus(order.id)}>{refreshingOrderId === order.id ? 'Refreshing…' : 'Refresh payment status'}</button>
-              {order.attempts?.map(attempt => <small key={attempt.provider_reference}>Payment attempt: {attempt.status} · {attempt.provider_reference}{attempt.verified_at ? ' · verified ' + new Date(attempt.verified_at).toLocaleString() : ''}</small>)}
-              {typeof order.reservation_active === 'boolean' && <small>Inventory reservation: {order.reservation_active ? 'active' : 'not active'}{order.reservation_expires_at ? ' · expires ' + new Date(order.reservation_expires_at).toLocaleString() : ''}</small>}</></div>
+            <p className="member-note">Payment confirmation is handled by the secure order service. This account page does not initiate or refresh payment verification.</p></div>
           <strong>{order.currency} {(order.total_minor / 100).toFixed(2)}</strong>
         </article>)}</div> : <p className="member-note">Orders placed through KREATIVE POD will appear here. Your order history is private to your signed-in account.</p>}
       </div>
