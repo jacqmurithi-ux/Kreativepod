@@ -1,5 +1,5 @@
 begin;
-select plan(10);
+select plan(12);
 
 select has_function('public','kp_dispatch_commerce_notifications',array['integer'],'commerce notification dispatcher exists');
 select has_column('public','user_notifications','source_outbox_event_id','notifications retain their source outbox event');
@@ -23,6 +23,14 @@ select ok((select pg_get_constraintdef(oid) ilike '%commerce_payout_destination_
   from pg_constraint where conrelid='public.user_notifications'::regclass
     and conname='user_notifications_event_type_check'),
   'payout destination verification updates are included in the notification contract');
+select ok((select pg_get_constraintdef(oid) ilike '%commerce_handoff_created%'
+  from pg_constraint where conrelid='public.user_notifications'::regclass
+    and conname='user_notifications_event_type_check'),
+  'custody handoff creation is included in the notification contract');
+select ok((select pg_get_constraintdef(oid) ilike '%commerce_handoff_confirmed%'
+  from pg_constraint where conrelid='public.user_notifications'::regclass
+    and conname='user_notifications_event_type_check'),
+  'custody handoff confirmation is included in the notification contract');
 
 select * from finish();
 rollback;
