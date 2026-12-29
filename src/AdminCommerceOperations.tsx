@@ -12,6 +12,7 @@ type FinanceHold = { id: string; order_id: string; hold_code: string; status: st
 type Earning = { id: string; creator_id: string; creator_entitlement_minor: number; currency: string; status: string; eligible_at: string };
 type LedgerTransaction = { id: string; transaction_type: string; source_type: string; currency: string; effective_at: string; status: string };
 type PayoutItem = { id: string; batch_id: string; creator_id: string; eligible_payout_minor: number; status: string };
+type DestinationReview = { destination_id:string; creator_id:string; provider:string; masked_reference:string; status:string; created_at:string };
 
 function requestId() { return crypto.randomUUID(); }
 
@@ -27,6 +28,7 @@ export default function AdminCommerceOperations() {
   const [earnings,setEarnings]=useState<Earning[]>([]);
   const [ledgerTransactions,setLedgerTransactions]=useState<LedgerTransaction[]>([]);
   const [payoutItems,setPayoutItems]=useState<PayoutItem[]>([]);
+  const [destinationReviews,setDestinationReviews]=useState<DestinationReview[]>([]);
   const [providerName, setProviderName] = useState('');
   const [providerId, setProviderId] = useState('');
   const [serviceCode, setServiceCode] = useState('apparel_printing');
@@ -45,7 +47,7 @@ export default function AdminCommerceOperations() {
 
   const load = useCallback(async () => {
     if (!supabase) return;
-    const [providerResult, serviceResult, staffResult, policyResult, refundResult, disputeResult, payoutResult, holdResult, earningResult, ledgerResult, payoutItemResult] = await Promise.all([
+    const [providerResult, serviceResult, staffResult, policyResult, refundResult, disputeResult, payoutResult, holdResult, earningResult, ledgerResult, payoutItemResult, destinationResult] = await Promise.all([
       supabase.from('kp_fulfilment_providers').select('id,provider_name,provider_type,status').order('provider_name'),
       supabase.from('kp_provider_services').select('id,provider_id,service_code,name,service_type,status').order('created_at', { ascending: false }),
       supabase.from('kp_provider_staff_memberships').select('id,provider_id,user_id,role,status').order('created_at', { ascending: false }),
@@ -57,8 +59,9 @@ export default function AdminCommerceOperations() {
       supabase.from('kp_creator_earning_entries').select('id,creator_id,creator_entitlement_minor,currency,status,eligible_at').order('created_at',{ascending:false}).limit(50),
       supabase.from('kp_ledger_transactions').select('id,transaction_type,source_type,currency,effective_at,status').order('effective_at',{ascending:false}).limit(30),
       supabase.from('kp_payout_items').select('id,batch_id,creator_id,eligible_payout_minor,status').order('created_at',{ascending:false}).limit(50),
+      supabase.rpc('kp_admin_list_pending_payout_destinations'),
     ]);
-    const failures = [providerResult, serviceResult, staffResult, policyResult, refundResult, disputeResult, payoutResult, holdResult, earningResult, ledgerResult, payoutItemResult]
+    const failures = [providerResult, serviceResult, staffResult, policyResult, refundResult, disputeResult, payoutResult, holdResult, earningResult, ledgerResult, payoutItemResult, destinationResult]
       .filter(result => result.error);
     if (failures.length) setMessage(failures[0].error?.message ?? 'Some commerce operations could not be loaded.');
     setProviders((providerResult.data ?? []) as Provider[]);
@@ -72,6 +75,7 @@ export default function AdminCommerceOperations() {
     setEarnings((earningResult.data??[]) as Earning[]);
     setLedgerTransactions((ledgerResult.data??[]) as LedgerTransaction[]);
     setPayoutItems((payoutItemResult.data??[]) as PayoutItem[]);
+    setDestinationReviews((destinationResult.data??[]) as DestinationReview[]);
     if (!providerId && providerResult.data?.length) setProviderId(providerResult.data[0].id);
   }, [providerId]);
 
@@ -202,6 +206,14 @@ export default function AdminCommerceOperations() {
     });
   }
 
+  async function verifyDestination(row:DestinationReview,approve:boolean,makeDefault:boolean){
+    await perform(approve?'Payout destination ownership verified.':'Payout destination rejected.',async()=>{
+      const {error}=await supabase!.rpc('kp_admin_verify_payout_destination',{
+        p_destination_id:row.destination_id,p_approve:approve,p_make_default:makeDefault,p_request_id:requestId(),
+      });return {error};
+    });
+  }
+
   async function preparePayoutBatch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     await perform('Payout batch prepared. No transfer has been initiated.', async () => {
@@ -327,6 +339,15 @@ export default function AdminCommerceOperations() {
       <h4>Payout item status</h4>
       {payoutItems.length===0?<p className="portal-empty">No payout items have been prepared.</p>:payoutItems.map(row=><div className="variant-row" key={row.id}><div><strong>KES {(row.eligible_payout_minor/100).toFixed(2)}</strong><small>Creator {row.creator_id.slice(0,8)}… · {row.status}</small></div></div>)}
       <p className="portal-footnote">Order earnings posting and provider-result reconciliation are service-role-only. This dashboard is read-only for ledger and earnings. No financial posting or payout transfer is initiated from the browser.</p>
+    </div>
+
+    <div className="admin-panel">
+      <div className="portal-subheading"><div><p className="eyebrow">PAYOUT DESTINATION REVIEW</p><h3>Ownership verification</h3></div><span className="portal-count">{destinationReviews.length} pending</span></div>
+      {destinationReviews.length===0?<p className="portal-empty">No payout destinations are awaiting verification.</p>:destinationReviews.map(row=><article className="review-card" key={row.destination_id}>
+        <strong>{row.provider.replaceAll('_',' ')} · {row.masked_reference}</strong><small>Creator {row.creator_id.slice(0,8)}… · submitted {new Date(row.created_at).toLocaleDateString()}</small>
+        <div className="review-actions"><button className="portal-primary" type="button" disabled={busy} onClick={()=>void verifyDestination(row,true,true)}>Verify & set default</button><button className="portal-danger" type="button" disabled={busy} onClick={()=>void verifyDestination(row,false,false)}>Reject</button></div>
+      </article>)}
+      <p className="portal-footnote">Review ownership evidence outside this screen before approving. Only a masked destination reference is shown. Verification does not initiate or authorize a payout transfer by itself.</p>
     </div>
     <div className="admin-panel">
       <div className="portal-subheading"><div><p className="eyebrow">CREATOR PAYOUTS</p><h3>Preparation and approval</h3></div></div>
