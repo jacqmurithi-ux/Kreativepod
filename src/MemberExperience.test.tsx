@@ -112,57 +112,13 @@ describe('signed-in member journey', () => {
     expect(host.textContent).toContain('line total KES 1250.00');
   });
 
-  it('loads private order history and refreshes payment, attempt and reservation evidence', async () => {
-    mocks.invoke.mockResolvedValue({
-      data: {
-        order_status: 'processing',
-        payment_status: 'paid',
-        attempts: [{ status: 'succeeded', provider_reference: 'kp_redacted_ref_01', verified_at: '2026-12-24T10:05:00.000Z' }],
-        reservation_active: true,
-        reservation_expires_at: '2026-12-24T10:30:00.000Z',
-      },
-      error: null,
-    });
+  it('keeps payment verification controls out of the member account page', async () => {
     await act(async () => { root.render(<MemberExperience />); await new Promise(resolve => setTimeout(resolve, 0)); });
     expect(host.textContent).toContain('KP-2026-0001');
     expect(host.textContent).toContain('unpaid');
-    const refresh = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Refresh payment status');
-    expect(refresh).toBeTruthy();
-    await act(async () => {
-      refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await new Promise(resolve => setTimeout(resolve, 0));
-    });
-    expect(mocks.invoke).toHaveBeenCalledWith('paystack-payments', { body: { action: 'status', order_id: 'order-a' } });
-    expect(host.textContent).toContain('paid');
-    expect(host.textContent).toContain('processing');
-    expect(host.textContent).toContain('succeeded');
-    expect(host.textContent).toContain('kp_redacted_ref_01');
-    expect(host.textContent).toContain('Inventory reservation: active');
-    expect(host.textContent).toContain('Payment status refreshed from the secure order record.');
-  });
-
-  it('explains an expired unpaid member order after secure status refresh', async () => {
-    mocks.invoke.mockResolvedValue({
-      data: {
-        order_status: 'expired',
-        payment_status: 'unpaid',
-        attempts: [],
-        reservation_active: false,
-        reservation_expires_at: '2026-12-24T10:30:00.000Z',
-      },
-      error: null,
-    });
-    await act(async () => { root.render(<MemberExperience />); await new Promise(resolve => setTimeout(resolve, 0)); });
-    const refresh = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === 'Refresh payment status');
-    expect(refresh).toBeTruthy();
-    await act(async () => {
-      refresh?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
-      await new Promise(resolve => setTimeout(resolve, 0));
-    });
-    expect(host.textContent).toContain('expired');
-    expect(host.textContent).toContain('stock reservation was released');
-    expect(host.textContent).toContain('Do not start a new payment');
-    expect(host.textContent).toContain('manual reconciliation');
+    expect([...host.querySelectorAll('button')].some(button => button.textContent?.trim() === 'Refresh payment status')).toBe(false);
+    expect(mocks.invoke).not.toHaveBeenCalled();
+    expect(host.textContent).toContain('does not initiate or refresh payment verification');
   });
 
   it('does not expose account data without an authenticated session', async () => {
