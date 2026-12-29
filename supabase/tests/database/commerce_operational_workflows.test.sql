@@ -1,5 +1,5 @@
 begin;
-select plan(27);
+select plan(28);
 
 select has_table('public','kp_disputes','dispute case records exist');
 select ok((select relrowsecurity from pg_class where oid='public.kp_disputes'::regclass),'dispute cases enforce RLS');
@@ -14,6 +14,7 @@ select has_function('public','kp_dispute_open',array['uuid','uuid','text','text'
 select has_function('public','kp_admin_resolve_dispute',array['uuid','text','text','uuid'],'admin dispute resolution RPC exists');
 select has_function('public','kp_admin_create_fee_policy',array['text','integer','integer','timestamp with time zone'],'versioned fee policy draft RPC exists');
 select has_function('public','kp_admin_approve_fee_policy',array['uuid','uuid'],'maker-checker fee policy approval RPC exists');
+select has_function('public','kp_admin_retire_fee_policy',array['uuid','timestamp with time zone','uuid'],'versioned fee policy retirement RPC exists');
 
 select ok(has_function_privilege('authenticated','public.kp_admin_set_provider_staff(uuid,uuid,text,text,uuid)','EXECUTE'),'authenticated role can reach admin-guarded staff RPC');
 select ok(not has_function_privilege('anon','public.kp_admin_set_provider_staff(uuid,uuid,text,text,uuid)','EXECUTE'),'anonymous role cannot change provider staff');
