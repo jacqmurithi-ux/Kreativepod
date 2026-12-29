@@ -22,7 +22,7 @@ select ok((select pg_get_functiondef('public.kp_sync_commerce_finance_hold()'::r
 select ok((select pg_get_functiondef('public.kp_sync_commerce_finance_hold()'::regprocedure)
   ilike '%status=''resolved''%'
   and pg_get_functiondef('public.kp_sync_commerce_finance_hold()'::regprocedure)
-  ilike '%not exists%'),
+  ilike '%if not v_is_open%'),
   'resolved cases clear holds only when no other active case remains');
 select ok(not has_function_privilege('authenticated','public.kp_sync_commerce_finance_hold()','EXECUTE'),
   'clients cannot manipulate finance hold synchronization directly');
