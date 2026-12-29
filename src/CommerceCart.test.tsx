@@ -107,6 +107,14 @@ describe('guest order payment status journey', () => {
   });
 
 
+  it('requires guest phone numbers on pickup and delivery order forms', async () => {
+    await renderCart();
+    expect(host.textContent).toContain('Phone number');
+    expect(host.textContent).toContain('Contact phone');
+    const phoneInputs = [...host.querySelectorAll('input[type="tel"]')] as HTMLInputElement[];
+    expect(phoneInputs.some(input => input.required && input.minLength === 7)).toBe(true);
+  });
+
   async function enterGuestCredentials() {
     const inputs = host.querySelectorAll('input');
     const orderInput = inputs[0] as HTMLInputElement;
