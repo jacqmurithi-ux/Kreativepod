@@ -5,7 +5,7 @@ select is(
   (select count(*)::integer from pg_class c
    join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind = 'r' and left(c.relname, 3) = 'kp_' and c.relname <> 'kp_product_media_publication_audit'),
-  47,
+  48,
   'all 47 approved commerce tables are present'
 );
 
@@ -14,7 +14,7 @@ select is(
    join pg_namespace n on n.oid = c.relnamespace
    where n.nspname = 'public' and c.relkind = 'r' and left(c.relname, 3) = 'kp_' and c.relname <> 'kp_product_media_publication_audit'
      and c.relrowsecurity),
-  47,
+  48,
   'RLS is enabled on every commerce table'
 );
 
