@@ -93,13 +93,15 @@ function GuestOrderLookup({ onVerifyPayment, onInitializePayment, onRefreshStatu
   const [orderNumber, setOrderNumber] = useState('');
   const [accessSecret, setAccessSecret] = useState('');
   const [result, setResult] = useState<Record<string, unknown> | null>(null);
+  const [guestHandoffs, setGuestHandoffs] = useState<Array<{ handoff_id: string; handoff_type: string; created_at: string }>>([]);
+  const [handoffProof, setHandoffProof] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
 
   async function lookup(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || busy) return;
-    setBusy(true); setMessage(''); setResult(null);
+    setBusy(true); setMessage(''); setResult(null); setGuestHandoffs([]);
     const { data, error } = await supabase.rpc('kp_guest_order_lookup', {
       p_order_number: orderNumber.trim(),
       p_order_access_secret: accessSecret.trim(),
@@ -111,6 +113,29 @@ function GuestOrderLookup({ onVerifyPayment, onInitializePayment, onRefreshStatu
       return;
     }
     setResult(row as Record<string, unknown>);
+    if (row.payment_status === 'paid' && row.status !== 'expired') {
+      const { data: handoffs, error: handoffError } = await supabase.rpc('kp_guest_list_pending_fulfilment_handoffs', {
+        p_order_number: orderNumber.trim(), p_order_access_secret: accessSecret.trim(),
+      });
+      if (handoffError) setMessage('Order found. Pending collection handoffs could not be loaded yet.');
+      else setGuestHandoffs((handoffs ?? []) as Array<{ handoff_id: string; handoff_type: string; created_at: string }>);
+    }
+  }
+
+  async function confirmGuestHandoff(handoffId: string) {
+    if (!supabase || busy) return;
+    const proof = (handoffProof[handoffId] ?? '').trim();
+    if (!proof) { setMessage('Enter the collection or delivery proof reference.'); return; }
+    setBusy(true); setMessage('');
+    const { error } = await supabase.rpc('kp_guest_confirm_fulfilment_handoff', {
+      p_order_number: orderNumber.trim(), p_order_access_secret: accessSecret.trim(),
+      p_handoff_id: handoffId, p_proof_reference: proof, p_request_id: crypto.randomUUID(),
+    });
+    setBusy(false);
+    if (error) { setMessage(error.message); return; }
+    setMessage('Collection or delivery confirmed.');
+    setGuestHandoffs(rows => rows.filter(row => row.handoff_id !== handoffId));
+    await refreshStatus();
   }
 
   async function refreshStatus() {
@@ -139,6 +164,11 @@ function GuestOrderLookup({ onVerifyPayment, onInitializePayment, onRefreshStatu
       <button type="button" disabled={busy} onClick={() => void refreshStatus()}>{busy ? "Refreshing…" : "Refresh payment status"}</button>
       {PAYSTACK_CHECKOUT_UI_ENABLED && result.payment_status !== 'paid' && result.status !== 'expired' && <button className="primary-button" type="button" onClick={() => onInitializePayment(orderNumber.trim(), accessSecret.trim(), paymentIdempotencyKey)}>Continue to Paystack test checkout</button>}
       {PAYSTACK_CHECKOUT_UI_ENABLED && result.payment_status !== 'paid' && <button type="button" onClick={() => onVerifyPayment(orderNumber.trim(), accessSecret.trim())}>Verify Paystack payment status</button>}
+      {guestHandoffs.map(handoff => <div className="guest-handoff-confirmation" key={handoff.handoff_id}>
+        <p><strong>{handoff.handoff_type === 'pickup' ? 'Pickup ready for confirmation' : 'Delivery ready for confirmation'}</strong></p>
+        <label>Collection or delivery proof reference<input required value={handoffProof[handoff.handoff_id] ?? ''} onChange={event => setHandoffProof(rows => ({ ...rows, [handoff.handoff_id]: event.target.value }))} /></label>
+        <button className="primary-button" type="button" disabled={busy} onClick={() => void confirmGuestHandoff(handoff.handoff_id)}>{busy ? 'Confirming…' : 'Confirm received'}</button>
+      </div>)}
       {Array.isArray(result.attempts) && result.attempts.map((attempt, index) => { const item = attempt as Record<string, unknown>; return <p key={index}>Payment attempt: {String(item.status)} · reference {String(item.provider_reference)}{item.verified_at ? " · verified " + new Date(String(item.verified_at)).toLocaleString() : ""}</p>; })}
       {typeof result.reservation_active === "boolean" && <p>Inventory reservation: {result.reservation_active ? "active" : "not active"}{result.reservation_expires_at ? " · expires " + new Date(String(result.reservation_expires_at)).toLocaleString() : ""}</p>}
       {result.status === 'expired' && result.payment_status !== 'paid' && <p className="form-feedback" role="status">This order has expired and its stock reservation has been released. Do not start a new payment. If you already paid, verify the payment status and contact support for manual reconciliation.</p>}
