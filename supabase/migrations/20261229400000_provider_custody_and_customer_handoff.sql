@@ -2,6 +2,10 @@
 
 begin;
 
+create policy kp_fulfilment_handoffs_customer_read on public.kp_fulfilment_handoffs
+  for select to authenticated using (exists(select 1 from public.kp_orders o
+    where o.id=kp_fulfilment_handoffs.order_id and o.customer_user_id=(select auth.uid())));
+
 create or replace function public.kp_creator_handoff_job_to_provider(
   p_job_id uuid,p_request_id uuid
 ) returns uuid language plpgsql security definer set search_path=pg_catalog,public
@@ -181,6 +185,13 @@ begin
   if v_customer is null then
     raise exception 'Guest customer handoff requires a separately verified service workflow' using errcode='23514';
   end if;
+  if exists(select 1 from public.kp_production_jobs j
+    where j.order_item_id=v_item.order_item_id and j.status='completed'
+      and not exists(select 1 from public.kp_fulfilment_handoffs h
+        where h.production_job_id=j.id and h.handoff_type='custody_out' and h.status='confirmed')) then
+    raise exception 'Creator must confirm receipt of every completed production job before customer handoff'
+      using errcode='23514';
+  end if;
   if exists(select 1 from public.kp_fulfilment_handoffs h
     where h.fulfilment_item_id=p_fulfilment_item_id and h.handoff_type in ('pickup','delivery')
       and h.status in ('pending','confirmed')) then
@@ -244,6 +255,10 @@ begin
   update public.kp_fulfilment_handoffs set status='confirmed',confirmed_by=v_actor,
     confirmed_at=now(),proof_reference=btrim(p_proof_reference) where id=p_handoff_id;
   if v_handoff.to_provider_id is not null and v_handoff.production_job_id is not null then
+    if not exists(select 1 from public.kp_production_jobs j
+      where j.id=v_handoff.production_job_id and j.status='approved') then
+      raise exception 'Production job is not approved to enter provider custody' using errcode='23514';
+    end if;
     update public.kp_production_jobs set status='in_production',
       received_at=coalesce(received_at,now()),started_at=coalesce(started_at,now()),updated_at=now()
      where id=v_handoff.production_job_id and status='approved';
