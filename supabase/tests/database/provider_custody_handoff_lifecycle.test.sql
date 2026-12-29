@@ -33,7 +33,7 @@ select ok((select pg_get_functiondef('public.kp_provider_create_return_handoff(u
   ilike '%custody_out%'),
   'provider can return only completed production jobs');
 select ok((select pg_get_functiondef('public.kp_creator_create_customer_handoff(uuid,uuid)'::regprocedure)
-  ilike '%custody_out%'' and pg_get_functiondef('public.kp_creator_create_customer_handoff(uuid,uuid)'::regprocedure)
+  ilike '%custody_out%' and pg_get_functiondef('public.kp_creator_create_customer_handoff(uuid,uuid)'::regprocedure)
   ilike '%status=''confirmed''%'),
   'creator must confirm provider return before customer handoff');
 select ok((select pg_get_functiondef('public.kp_confirm_fulfilment_handoff(uuid,text,uuid)'::regprocedure)
