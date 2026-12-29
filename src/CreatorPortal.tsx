@@ -58,7 +58,7 @@ export default function CreatorPortal() {
       const selected = active[0]; setMembership(selected);
       const [{ data: creatorRow, error: creatorError }, { data: productRows, error: productError }, { data: categoryRows }] = await Promise.all([
         supabase.from('kp_creators').select('id,slug,display_name,bio,status').eq('id', selected.creator_id).maybeSingle(),
-        supabase.from('kp_products').select('id,creator_id,title,slug,description,price_kes,status,created_at').eq('creator_id', selected.creator_id).order('created_at', { ascending: false }),
+        supabase.from('kp_products').select('id,creator_id,category_id,title,slug,description,price_kes,status,created_at').eq('creator_id', selected.creator_id).order('created_at', { ascending: false }),
         supabase.from('kp_categories').select('id,name,slug').eq('active', true).order('sort_order'),
       ]);
       if (creatorError || productError) setMessage(creatorError?.message ?? productError?.message ?? 'Creator workspace could not be loaded.');
