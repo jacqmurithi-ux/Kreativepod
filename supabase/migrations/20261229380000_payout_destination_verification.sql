@@ -91,7 +91,7 @@ end $$;
 create or replace function public.kp_creator_list_payout_destinations()
 returns table(destination_id uuid,provider text,masked_reference text,status text,is_default boolean,verified_at timestamptz,created_at timestamptz)
 language plpgsql security definer set search_path=pg_catalog,public
-as $
+as $$
 declare v_actor uuid:=auth.uid();
 begin
   if v_actor is null then raise exception 'Sign in required' using errcode='42501'; end if;
@@ -101,12 +101,12 @@ begin
     d.status,d.is_default,d.verified_at,d.created_at
   from public.kp_payout_destinations d where d.creator_id=v_actor
   order by d.created_at desc;
-end $;
+end $$;
 
 create or replace function public.kp_admin_list_pending_payout_destinations()
 returns table(destination_id uuid,creator_id uuid,provider text,masked_reference text,status text,created_at timestamptz)
 language plpgsql security definer set search_path=pg_catalog,public,private
-as $
+as $$
 begin
   if auth.uid() is null or not private.is_platform_admin() then
     raise exception 'Platform administrator access required' using errcode='42501';
@@ -118,7 +118,7 @@ begin
   from public.kp_payout_destinations d
   where d.status='pending_verification'
   order by d.created_at;
-end $;
+end $$;
 
 revoke all on function public.kp_creator_submit_payout_destination(text,text,uuid) from public,anon;
 revoke all on function public.kp_admin_verify_payout_destination(uuid,boolean,boolean,uuid) from public,anon;
