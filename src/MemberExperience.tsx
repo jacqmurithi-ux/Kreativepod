@@ -6,7 +6,9 @@ type SavedProduct = { product_id: string; created_at: string };
 type Product = { id: string; name: string; slug: string; description: string; currency: string; base_price_minor: number; product_type: string; creator_id: string };
 type Notice = { id: number; title: string; body: string; created_at: string; read_at: string | null };
 type MemberOrderItem = { id: string; product_name_snapshot: string; variant_name_snapshot: string; quantity: number; unit_price_minor: number; merchandise_total_minor: number; currency: string };
-type MemberOrder = { id: string; order_number: string; currency: string; merchandise_subtotal_minor: number; discount_total_minor: number; total_minor: number; delivery_method: string; status: string; payment_status: string; created_at: string; items?: MemberOrderItem[]; attempts?: Array<{ status: string; provider_reference: string; verified_at: string | null }>; reservation_active?: boolean; reservation_expires_at?: string | null };
+type MemberOrder = { id: string; order_number: string; currency: string; merchandise_subtotal_minor: number; discount_total_minor: number; total_minor: number; delivery_method: string; status: string; payment_status: string; created_at: string; items?: MemberOrderItem[] };
+type MemberFulfilment = { id:string; order_id:string; status:string; delivery_method:string; ready_at:string|null; completed_at:string|null };
+type MemberHandoff = { id:string; order_id:string; handoff_type:string; status:string; proof_reference:string|null; created_at:string };
 
 export default function MemberExperience() {
   const [loading, setLoading] = useState(true);
@@ -16,6 +18,9 @@ export default function MemberExperience() {
   const [saved, setSaved] = useState<Product[]>([]);
   const [notices, setNotices] = useState<Notice[]>([]);
   const [orders, setOrders] = useState<MemberOrder[]>([]);
+  const [fulfilments,setFulfilments]=useState<MemberFulfilment[]>([]);
+  const [handoffs,setHandoffs]=useState<MemberHandoff[]>([]);
+  const [handoffProofs,setHandoffProofs]=useState<Record<string,string>>({});
   const [feedback, setFeedback] = useState('');
   const [busy, setBusy] = useState(false);
 
@@ -52,6 +57,18 @@ export default function MemberExperience() {
       itemsByOrder.set(item.order_id, current);
     }
     setOrders(orderRows.map(order => ({ ...order, items: itemsByOrder.get(order.id) ?? [] })));
+    if(orderRows.length){
+      const [fulfilmentResult,handoffResult]=await Promise.all([
+        supabase.from('kp_fulfilments').select('id,order_id,status,delivery_method,ready_at,completed_at')
+          .in('order_id',orderRows.map(order=>order.id)).order('created_at',{ascending:false}),
+        supabase.from('kp_fulfilment_handoffs').select('id,order_id,handoff_type,status,proof_reference,created_at')
+          .in('order_id',orderRows.map(order=>order.id)).eq('to_customer_user_id',auth.user.id)
+          .order('created_at',{ascending:false}),
+      ]);
+      setFulfilments((fulfilmentResult.data??[]) as MemberFulfilment[]);
+      setHandoffs((handoffResult.data??[]) as MemberHandoff[]);
+      if(fulfilmentResult.error||handoffResult.error)setFeedback('Some fulfilment updates are temporarily unavailable.');
+    }else{setFulfilments([]);setHandoffs([]);}
     const rows = (savedResult.data ?? []) as SavedProduct[];
     if (rows.length) {
       const { data, error } = await supabase.from('products')
@@ -86,6 +103,19 @@ export default function MemberExperience() {
     setFeedback('Product removed from your saved list.');
   }
 
+
+  async function confirmCustomerHandoff(row:MemberHandoff){
+    if(!supabase||busy)return;
+    const proof=(handoffProofs[row.id]??'').trim();
+    if(!proof){setFeedback('Enter the pickup or delivery confirmation reference.');return;}
+    setBusy(true);setFeedback('');
+    const {error}=await supabase.rpc('kp_confirm_fulfilment_handoff',{
+      p_handoff_id:row.id,p_proof_reference:proof,p_request_id:crypto.randomUUID(),
+    });
+    setBusy(false);
+    setFeedback(error?error.message:'Your order handoff has been confirmed.');
+    if(!error)await load();
+  }
 
   async function markRead(id: number) {
     if (!supabase) return;
@@ -123,7 +153,14 @@ export default function MemberExperience() {
               {item.product_name_snapshot} — {item.variant_name_snapshot} × {item.quantity}
               <small>{item.currency} {(item.unit_price_minor / 100).toFixed(2)} each · line total {item.currency} {(item.merchandise_total_minor / 100).toFixed(2)}</small>
             </li>)}</ul> : <small>Item details are not available for this order.</small>}
-            {order.status === 'expired' && order.payment_status !== 'paid' && <p className="form-feedback" role="status">This order expired and its stock reservation was released. Do not start a new payment. If you already paid, refresh the status and contact support for manual reconciliation.</p>}
+            {order.status === 'expired' && order.payment_status !== 'paid' && <p className="form-feedback" role="status">This order expired and its stock reservation was released. Do not start a new payment. If you already paid, contact support for manual reconciliation.</p>}
+            <div className="member-fulfilment-updates">
+              {fulfilments.filter(row=>row.order_id===order.id).map(row=><p key={row.id} className="member-note">Fulfilment: <strong>{row.status.replaceAll('_',' ')}</strong>{row.ready_at?' · ready '+new Date(row.ready_at).toLocaleString():''}{row.completed_at?' · completed '+new Date(row.completed_at).toLocaleString():''}</p>)}
+              {handoffs.filter(row=>row.order_id===order.id).map(row=><div className="member-notice" key={row.id}>
+                <div><strong>{row.handoff_type.replaceAll('_',' ')} · {row.status}</strong><small>{new Date(row.created_at).toLocaleString()}</small></div>
+                {row.status==='pending'&&<div className="member-handoff-confirm"><label>Pickup / delivery proof reference<input value={handoffProofs[row.id]??''} onChange={event=>setHandoffProofs(rows=>({...rows,[row.id]:event.target.value}))} required /></label><button className="portal-quiet-button" type="button" disabled={busy} onClick={()=>void confirmCustomerHandoff(row)}>Confirm received</button></div>}
+              </div>)}
+            </div>
             <p className="member-note">Payment confirmation is handled by the secure order service. This account page does not initiate or refresh payment verification.</p></div>
           <strong>{order.currency} {(order.total_minor / 100).toFixed(2)}</strong>
         </article>)}</div> : <p className="member-note">Orders placed through KREATIVE POD will appear here. Your order history is private to your signed-in account.</p>}
