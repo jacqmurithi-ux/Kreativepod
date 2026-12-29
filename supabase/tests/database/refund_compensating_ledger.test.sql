@@ -1,5 +1,5 @@
 begin;
-select plan(15);
+select plan(14);
 
 select has_function('public','kp_finance_post_refund_compensating_ledger',array['uuid','uuid'],
   'refund compensating ledger function exists');
