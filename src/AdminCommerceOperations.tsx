@@ -8,6 +8,10 @@ type FeePolicy = { id: string; policy_key: string; version: number; fee_basis_po
 type Refund = { id: string; order_id: string; amount_minor: number; currency: string; reason_code: string; status: string };
 type Dispute = { id: string; order_id: string; case_type: string; status: string; description: string };
 type PayoutBatch = { id: string; schedule_date: string; status: string; created_by: string | null; approved_by: string | null };
+type FinanceHold = { id: string; order_id: string; hold_code: string; status: string; created_at: string };
+type Earning = { id: string; creator_id: string; creator_entitlement_minor: number; currency: string; status: string; eligible_at: string };
+type LedgerTransaction = { id: string; transaction_type: string; source_type: string; currency: string; effective_at: string; status: string };
+type PayoutItem = { id: string; batch_id: string; creator_id: string; eligible_payout_minor: number; status: string };
 
 function requestId() { return crypto.randomUUID(); }
 
@@ -19,6 +23,10 @@ export default function AdminCommerceOperations() {
   const [refunds, setRefunds] = useState<Refund[]>([]);
   const [disputes, setDisputes] = useState<Dispute[]>([]);
   const [payoutBatches, setPayoutBatches] = useState<PayoutBatch[]>([]);
+  const [financeHolds,setFinanceHolds]=useState<FinanceHold[]>([]);
+  const [earnings,setEarnings]=useState<Earning[]>([]);
+  const [ledgerTransactions,setLedgerTransactions]=useState<LedgerTransaction[]>([]);
+  const [payoutItems,setPayoutItems]=useState<PayoutItem[]>([]);
   const [providerName, setProviderName] = useState('');
   const [providerId, setProviderId] = useState('');
   const [serviceCode, setServiceCode] = useState('apparel_printing');
@@ -37,7 +45,7 @@ export default function AdminCommerceOperations() {
 
   const load = useCallback(async () => {
     if (!supabase) return;
-    const [providerResult, serviceResult, staffResult, policyResult, refundResult, disputeResult, payoutResult] = await Promise.all([
+    const [providerResult, serviceResult, staffResult, policyResult, refundResult, disputeResult, payoutResult, holdResult, earningResult, ledgerResult, payoutItemResult] = await Promise.all([
       supabase.from('kp_fulfilment_providers').select('id,provider_name,provider_type,status').order('provider_name'),
       supabase.from('kp_provider_services').select('id,provider_id,service_code,name,service_type,status').order('created_at', { ascending: false }),
       supabase.from('kp_provider_staff_memberships').select('id,provider_id,user_id,role,status').order('created_at', { ascending: false }),
@@ -45,8 +53,12 @@ export default function AdminCommerceOperations() {
       supabase.from('kp_refunds').select('id,order_id,amount_minor,currency,reason_code,status').order('created_at', { ascending: false }).limit(30),
       supabase.from('kp_disputes').select('id,order_id,case_type,status,description').order('created_at', { ascending: false }).limit(30),
       supabase.from('kp_payout_batches').select('id,schedule_date,status,created_by,approved_by').order('schedule_date', { ascending: false }).limit(20),
+      supabase.from('kp_finance_reconciliation_holds').select('id,order_id,hold_code,status,created_at').eq('status','open').order('created_at',{ascending:false}).limit(50),
+      supabase.from('kp_creator_earning_entries').select('id,creator_id,creator_entitlement_minor,currency,status,eligible_at').order('created_at',{ascending:false}).limit(50),
+      supabase.from('kp_ledger_transactions').select('id,transaction_type,source_type,currency,effective_at,status').order('effective_at',{ascending:false}).limit(30),
+      supabase.from('kp_payout_items').select('id,batch_id,creator_id,eligible_payout_minor,status').order('created_at',{ascending:false}).limit(50),
     ]);
-    const failures = [providerResult, serviceResult, staffResult, policyResult, refundResult, disputeResult, payoutResult]
+    const failures = [providerResult, serviceResult, staffResult, policyResult, refundResult, disputeResult, payoutResult, holdResult, earningResult, ledgerResult, payoutItemResult]
       .filter(result => result.error);
     if (failures.length) setMessage(failures[0].error?.message ?? 'Some commerce operations could not be loaded.');
     setProviders((providerResult.data ?? []) as Provider[]);
@@ -56,6 +68,10 @@ export default function AdminCommerceOperations() {
     setRefunds((refundResult.data ?? []) as Refund[]);
     setDisputes((disputeResult.data ?? []) as Dispute[]);
     setPayoutBatches((payoutResult.data ?? []) as PayoutBatch[]);
+    setFinanceHolds((holdResult.data??[]) as FinanceHold[]);
+    setEarnings((earningResult.data??[]) as Earning[]);
+    setLedgerTransactions((ledgerResult.data??[]) as LedgerTransaction[]);
+    setPayoutItems((payoutItemResult.data??[]) as PayoutItem[]);
     if (!providerId && providerResult.data?.length) setProviderId(providerResult.data[0].id);
   }, [providerId]);
 
@@ -112,6 +128,15 @@ export default function AdminCommerceOperations() {
         p_service_id: service.id, p_status: status, p_request_id: requestId(),
       });
       return { error };
+    });
+  }
+
+  async function setStaffStatus(row:Staff,status:string){
+    await perform(`Provider staff access ${status}.`,async()=>{
+      const {error}=await supabase!.rpc('kp_admin_set_provider_staff',{
+        p_provider_id:row.provider_id,p_user_id:row.user_id,p_role:row.role,
+        p_status:status,p_request_id:requestId(),
+      });return {error};
     });
   }
 
@@ -247,7 +272,7 @@ export default function AdminCommerceOperations() {
         <label>Provider role<select value={staffRole} onChange={event => setStaffRole(event.target.value)}><option value="provider_manager">Provider manager</option><option value="production_operator">Production operator</option><option value="fulfilment_operator">Fulfilment operator</option><option value="read_only">Read only</option></select></label>
         <button className="portal-primary" type="submit" disabled={busy || !providerId}>Invite staff</button>
       </form>
-      {staff.filter(row => row.provider_id === providerId).map(row => <div className="variant-row" key={row.id}><div><strong>{row.role.replaceAll('_',' ')}</strong><small>{row.user_id} · {row.status}</small></div></div>)}
+      {staff.filter(row => row.provider_id === providerId).map(row => <div className="variant-row" key={row.id}><div><strong>{row.role.replaceAll('_',' ')}</strong><small>{row.user_id} · {row.status}</small></div>{row.status!=='revoked'&&<button className="portal-danger" type="button" disabled={busy} onClick={()=>void setStaffStatus(row,'revoked')}>Revoke access</button>}</div>)}
       <form className="portal-form" onSubmit={createLocation}>
         <h4>Add pickup point</h4><label>Location label<input value={locationLabel} onChange={event => setLocationLabel(event.target.value)} required /></label>
         <label>Address / town<input value={locationAddress} onChange={event => setLocationAddress(event.target.value)} required /></label>
@@ -290,6 +315,19 @@ export default function AdminCommerceOperations() {
       <p className="portal-footnote">Refund approval is separate from provider execution. Provider results must be reconciled through the trusted service workflow. Dispute decisions are audited and generate member notifications through the outbox.</p>
     </div>
 
+
+    <div className="admin-panel">
+      <div className="portal-subheading"><div><p className="eyebrow">FINANCE CONTROL</p><h3>Reconciliation and ledger overview</h3></div><span className="portal-count">{financeHolds.length} open holds</span></div>
+      <h4>Open reconciliation holds</h4>
+      {financeHolds.length===0?<p className="portal-empty">No open finance holds.</p>:financeHolds.map(hold=><article className="variant-row" key={hold.id}><div><strong>{hold.hold_code.replaceAll('_',' ')}</strong><small>Order {hold.order_id} · opened {new Date(hold.created_at).toLocaleString()}</small></div><span className="review-status">HELD</span></article>)}
+      <h4>Recent creator earnings</h4>
+      {earnings.length===0?<p className="portal-empty">No creator earnings have been posted.</p>:<div className="portal-table-wrap"><table className="portal-table"><thead><tr><th>Creator</th><th>Entitlement</th><th>Status</th><th>Eligible</th></tr></thead><tbody>{earnings.map(row=><tr key={row.id}><td>{row.creator_id.slice(0,8)}…</td><td>{row.currency} {(row.creator_entitlement_minor/100).toFixed(2)}</td><td>{row.status}</td><td>{new Date(row.eligible_at).toLocaleDateString()}</td></tr>)}</tbody></table></div>}
+      <h4>Recent balanced ledger transactions</h4>
+      {ledgerTransactions.length===0?<p className="portal-empty">No ledger transactions have been posted.</p>:<div className="portal-table-wrap"><table className="portal-table"><thead><tr><th>Type</th><th>Source</th><th>Effective</th><th>Status</th></tr></thead><tbody>{ledgerTransactions.map(row=><tr key={row.id}><td>{row.transaction_type}</td><td>{row.source_type}</td><td>{new Date(row.effective_at).toLocaleString()}</td><td>{row.status}</td></tr>)}</tbody></table></div>}
+      <h4>Payout item status</h4>
+      {payoutItems.length===0?<p className="portal-empty">No payout items have been prepared.</p>:payoutItems.map(row=><div className="variant-row" key={row.id}><div><strong>KES {(row.eligible_payout_minor/100).toFixed(2)}</strong><small>Creator {row.creator_id.slice(0,8)}… · {row.status}</small></div></div>)}
+      <p className="portal-footnote">Order earnings posting and provider-result reconciliation are service-role-only. This dashboard is read-only for ledger and earnings. No financial posting or payout transfer is initiated from the browser.</p>
+    </div>
     <div className="admin-panel">
       <div className="portal-subheading"><div><p className="eyebrow">CREATOR PAYOUTS</p><h3>Preparation and approval</h3></div></div>
       <form className="portal-form" onSubmit={preparePayoutBatch}>
