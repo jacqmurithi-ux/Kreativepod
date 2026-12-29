@@ -368,6 +368,8 @@ begin
   for v_account in
     select e.creator_financial_account_id,e.creator_id,sum(e.creator_entitlement_minor)::bigint as eligible_minor
       from public.kp_creator_earning_entries e
+      join public.kp_creator_financial_accounts fa on fa.id=e.creator_financial_account_id
+        and fa.creator_id=e.creator_id and fa.status='active'
      where e.status='available' and e.eligible_at<=now()
        and not exists(select 1 from public.kp_payout_item_earning_entries pe
          where pe.earning_entry_id=e.id and pe.status in ('reserved','paid'))
@@ -391,6 +393,8 @@ begin
     insert into public.kp_payout_item_earning_entries(payout_item_id,earning_entry_id,status)
     select v_item,e.id,case when v_dest is null then 'held' else 'reserved' end
       from public.kp_creator_earning_entries e
+      join public.kp_creator_financial_accounts fa on fa.id=e.creator_financial_account_id
+        and fa.creator_id=e.creator_id and fa.status='active'
      where e.creator_financial_account_id=v_account.creator_financial_account_id
        and e.creator_id=v_account.creator_id and e.status='available' and e.eligible_at<=now()
        and not exists(select 1 from public.kp_payout_item_earning_entries pe
