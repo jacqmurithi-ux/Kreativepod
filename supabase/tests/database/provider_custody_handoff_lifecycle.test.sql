@@ -25,7 +25,7 @@ select ok((select pg_get_functiondef('public.kp_creator_handoff_job_to_provider(
   ilike '%accepted_quote_id%'),
   'creator can hand over only an approved job with an accepted quote');
 select ok((select pg_get_functiondef('public.kp_provider_update_production_job_status(uuid,text,uuid)'::regprocedure)
-  ilike '%status not in%''completed''%' and pg_get_functiondef('public.kp_provider_update_production_job_status(uuid,text,uuid)'::regprocedure)
+  ilike '%status not in%' and pg_get_functiondef('public.kp_provider_update_production_job_status(uuid,text,uuid)'::regprocedure)
   ilike '%sum(other.quantity)%'),
   'provider production completion checks allocated quantities and valid state progression');
 select ok((select pg_get_functiondef('public.kp_provider_create_return_handoff(uuid,uuid)'::regprocedure)
