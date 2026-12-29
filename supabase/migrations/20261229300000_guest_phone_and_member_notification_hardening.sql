@@ -40,7 +40,10 @@ begin
      set read_at = coalesce(read_at, clock_timestamp())
    where id = notification_id and user_id = v_user_id;
   get diagnostics v_updated = row_count;
-  return v_updated = 1;
+  if v_updated <> 1 then
+    raise exception 'notification not found' using errcode = 'P0002';
+  end if;
+  return true;
 end;
 $$;
 revoke all on function public.mark_notification_read(bigint) from public, anon;
