@@ -44,7 +44,7 @@ export default function CreatorProductionPanel({ products }: { products: Product
     if(!productId){const first=products.find(product=>product.product_type==='physical');if(first)setProductId(first.id);}
     if(!serviceId&&serviceResult.data?.length)setServiceId(serviceResult.data[0].id);
     if(!orderItemId&&itemResult.data?.length){
-      const paid=(itemResult.data as unknown as PaidOrderItem[]).find(item=>item.kp_orders?.status==='paid'&&item.kp_orders?.payment_status==='paid');
+      const paid=(itemResult.data as unknown as PaidOrderItem[]).find(item=>item.kp_orders?.[0]?.status==='paid'&&item.kp_orders?.[0]?.payment_status==='paid');
       if(paid)setOrderItemId(paid.id);
     }
   },[orderItemId,productId,products,serviceId]);
