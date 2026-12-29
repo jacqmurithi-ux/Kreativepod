@@ -215,4 +215,20 @@ grant execute on function public.kp_admin_set_provider_service_status(uuid,text,
 grant execute on function public.kp_admin_create_provider_location(uuid,text,jsonb,text,uuid) to authenticated;
 grant execute on function public.kp_creator_request_production_job(uuid,integer,jsonb,uuid) to authenticated;
 
+
+-- Register the named POD partner in a pending state; no staff, location, quote or production access is activated.
+insert into public.kp_fulfilment_providers(provider_name,provider_type,status,contact_snapshot)
+values('MJ Tees Print Shop Timau','production','pending','{}'::jsonb)
+on conflict(provider_name_normalized) do nothing;
+
+insert into public.kp_provider_services(provider_id,service_code,name,service_type,description,status)
+select p.id,v.service_code,v.name,'print_on_demand',v.description,'pending'
+  from public.kp_fulfilment_providers p
+ cross join (values
+   ('apparel_printing','Apparel printing','Apparel printing and garment production service'),
+   ('branding','Branding','Garment branding and customization service')
+ ) as v(service_code,name,description)
+ where p.provider_name_normalized='mj tees print shop timau'
+on conflict(provider_id,service_code) do nothing;
+
 commit;
