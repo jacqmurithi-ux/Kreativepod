@@ -175,6 +175,11 @@ begin
     on conflict(creator_id,currency) do nothing;
     select id,status into v_financial_id,v_financial_status from public.kp_creator_financial_accounts
      where creator_id=v_item.creator_id and currency='KES' for update;
+    if v_financial_status='inactive' then
+      update public.kp_creator_financial_accounts set status='active',opened_at=coalesce(opened_at,now())
+       where id=v_financial_id;
+      v_financial_status:='active';
+    end if;
     if v_financial_status<>'active' then v_hold:='creator_financial_account_not_active'; exit; end if;
     v_pod_total:=v_pod_total+v_item.pod_minor;
     v_fee_total:=v_fee_total+v_item.fee_minor;
