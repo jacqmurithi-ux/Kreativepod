@@ -1,7 +1,7 @@
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import CartPanel from './CommerceCart';
+import CartPanel, { AddToCartButton } from './CommerceCart';
 
 const mocks = vi.hoisted(() => ({
   getUser: vi.fn(),
@@ -70,6 +70,42 @@ describe('guest order payment status journey', () => {
       await new Promise(resolve => setTimeout(resolve, 0));
     });
   }
+
+  it('loads a published product option and adds it to the guest marketplace cart', async () => {
+    const query: Record<string, any> = {};
+    query.select = () => query;
+    query.eq = () => query;
+    query.order = async () => ({
+      data: [{ id: 'variant-1', name: 'Large', price_minor: 245000 }],
+      error: null,
+    });
+    mocks.from.mockReturnValue(query);
+    mocks.rpc.mockImplementation(async (name: string) => {
+      if (name === 'kp_guest_cart_add_item') return { data: null, error: null };
+      return { data: [], error: null };
+    });
+
+    await act(async () => {
+      root.render(<AddToCartButton productId="product-1" />);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+    const addButton = [...host.querySelectorAll('button')].find(button => button.textContent?.includes('Add to bag'));
+    expect(addButton).toBeTruthy();
+    await act(async () => {
+      addButton?.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+
+    expect(mocks.from).toHaveBeenCalledWith('product_variants');
+    expect(mocks.rpc).toHaveBeenCalledWith('kp_guest_cart_add_item', {
+      p_guest_token: 'a'.repeat(64),
+      p_product_id: 'product-1',
+      p_variant_id: 'variant-1',
+      p_quantity: 1,
+    });
+    expect(host.textContent).toContain('Added to your bag.');
+  });
+
 
   async function enterGuestCredentials() {
     const inputs = host.querySelectorAll('input');
