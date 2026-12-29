@@ -1,10 +1,8 @@
 /**
- * Pure creator-sales platform-fee calculation for the proposed KREATIVE POD policy.
- * The 5% fee applies after approved POD production cost is deducted from the
- * discounted paid merchandise amount. Provider charges are separate and excluded.
+ * Pure creator-sales platform-fee calculation using an explicitly supplied,
+ * versioned policy rate. No default commission or platform fee is assumed.
  * No balances, ledger entries, payments, or payouts are read or changed here.
  */
-export const PLATFORM_SALES_FEE_BASIS_POINTS = 500;
 export const BASIS_POINTS_DENOMINATOR = 10_000;
 
 export interface CreatorSalesFeeBreakdown {
@@ -20,7 +18,7 @@ export interface CreatorSalesFeeBreakdown {
 export function calculateCreatorSalesPlatformFee(
   paidMerchandiseMinor: number,
   approvedPodCostMinor = 0,
-  feeBasisPoints = PLATFORM_SALES_FEE_BASIS_POINTS,
+  feeBasisPoints: number,
 ): CreatorSalesFeeBreakdown {
   for (const [label, amount] of [
     ["Paid merchandise", paidMerchandiseMinor],
