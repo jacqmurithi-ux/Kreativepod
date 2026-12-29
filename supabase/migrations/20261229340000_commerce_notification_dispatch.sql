@@ -14,6 +14,7 @@ alter table public.user_notifications
     'commerce_refund_requested','commerce_refund_decision','commerce_refund_provider_result',
     'commerce_dispute_opened','commerce_dispute_resolved','commerce_creator_earnings_available',
     'commerce_payout_reconciled','commerce_provider_staff_membership_changed',
+    'commerce_payout_destination_submitted','commerce_payout_destination_verification_decision',
     'commerce_production_job_requested'
   ));
 create unique index user_notifications_source_event_user_uq
@@ -118,6 +119,15 @@ begin
         v_body:='Your provider staff access or role has been updated by the marketplace administrator.';
         select array[m.user_id] into v_recipients
           from public.kp_provider_staff_memberships m where m.id=v_event.aggregate_id;
+      elsif v_event.event_type='commerce.payout_destination.submitted' then
+        v_type:='commerce_payout_destination_submitted'; v_title:='Payout destination submitted';
+        v_body:='A creator submitted a payout destination for ownership verification.';
+        select array_agg(distinct a.user_id) into v_recipients from public.platform_admins a;
+      elsif v_event.event_type='commerce.payout_destination.verification_decision' then
+        v_type:='commerce_payout_destination_verification_decision'; v_title:='Payout destination reviewed';
+        v_body:='Your payout destination ownership verification status has been updated.';
+        select array[d.creator_id] into v_recipients
+          from public.kp_payout_destinations d where d.id=v_event.aggregate_id;
       elsif v_event.event_type='commerce.production_job.requested' then
         v_type:='commerce_production_job_requested'; v_title:='Production job received';
         v_body:='A creator has submitted a production job for provider review.';
