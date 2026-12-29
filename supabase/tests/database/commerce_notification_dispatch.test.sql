@@ -1,5 +1,5 @@
 begin;
-select plan(9);
+select plan(10);
 
 select has_function('public','kp_dispatch_commerce_notifications',array['integer'],'commerce notification dispatcher exists');
 select has_column('public','user_notifications','source_outbox_event_id','notifications retain their source outbox event');
@@ -19,6 +19,10 @@ select ok(not has_table_privilege('authenticated','public.user_notifications','I
   'clients cannot forge member notifications');
 select ok(not has_table_privilege('authenticated','public.kp_outbox_events','UPDATE'),
   'clients cannot mark outbox events delivered');
+select ok((select pg_get_constraintdef(oid) ilike '%commerce_payout_destination_submitted%'
+  from pg_constraint where conrelid='public.user_notifications'::regclass
+    and conname='user_notifications_event_type_check'),
+  'payout destination verification updates are included in the notification contract');
 
 select * from finish();
 rollback;
