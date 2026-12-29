@@ -15,7 +15,8 @@ alter table public.user_notifications
     'commerce_dispute_opened','commerce_dispute_resolved','commerce_creator_earnings_available',
     'commerce_payout_reconciled','commerce_provider_staff_membership_changed',
     'commerce_payout_destination_submitted','commerce_payout_destination_verification_decision',
-    'commerce_production_job_requested'
+    'commerce_production_job_requested','commerce_production_job_status_changed',
+    'commerce_handoff_created','commerce_handoff_confirmed'
   ));
 create unique index user_notifications_source_event_user_uq
   on public.user_notifications(user_id,source_outbox_event_id)
@@ -119,6 +120,42 @@ begin
         v_body:='Your provider staff access or role has been updated by the marketplace administrator.';
         select array[m.user_id] into v_recipients
           from public.kp_provider_staff_memberships m where m.id=v_event.aggregate_id;
+      elsif v_event.event_type='commerce.production_job.status_changed' then
+        v_type:='commerce_production_job_status_changed'; v_title:='Production job updated';
+        v_body:='The provider updated the status of your production job.';
+        select array_agg(distinct recipient_id) into v_recipients from (
+          select j.creator_id as recipient_id from public.kp_production_jobs j where j.id=v_event.aggregate_id
+          union all
+          select m.user_id from public.kp_production_jobs j
+            join public.kp_provider_staff_memberships m on m.provider_id=j.provider_id
+           where j.id=v_event.aggregate_id and m.status='active'
+        ) r where recipient_id is not null;
+      elsif v_event.event_type='commerce.handoff.created' then
+        v_type:='commerce_handoff_created'; v_title:='Custody handoff awaiting confirmation';
+        v_body:='A KREATIVE POD handoff has been recorded and needs receiving-party confirmation.';
+        select array_agg(distinct recipient_id) into v_recipients from (
+          select h.creator_id as recipient_id from public.kp_fulfilment_handoffs h where h.id=v_event.aggregate_id
+          union all
+          select h.to_customer_user_id from public.kp_fulfilment_handoffs h where h.id=v_event.aggregate_id
+          union all
+          select m.user_id from public.kp_fulfilment_handoffs h
+            join public.kp_provider_staff_memberships m
+              on m.provider_id=coalesce(h.to_provider_id,h.from_provider_id)
+           where h.id=v_event.aggregate_id and m.status='active'
+        ) r where recipient_id is not null;
+      elsif v_event.event_type='commerce.handoff.confirmed' then
+        v_type:='commerce_handoff_confirmed'; v_title:='Custody handoff confirmed';
+        v_body:='The receiving party confirmed a KREATIVE POD custody or customer handoff.';
+        select array_agg(distinct recipient_id) into v_recipients from (
+          select h.creator_id as recipient_id from public.kp_fulfilment_handoffs h where h.id=v_event.aggregate_id
+          union all
+          select h.to_customer_user_id from public.kp_fulfilment_handoffs h where h.id=v_event.aggregate_id
+          union all
+          select m.user_id from public.kp_fulfilment_handoffs h
+            join public.kp_provider_staff_memberships m
+              on m.provider_id=coalesce(h.to_provider_id,h.from_provider_id)
+           where h.id=v_event.aggregate_id and m.status='active'
+        ) r where recipient_id is not null;
       elsif v_event.event_type='commerce.payout_destination.submitted' then
         v_type:='commerce_payout_destination_submitted'; v_title:='Payout destination submitted';
         v_body:='A creator submitted a payout destination for ownership verification.';
