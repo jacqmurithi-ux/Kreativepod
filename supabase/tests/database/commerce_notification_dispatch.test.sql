@@ -1,5 +1,5 @@
 begin;
-select plan(12);
+select plan(14);
 
 select has_function('public','kp_dispatch_commerce_notifications',array['integer'],'commerce notification dispatcher exists');
 select has_column('public','user_notifications','source_outbox_event_id','notifications retain their source outbox event');
@@ -31,6 +31,14 @@ select ok((select pg_get_constraintdef(oid) ilike '%commerce_handoff_confirmed%'
   from pg_constraint where conrelid='public.user_notifications'::regclass
     and conname='user_notifications_event_type_check'),
   'custody handoff confirmation is included in the notification contract');
+select ok((select pg_get_constraintdef(oid) ilike '%commerce_production_quote_submitted%'
+  from pg_constraint where conrelid='public.user_notifications'::regclass
+    and conname='user_notifications_event_type_check'),
+  'provider quote submissions are included in the notification contract');
+select ok((select pg_get_constraintdef(oid) ilike '%commerce_production_quote_decided%'
+  from pg_constraint where conrelid='public.user_notifications'::regclass
+    and conname='user_notifications_event_type_check'),
+  'creator quote decisions are included in the notification contract');
 
 select * from finish();
 rollback;
