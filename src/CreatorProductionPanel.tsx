@@ -3,7 +3,7 @@ import { supabase } from './lib/supabase';
 
 type ProductOption = { id: string; name: string; product_type: 'physical' | 'digital'; status: string };
 type ProviderService = { id: string; provider_id: string; service_code: string; name: string };
-type PaidOrderItem = { id: string; order_id: string; product_id: string; product_name_snapshot: string; quantity: number; merchandise_total_minor: number; product_type_snapshot: string; kp_orders: { order_number: string; status: string; payment_status: string } };
+type PaidOrderItem = { id: string; order_id: string; product_id: string; product_name_snapshot: string; quantity: number; merchandise_total_minor: number; product_type_snapshot: string; kp_orders: Array<{ order_number: string; status: string; payment_status: string }> };
 type Job = { id: string; order_item_id: string; quantity: number; status: string; created_at: string };
 type Quote = { id: string; production_job_id: string; quote_version: number; production_cost_minor: number; provider_margin_minor: number; total_quote_minor: number; status: string; valid_until: string };
 
@@ -29,7 +29,7 @@ export default function CreatorProductionPanel({ products }: { products: Product
       supabase.from('kp_production_jobs').select('id,order_item_id,quantity,status,created_at').eq('creator_id',auth.user.id).order('created_at',{ascending:false}).limit(50),
     ]);
     setServices((serviceResult.data??[]) as ProviderService[]);
-    setItems(((itemResult.data??[]) as PaidOrderItem[]).filter(item=>item.kp_orders?.status==='paid'&&item.kp_orders?.payment_status==='paid'));
+    setItems(((itemResult.data??[]) as PaidOrderItem[]).filter(item=>item.kp_orders?.[0]?.status==='paid'&&item.kp_orders?.[0]?.payment_status==='paid'));
     const jobRows=(jobResult.data??[]) as Job[];
     setJobs(jobRows);
     if(jobRows.length){
@@ -95,7 +95,7 @@ export default function CreatorProductionPanel({ products }: { products: Product
     </div>
     <div className="portal-form">
       <h4>Request production for a paid order</h4>
-      <label>Paid physical order item<select value={orderItemId} onChange={event=>setOrderItemId(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.kp_orders.order_number} · {item.product_name_snapshot} · {item.quantity} ordered</option>)}</select></label>
+      <label>Paid physical order item<select value={orderItemId} onChange={event=>setOrderItemId(event.target.value)}>{items.map(item=><option key={item.id} value={item.id}>{item.kp_orders[0]?.order_number ?? item.order_id} · {item.product_name_snapshot} · {item.quantity} ordered</option>)}</select></label>
       <label>Quantity to produce<input type="number" min="1" max="100" step="1" value={quantity} onChange={event=>setQuantity(event.target.value)} /></label>
       <button className="portal-primary" type="button" disabled={busy||!orderItemId} onClick={()=>void requestJob()}>Request provider quote</button>
       {items.length===0&&<p className="portal-empty">Paid physical order items will appear here.</p>}
