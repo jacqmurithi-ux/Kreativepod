@@ -30,6 +30,12 @@ export default function CreatorPortal() {
   const [size, setSize] = useState('');
   const [color, setColor] = useState('');
   const [busy, setBusy] = useState(false);
+  const [editingProductId, setEditingProductId] = useState('');
+  const [editTitle, setEditTitle] = useState('');
+  const [editSlug, setEditSlug] = useState('');
+  const [editDescription, setEditDescription] = useState('');
+  const [editPriceKes, setEditPriceKes] = useState('');
+  const [editCategoryId, setEditCategoryId] = useState('');
 
   const load = useCallback(async () => {
     if (!supabase) { setLoading(false); setMessage('Supabase is not configured.'); return; }
@@ -97,6 +103,50 @@ export default function CreatorPortal() {
     await load();
   }
 
+  function beginEdit(product: Product) {
+    setEditingProductId(product.id);
+    setEditTitle(product.title);
+    setEditSlug(product.slug);
+    setEditDescription(product.description ?? '');
+    setEditPriceKes(String(product.price_kes));
+    setEditCategoryId(product.category_id ?? '');
+  }
+
+  async function saveProduct(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !creator || !editingProductId) return;
+    const kes = Number(editPriceKes);
+    const cleanSlug = editSlug.trim().toLowerCase();
+    if (!Number.isSafeInteger(kes) || kes < 0) {
+      setMessage('Enter a whole, non-negative KES price.');
+      return;
+    }
+    if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(cleanSlug)) {
+      setMessage('Use a lowercase URL slug with letters, numbers and single hyphens.');
+      return;
+    }
+    if (editTitle.trim().length < 2) {
+      setMessage('Product title must contain at least two characters.');
+      return;
+    }
+    setBusy(true);
+    const { error } = await supabase.from('kp_products').update({
+      title: editTitle.trim(),
+      slug: cleanSlug,
+      description: editDescription.trim(),
+      price_kes: kes,
+      category_id: editCategoryId || null,
+    }).eq('id', editingProductId).eq('creator_id', creator.id);
+    setBusy(false);
+    if (error) {
+      setMessage(error.message);
+      return;
+    }
+    setEditingProductId('');
+    setMessage('Product changes saved. Its existing publication status was not changed.');
+    await load();
+  }
+
   async function addVariant(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !creator || !membership || !variantProductId) return;
@@ -134,7 +184,7 @@ export default function CreatorPortal() {
 
   return <section className="portal-section" id="creator-workspace">
     <div className="section-heading"><div><p className="eyebrow">KREATIVE POD CREATOR</p><h2>Your creator <em>workspace.</em></h2></div>
-      <p>Connected to the verified Timau Union FC marketplace catalogue. Stock and approval controls remain guarded by the hosted platform.</p></div>
+      <p>Connected to the verified hosted KREATIVE POD marketplace schema. Stock and approval controls remain guarded by the hosted platform.</p></div>
     {creator && membership ? <>
       <div className="portal-card"><p className="eyebrow">CREATOR PROFILE · READ ONLY</p><h3>{creator.display_name}</h3>
         <p>/creator/{creator.slug} · {creator.status} · {membership.membership_role}</p>
@@ -144,7 +194,15 @@ export default function CreatorPortal() {
         {products.length ? <div className="portal-product-list">{products.map(product => <article className="portal-product-row" key={product.id}>
           <div><strong>{product.title}</strong><p>/{product.slug} · KSh {product.price_kes.toLocaleString('en-KE')} · {product.status}</p>
             <small>{variants.filter(v => v.product_id === product.id).length} variants · {product.description}</small></div>
-          <div><button type="button" className="portal-quiet-button" onClick={() => setVariantProductId(product.id)}>Add variant</button>{['draft','rejected'].includes(product.status) && <button type="button" className="portal-quiet-button" disabled={busy} onClick={() => void submitForReview(product.id)}>Submit for review</button>}</div>
+          <div><button type="button" className="portal-quiet-button" onClick={() => setVariantProductId(product.id)}>Add variant</button>{['draft','rejected'].includes(product.status) && <button type="button" className="portal-quiet-button" disabled={busy} onClick={() => void submitForReview(product.id)}>Submit for review</button>}{['draft','rejected','published'].includes(product.status) && <button type="button" className="portal-quiet-button" disabled={busy} onClick={() => beginEdit(product)}>Edit product</button>}</div>
+          {editingProductId === product.id && <form className="portal-form" onSubmit={saveProduct}>
+            <label>Product title<input value={editTitle} onChange={e => setEditTitle(e.target.value)} minLength={2} maxLength={160} required /></label>
+            <label>URL slug<input value={editSlug} onChange={e => setEditSlug(e.target.value)} maxLength={160} required /></label>
+            <label>Description<textarea value={editDescription} onChange={e => setEditDescription(e.target.value)} maxLength={5000} rows={3} /></label>
+            <label>Price (KES, whole shillings)<input type="number" min="0" step="1" value={editPriceKes} onChange={e => setEditPriceKes(e.target.value)} required /></label>
+            <label>Category<select value={editCategoryId} onChange={e => setEditCategoryId(e.target.value)}><option value="">Uncategorised</option>{categories.map(c => <option key={c.id} value={c.id}>{c.name}</option>)}</select></label>
+            <div><button className="portal-primary" type="submit" disabled={busy}>{busy ? 'Saving…' : 'Save product changes'}</button><button className="portal-quiet-button" type="button" onClick={() => setEditingProductId('')}>Cancel</button></div>
+          </form>}
         </article>)}</div> : <p>No products have been created in this creator workspace.</p>}
       </div>
       <div className="portal-card"><p className="eyebrow">CREATE DRAFT</p><h3>List a product</h3>
