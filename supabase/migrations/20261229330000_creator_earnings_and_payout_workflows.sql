@@ -335,7 +335,7 @@ create or replace function public.kp_admin_prepare_payout_batch(
   p_schedule_date date,p_idempotency_key text
 ) returns uuid language plpgsql security definer set search_path=pg_catalog,public,private
 as $$
-declare v_actor uuid:=auth.uid(); v_batch uuid; v_account record; v_item uuid; v_dest uuid;
+declare v_actor uuid:=auth.uid(); v_batch uuid; v_existing_date date; v_account record; v_item uuid; v_dest uuid;
 begin
   if v_actor is null or not private.is_platform_admin() then
     raise exception 'Platform administrator access required' using errcode='42501';
@@ -363,6 +363,7 @@ begin
          join public.kp_order_items oi on oi.order_id=h.order_id
          where oi.id=e.order_item_id and h.status='open')
      group by e.creator_financial_account_id,e.creator_id
+    having sum(e.creator_entitlement_minor)>0
      order by e.creator_id
   loop
     select id into v_dest from public.kp_payout_destinations
@@ -440,7 +441,18 @@ begin
     raise exception 'Verified payout provider result is required' using errcode='22023';
   end if;
   select * into v_item from public.kp_payout_items where id=p_payout_item_id for update;
-  if not found or v_item.status not in ('approved','processing') then
+  if not found then raise exception 'Payout item not found' using errcode='P0002'; end if;
+  if v_item.status='paid' and p_succeeded
+     and v_item.provider_transfer_reference=p_provider_reference
+     and v_item.provider_transfer_charge_minor=p_transfer_charge_minor
+     and v_item.ledger_transaction_id=p_ledger_transaction_id then
+    return 'paid';
+  end if;
+  if v_item.status='failed' and not p_succeeded
+     and v_item.provider_transfer_reference=p_provider_reference then
+    return 'failed';
+  end if;
+  if v_item.status not in ('approved','processing') then
     raise exception 'Payout item is not approved for reconciliation' using errcode='23514';
   end if;
   if p_succeeded then
