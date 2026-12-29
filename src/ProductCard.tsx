@@ -1,4 +1,4 @@
-import { useState, type KeyboardEvent } from 'react';
+import { useState } from 'react';
 
 export type MarketplaceProduct = {
   id: string;
@@ -21,14 +21,7 @@ type ProductCardProps = {
 
 export default function ProductCard({ product, creatorName, creatorSlug, isSaved, onOpen, onToggleSaved }: ProductCardProps) {
   const [imageFailed, setImageFailed] = useState(false);
-  function handleKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
-      event.preventDefault();
-      onOpen();
-    }
-  }
-
-  return <article className="marketplace-card" role="button" tabIndex={0} aria-label={`View ${product.name}`} onClick={onOpen} onKeyDown={handleKeyDown}>
+  return <article className="marketplace-card">
     <div className="marketplace-card-art">
       {product.image_url && !imageFailed
         ? <img src={product.image_url} alt={product.name} loading="lazy" onError={() => setImageFailed(true)} />
