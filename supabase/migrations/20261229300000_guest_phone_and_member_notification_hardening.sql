@@ -9,7 +9,7 @@ begin
   if new.customer_user_id is null
      and (new.guest_phone is null
        or length(btrim(new.guest_phone)) not between 7 and 32
-       or btrim(new.guest_phone) !~ '^\+?[0-9][0-9 ()-]{6,30}$') then
+       or btrim(new.guest_phone) !~ '^\\+?[0-9][0-9 ()-]{6,30}$') then
     raise exception 'A valid guest contact phone number is required for every order'
       using errcode = '22023';
   end if;
@@ -22,7 +22,11 @@ create trigger kp_orders_require_guest_phone
 before insert or update of customer_user_id, guest_phone on public.kp_orders
 for each row execute function public.kp_require_guest_order_phone();
 
-create or replace function public.mark_notification_read(notification_id bigint)
+-- The legacy RPC has a different return type. PostgreSQL cannot replace a
+-- function while changing its return type, so remove the exact signature
+-- before recreating the member-scoped boolean contract.
+drop function if exists public.mark_notification_read(bigint);
+create function public.mark_notification_read(notification_id bigint)
 returns boolean language plpgsql security definer
 set search_path = pg_catalog, public as $$
 declare
