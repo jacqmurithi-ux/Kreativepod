@@ -3,7 +3,7 @@ import { supabase } from './lib/supabase';
 
 type Creator = { id: string; slug: string; display_name: string; bio: string | null; status: string };
 type Membership = { creator_id: string; membership_role: string; status: string };
-type Product = { id: string; creator_id: string; title: string; slug: string; description: string; price_kes: number; status: string; created_at: string };
+type Product = { id: string; creator_id: string; category_id: string | null; title: string; slug: string; description: string; price_kes: number; status: string; created_at: string };
 type Variant = { id: string; product_id: string; creator_id: string; sku: string | null; size_label: string | null; color_label: string | null; price_override_kes: number | null };
 type Category = { id: string; name: string; slug: string };
 type Inventory = { variant_id: string; quantity_on_hand: number; quantity_reserved: number };
