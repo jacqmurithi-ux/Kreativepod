@@ -16,7 +16,8 @@ alter table public.user_notifications
     'commerce_payout_reconciled','commerce_provider_staff_membership_changed',
     'commerce_payout_destination_submitted','commerce_payout_destination_verification_decision',
     'commerce_production_job_requested','commerce_production_job_status_changed',
-    'commerce_handoff_created','commerce_handoff_confirmed'
+    'commerce_handoff_created','commerce_handoff_confirmed',
+    'commerce_production_quote_submitted','commerce_production_quote_decided'
   ));
 create unique index user_notifications_source_event_user_uq
   on public.user_notifications(user_id,source_outbox_event_id)
@@ -120,6 +121,23 @@ begin
         v_body:='Your provider staff access or role has been updated by the marketplace administrator.';
         select array[m.user_id] into v_recipients
           from public.kp_provider_staff_memberships m where m.id=v_event.aggregate_id;
+      elsif v_event.event_type in ('commerce.production_quote.submitted','commerce.production_quote.decided') then
+        v_type:=case when v_event.event_type='commerce.production_quote.submitted'
+          then 'commerce_production_quote_submitted' else 'commerce_production_quote_decided' end;
+        v_title:=case when v_event.event_type='commerce.production_quote.submitted'
+          then 'Production quote received' else 'Production quote decision recorded' end;
+        v_body:=case when v_event.event_type='commerce.production_quote.submitted'
+          then 'A provider submitted a versioned production quote for your review.'
+          else 'The creator recorded a decision on the production quote.' end;
+        select array_agg(distinct recipient_id) into v_recipients from (
+          select j.creator_id as recipient_id from public.kp_production_quotes q
+            join public.kp_production_jobs j on j.id=q.production_job_id where q.id=v_event.aggregate_id
+          union all
+          select m.user_id from public.kp_production_quotes q
+            join public.kp_production_jobs j on j.id=q.production_job_id
+            join public.kp_provider_staff_memberships m on m.provider_id=j.provider_id
+           where q.id=v_event.aggregate_id and m.status='active'
+        ) r where recipient_id is not null;
       elsif v_event.event_type='commerce.production_job.status_changed' then
         v_type:='commerce_production_job_status_changed'; v_title:='Production job updated';
         v_body:='The provider updated the status of your production job.';
