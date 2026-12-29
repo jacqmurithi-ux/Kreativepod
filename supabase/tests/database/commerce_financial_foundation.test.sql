@@ -1,5 +1,5 @@
 begin;
-select plan(42);
+select plan(44);
 
 select has_table('public','kp_ledger_accounts','ledger account registry exists');
 select has_table('public','kp_ledger_transactions','ledger transaction registry exists');
