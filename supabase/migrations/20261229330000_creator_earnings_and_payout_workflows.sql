@@ -149,7 +149,7 @@ begin
     with item_base as (
       select oi.id,oi.creator_id,oi.merchandise_total_minor::bigint as sale_minor,
         oi.approved_pod_cost_minor::bigint as pod_minor,
-        sum(oi.merchandise_total_minor)::numeric over() as total_base
+        sum(oi.merchandise_total_minor::numeric) over() as total_base
       from public.kp_order_items oi where oi.order_id=p_order_id
     ), floor_alloc as (
       select b.*,
@@ -232,7 +232,7 @@ begin
     with item_base as (
       select oi.id,oi.creator_id,oi.merchandise_total_minor::bigint as sale_minor,
         oi.approved_pod_cost_minor::bigint as pod_minor,
-        sum(oi.merchandise_total_minor)::numeric over() as total_base
+        sum(oi.merchandise_total_minor::numeric) over() as total_base
       from public.kp_order_items oi where oi.order_id=p_order_id
     ), floor_alloc as (
       select b.*,floor(v_charge_total::numeric*b.sale_minor/nullif(b.total_base,0))::bigint as floor_charge,
@@ -272,7 +272,7 @@ begin
     with item_base as (
       select oi.id,oi.creator_id,oi.merchandise_total_minor::bigint as sale_minor,
         oi.approved_pod_cost_minor::bigint as pod_minor,
-        sum(oi.merchandise_total_minor)::numeric over() as total_base
+        sum(oi.merchandise_total_minor::numeric) over() as total_base
       from public.kp_order_items oi where oi.order_id=p_order_id
     ), floor_alloc as (
       select b.*,floor(v_charge_total::numeric*b.sale_minor/nullif(b.total_base,0))::bigint as floor_charge,
@@ -350,7 +350,7 @@ begin
   values(p_schedule_date,'preparing',p_idempotency_key,v_actor)
   on conflict(idempotency_key) do nothing returning id into v_batch;
   if v_batch is null then
-    select id into v_batch from public.kp_payout_batches where idempotency_key=p_idempotency_key;
+                                                    select id into v_batch from public.kp_payout_batches where idempotency_key=p_idempotency_key;
     return v_batch;
   end if;
   for v_account in
@@ -418,7 +418,7 @@ begin
   update public.kp_payout_items set status='approved'
    where batch_id=p_batch_id and status='draft';
   insert into public.kp_payout_events(payout_item_id,event_type,from_status,to_status,actor_user_id,request_id)
-  select id,'approved','draft','approved',v_actor,p_request_id from public.kp_payout_items
+  select id,'approved','draft','approved',v_actor,gen_random_uuid() from public.kp_payout_items
    where batch_id=p_batch_id and status='approved';
   insert into public.kp_commerce_audit_events(actor_user_id,actor_type,action,resource_type,resource_id,
     request_id,after_snapshot,reason)
@@ -475,11 +475,11 @@ begin
   if not exists(select 1 from public.kp_payout_items where batch_id=v_batch
     and status not in ('paid','failed','held','cancelled')) then
     update public.kp_payout_batches set status=case
-      when exists(select 1 from public.kp_payout_items where batch_id=v_batch and status='failed')
+      when exists(select 1 from public.kp_payout_items where batch_id=v_batch and status in ('failed','held'))
         then 'failed' else 'completed' end,
-      completed_at=case when not exists(select 1 from public.kp_payout_items
-        where batch_id=v_batch and status not in ('paid','failed','held','cancelled'))
-        then now() else null end
+      completed_at=case
+        when not exists(select 1 from public.kp_payout_items where batch_id=v_batch and status<>'paid')
+          then now() else null end
     where id=v_batch and status in ('approved','processing','failed');
   end if;
   insert into public.kp_outbox_events(aggregate_type,aggregate_id,event_type,payload,dedupe_key)
