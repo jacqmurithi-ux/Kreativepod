@@ -513,7 +513,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
           <p className="cart-inline-note">Your order will be recorded as unpaid. Stock is reserved for up to 20 minutes. No payment is collected.</p>
           <label>Full name<input required minLength={2} maxLength={120} autoComplete="name" value={guestName} onChange={event => setGuestName(event.target.value)} /></label>
           <label>Email address<input required type="email" maxLength={254} autoComplete="email" value={guestEmail} onChange={event => setGuestEmail(event.target.value)} /></label>
-          <label>Phone number (optional)<input type="tel" maxLength={32} autoComplete="tel" value={guestPhone} onChange={event => setGuestPhone(event.target.value)} /></label>
+          <label>Phone number<input required type="tel" minLength={7} maxLength={32} autoComplete="tel" value={guestPhone} onChange={event => setGuestPhone(event.target.value)} /></label>
           <button className="primary-button" type="submit" disabled={placingOrder}>{placingOrder ? 'Placing order…' : 'Place unpaid pickup order'}</button>
         </form>
         <form className="guest-order-form" onSubmit={event => void requestDeliveryQuote(event)}>
@@ -540,7 +540,7 @@ export default function CartPanel({ onCountChange }: { onCountChange?: (count: n
           <h3>Confirm delivery order</h3>
           <label>Contact name<input required minLength={2} maxLength={120} autoComplete="name" value={guestName} onChange={event => setGuestName(event.target.value)} /></label>
           <label>Contact email<input required type="email" maxLength={254} autoComplete="email" value={guestEmail} onChange={event => setGuestEmail(event.target.value)} /></label>
-          <label>Contact phone (optional)<input type="tel" maxLength={32} autoComplete="tel" value={guestPhone} onChange={event => setGuestPhone(event.target.value)} /></label>
+          <label>Contact phone<input required type="tel" minLength={7} maxLength={32} autoComplete="tel" value={guestPhone} onChange={event => setGuestPhone(event.target.value)} /></label>
           <p className="cart-inline-note">The order remains unpaid. Stock is reserved for up to 20 minutes after successful order placement. No payment or fulfilment is initiated.</p>
           <button className="primary-button" type="submit" disabled={!deliveryQuote || deliveryBusy}>{deliveryBusy ? 'Placing order…' : 'Place unpaid delivery order'}</button>
         </form></> : <button className="primary-button cart-checkout-disabled" type="button" disabled>Checkout is not yet available</button>}
