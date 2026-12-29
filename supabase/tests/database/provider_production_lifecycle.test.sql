@@ -1,5 +1,5 @@
 begin;
-select plan(26);
+select plan(28);
 
 select has_function('public','kp_admin_create_provider',array['text','text','jsonb','uuid'],'admin can register provider');
 select has_function('public','kp_admin_set_provider_status',array['uuid','text','uuid'],'admin can approve or suspend provider');
@@ -7,6 +7,7 @@ select has_function('public','kp_admin_create_provider_service',array['uuid','te
 select has_function('public','kp_admin_set_provider_service_status',array['uuid','text','uuid'],'admin can activate or suspend provider service');
 select has_function('public','kp_admin_create_provider_location',array['uuid','text','jsonb','text','uuid'],'admin can configure provider shop and pickup point');
 select has_function('public','kp_creator_request_production_job',array['uuid','integer','jsonb','uuid'],'creator can request a production job for paid order item');
+select has_function('public','kp_creator_set_product_fulfilment_option',array['uuid','uuid','uuid','uuid'],'creator can assign an active provider service to a physical product');
 
 select ok(exists(select 1 from public.kp_fulfilment_providers
   where provider_name_normalized='mj tees print shop timau' and provider_type='production' and status='pending'),
@@ -56,6 +57,8 @@ select ok(has_table_privilege('authenticated','public.kp_production_quotes','SEL
   'admin, creator and assigned provider staff can read scoped production quotes');
 select ok(has_table_privilege('authenticated','public.kp_fulfilment_handoffs','SELECT'),
   'admin and authorized custody parties can read handoff evidence');
+select ok(exists(select 1 from pg_policies where schemaname='public' and policyname='kp_provider_services_active_creator_read'),
+  'creators can discover only active POD services from active providers');
 select ok((select count(*)=4 from pg_policies where schemaname='public'
   and policyname in ('kp_product_fulfilment_options_admin_read','kp_production_jobs_admin_read',
     'kp_production_quotes_admin_read','kp_fulfilment_handoffs_admin_read')),
