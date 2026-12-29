@@ -1,5 +1,5 @@
 begin;
-select plan(22);
+select plan(26);
 
 select has_function('public','kp_admin_create_provider',array['text','text','jsonb','uuid'],'admin can register provider');
 select has_function('public','kp_admin_set_provider_status',array['uuid','text','uuid'],'admin can approve or suspend provider');
@@ -50,6 +50,16 @@ select ok(not has_table_privilege('authenticated','public.kp_provider_services',
   'clients cannot activate provider services directly');
 select ok(not has_table_privilege('authenticated','public.kp_fulfilment_locations','INSERT'),
   'clients cannot create provider pickup locations directly');
+select ok(has_table_privilege('authenticated','public.kp_production_jobs','SELECT'),
+  'admin, creator and assigned provider staff can read scoped production jobs');
+select ok(has_table_privilege('authenticated','public.kp_production_quotes','SELECT'),
+  'admin, creator and assigned provider staff can read scoped production quotes');
+select ok(has_table_privilege('authenticated','public.kp_fulfilment_handoffs','SELECT'),
+  'admin and authorized custody parties can read handoff evidence');
+select ok((select count(*)=4 from pg_policies where schemaname='public'
+  and policyname in ('kp_product_fulfilment_options_admin_read','kp_production_jobs_admin_read',
+    'kp_production_quotes_admin_read','kp_fulfilment_handoffs_admin_read')),
+  'platform admin read policies cover production and handoff records');
 
 select * from finish();
 rollback;
