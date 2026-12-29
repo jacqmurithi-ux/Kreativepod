@@ -1,5 +1,5 @@
 begin;
-select plan(16);
+select plan(18);
 
 select has_function('public','kp_creator_handoff_job_to_provider',array['uuid','uuid'],
   'creator-to-provider custody handoff RPC exists');
@@ -46,8 +46,15 @@ select ok((select pg_get_functiondef('public.kp_confirm_fulfilment_handoff(uuid,
   ilike '%confirmed_at%'),
   'handoff confirmation stores proof reference and timestamp');
 select ok((select pg_get_functiondef('public.kp_confirm_fulfilment_handoff(uuid,text,uuid)'::regprocedure)
+  ilike '%payment_status=''paid''%' and pg_get_functiondef('public.kp_confirm_fulfilment_handoff(uuid,text,uuid)'::regprocedure)
   ilike '%commerce.handoff.confirmed%'),
   'confirmed handoffs emit a notification outbox event');
+select ok((select pg_get_functiondef('public.kp_creator_handoff_job_to_provider(uuid,uuid)'::regprocedure)
+  ilike '%payment_status=''paid''%'),
+  'creator cannot transfer custody for an unpaid or reversed order');
+select ok((select pg_get_functiondef('public.kp_provider_update_production_job_status(uuid,text,uuid)'::regprocedure)
+  ilike '%payment_status=''paid''%'),
+  'provider cannot advance production after payment reversal');
 select ok(not exists(select 1 from public.kp_fulfilment_handoffs),
   'migration creates no custody or delivery records');
 
