@@ -200,10 +200,6 @@ begin
   select * into v_attempt from public.kp_payment_attempts
    where order_id=p_order_id and status='succeeded' order by verified_at desc limit 1 for update;
   if not found then raise exception 'Verified payment attempt not found' using errcode='P0002'; end if;
-  if exists(select 1 from public.kp_refunds where idempotency_key=p_idempotency_key) then
-    select id into v_refund from public.kp_refunds where idempotency_key=p_idempotency_key;
-    return v_refund;
-  end if;
   for v_row in select value from jsonb_array_elements(p_allocations) loop
     if coalesce(v_row->>'order_item_id','') !~* '^[0-9a-f-]{36}$'
        or coalesce(v_row->>'amount_minor','') !~ '^[0-9]+$'
@@ -227,6 +223,15 @@ begin
   end loop;
   if v_total<=0 or v_total>v_attempt.amount_minor then
     raise exception 'Refund amount exceeds verified payment' using errcode='23514';
+  end if;
+  select id into v_refund from public.kp_refunds
+   where idempotency_key=p_idempotency_key;
+  if found then
+    if not exists(select 1 from public.kp_refunds r where r.id=v_refund
+      and r.order_id=p_order_id and r.amount_minor=v_total and r.reason_code=p_reason_code) then
+      raise exception 'Refund idempotency key was reused for a different request' using errcode='22023';
+    end if;
+    return v_refund;
   end if;
   insert into public.kp_refunds(order_id,payment_attempt_id,idempotency_key,amount_minor,
     currency,reason_code,requested_by)
@@ -311,6 +316,12 @@ begin
       where oi.order_id=o.id and oi.creator_id=v_actor))) then
     raise exception 'Order not found' using errcode='P0002';
   end if;
+  if p_order_item_id is not null and not exists(select 1 from public.kp_order_items oi
+    where oi.id=p_order_item_id and oi.order_id=p_order_id
+      and (oi.creator_id=v_actor or exists(select 1 from public.kp_orders o
+        where o.id=p_order_id and o.customer_user_id=v_actor))) then
+    raise exception 'Dispute item is outside the caller order scope' using errcode='42501';
+  end if;
   insert into public.kp_disputes(order_id,order_item_id,opened_by,case_type,description)
   values(p_order_id,p_order_item_id,v_actor,p_case_type,btrim(p_description)) returning id into v_id;
   insert into public.kp_commerce_audit_events(actor_user_id,actor_type,action,resource_type,resource_id,
@@ -318,6 +329,11 @@ begin
   values(v_actor,case when exists(select 1 from public.creator_memberships where user_id=v_actor)
     then 'creator' else 'customer' end,'dispute_opened','kp_dispute',v_id,gen_random_uuid(),
     jsonb_build_object('order_id',p_order_id,'case_type',p_case_type),'Customer or creator opened a commerce dispute');
+  insert into public.kp_outbox_events(aggregate_type,aggregate_id,event_type,payload,dedupe_key)
+  values('kp_dispute',v_id,'commerce.dispute.opened',
+    jsonb_build_object('dispute_id',v_id,'order_id',p_order_id,'case_type',p_case_type),
+    'dispute-opened:'||v_id::text)
+  on conflict(dedupe_key) where dedupe_key is not null do nothing;
   return v_id;
 end $$;
 
@@ -360,8 +376,13 @@ begin
      or p_effective_at is null or jsonb_typeof(coalesce(p_metadata,'{}'::jsonb))<>'object' then
     raise exception 'Invalid balanced ledger transaction' using errcode='22023';
   end if;
-  if exists(select 1 from public.kp_ledger_transactions where idempotency_key=p_idempotency_key) then
-    select id into v_tx from public.kp_ledger_transactions where idempotency_key=p_idempotency_key;
+  select id into v_tx from public.kp_ledger_transactions where idempotency_key=p_idempotency_key;
+  if found then
+    if not exists(select 1 from public.kp_ledger_transactions t where t.id=v_tx
+      and t.transaction_type=p_transaction_type and t.source_type=p_source_type
+      and t.source_id=p_source_id and t.currency='KES') then
+      raise exception 'Ledger idempotency key was reused for another source' using errcode='22023';
+    end if;
     return v_tx;
   end if;
   for v_row in select value from jsonb_array_elements(p_entries) loop
@@ -443,6 +464,32 @@ begin
   return p_policy_id;
 end $$;
 
+
+create or replace function public.kp_admin_retire_fee_policy(
+  p_policy_id uuid,p_effective_to timestamptz,p_request_id uuid
+) returns uuid language plpgsql security definer set search_path=pg_catalog,public,private
+as $
+declare v_actor uuid:=auth.uid(); v_policy public.kp_platform_fee_policies%rowtype;
+begin
+  if v_actor is null or not private.is_platform_admin() then
+    raise exception 'Platform administrator access required' using errcode='42501';
+  end if;
+  select * into v_policy from public.kp_platform_fee_policies where id=p_policy_id for update;
+  if not found or v_policy.status<>'approved' or p_effective_to is null
+     or p_effective_to<=v_policy.effective_from or p_request_id is null then
+    raise exception 'Approved fee policy and a valid end date are required' using errcode='23514';
+  end if;
+  update public.kp_platform_fee_policies set status='retired',effective_to=p_effective_to
+   where id=p_policy_id;
+  insert into public.kp_commerce_audit_events(actor_user_id,actor_type,action,resource_type,resource_id,
+    request_id,before_snapshot,after_snapshot,reason)
+  values(v_actor,'platform_admin','platform_fee_policy_retired','kp_platform_fee_policy',p_policy_id,
+    p_request_id,jsonb_build_object('status','approved'),
+    jsonb_build_object('status','retired','effective_to',p_effective_to),
+    'Platform fee policy retired at an explicit effective end date');
+  return p_policy_id;
+end $;
+
 revoke all on function public.kp_admin_set_provider_staff(uuid,uuid,text,text,uuid) from public,anon;
 revoke all on function public.kp_provider_staff_accept_invite(uuid) from public,anon;
 revoke all on function public.kp_provider_submit_production_quote(uuid,bigint,bigint,jsonb,timestamptz,uuid) from public,anon;
@@ -455,6 +502,7 @@ revoke all on function public.kp_admin_resolve_dispute(uuid,text,text,uuid) from
 revoke all on function public.kp_ledger_post_balanced(text,text,uuid,text,jsonb,timestamptz,jsonb) from public,anon,authenticated;
 revoke all on function public.kp_admin_create_fee_policy(text,integer,integer,timestamptz) from public,anon;
 revoke all on function public.kp_admin_approve_fee_policy(uuid,uuid) from public,anon;
+revoke all on function public.kp_admin_retire_fee_policy(uuid,timestamptz,uuid) from public,anon;
 
 grant execute on function public.kp_admin_set_provider_staff(uuid,uuid,text,text,uuid) to authenticated;
 grant execute on function public.kp_provider_staff_accept_invite(uuid) to authenticated;
@@ -468,6 +516,7 @@ grant execute on function public.kp_admin_resolve_dispute(uuid,text,text,uuid) t
 grant execute on function public.kp_ledger_post_balanced(text,text,uuid,text,jsonb,timestamptz,jsonb) to service_role;
 grant execute on function public.kp_admin_create_fee_policy(text,integer,integer,timestamptz) to authenticated;
 grant execute on function public.kp_admin_approve_fee_policy(uuid,uuid) to authenticated;
+grant execute on function public.kp_admin_retire_fee_policy(uuid,timestamptz,uuid) to authenticated;
 
 comment on function public.kp_ledger_post_balanced(text,text,uuid,text,jsonb,timestamptz,jsonb) is
   'Service-role-only idempotent balanced KES ledger posting primitive; requires active accounts and equal debits/credits.';
