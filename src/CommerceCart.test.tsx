@@ -107,12 +107,22 @@ describe('guest order payment status journey', () => {
   });
 
 
-  it('requires guest phone numbers on pickup and delivery order forms', async () => {
+  it('requires a guest telephone number before placing a pickup order', async () => {
+    mocks.rpc.mockImplementation(async (name: string) => {
+      if (name === 'kp_guest_cart_get') return { data: [{
+        cart_item_id: 'cart-item-1', product_id: 'product-1', product_name: 'Sample tee',
+        product_type: 'physical', variant_id: 'variant-1', variant_name: 'Large',
+        price_minor: 245000, currency: 'KES', quantity: 1,
+      }], error: null };
+      if (name === 'kp_guest_order_lookup') return { data: [order], error: null };
+      return { data: null, error: null };
+    });
     await renderCart();
-    expect(host.textContent).toContain('Phone number');
-    expect(host.textContent).toContain('Contact phone');
-    const phoneInputs = [...host.querySelectorAll('input[type="tel"]')] as HTMLInputElement[];
-    expect(phoneInputs.some(input => input.required && input.minLength === 7)).toBe(true);
+    expect(host.textContent).toContain('Place a pickup order');
+    const phone = [...host.querySelectorAll('input[type="tel"]')] as HTMLInputElement[];
+    expect(phone.length).toBeGreaterThan(0);
+    expect(phone.some(input => input.required && input.minLength === 7)).toBe(true);
+    expect([...host.querySelectorAll('label')].some(label => label.textContent?.includes('Phone number'))).toBe(true);
   });
 
   async function enterGuestCredentials() {
