@@ -21,7 +21,7 @@ begin
   values(v_actor,'KES','inactive')
   on conflict(creator_id,currency) do nothing;
   select id into v_account from public.kp_creator_financial_accounts
-   where creator_id=v_actor and currency='KES' and status<>'closed' for update;
+   where creator_id=v_actor and currency='KES' and status in ('inactive','active') for update;
   if not found then raise exception 'Creator financial account is closed' using errcode='23514'; end if;
   insert into public.kp_payout_destinations(creator_financial_account_id,creator_id,provider,
     protected_destination_reference,status,ownership_verified,is_default)
