@@ -70,9 +70,6 @@ export function mapKpCreators(rows: CreatorRow[]): LiveCreator[] {
 /** Maps KREATIVE POD's own public.products and product_media relations. */
 export function mapKpProducts(rows: ProductRow[]): LiveProduct[] {
   return rows.map(row => {
-    const media = [...(row.product_media ?? [])].sort((a, b) =>
-      Number(b.is_primary) - Number(a.is_primary) || a.sort_order - b.sort_order
-    )[0];
     return {
       id: row.id,
       creator_id: row.creator_id,
