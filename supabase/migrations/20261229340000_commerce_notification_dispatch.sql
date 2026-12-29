@@ -17,7 +17,8 @@ alter table public.user_notifications
     'commerce_payout_destination_submitted','commerce_payout_destination_verification_decision',
     'commerce_production_job_requested','commerce_production_job_status_changed',
     'commerce_handoff_created','commerce_handoff_confirmed',
-    'commerce_production_quote_submitted','commerce_production_quote_decided'
+    'commerce_production_quote_submitted','commerce_production_quote_decided',
+    'product_approved','product_rejected'
   ));
 create unique index user_notifications_source_event_user_uq
   on public.user_notifications(user_id,source_outbox_event_id)
