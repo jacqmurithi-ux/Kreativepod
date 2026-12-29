@@ -41,7 +41,10 @@ export default function CreatorProfileEditor({ profile, onSaved }: Props) {
       const ext = avatar.type === 'image/jpeg' ? 'jpg' : avatar.type.split('/')[1];
       uploadedPath = `${profile.user_id}/${crypto.randomUUID()}.${ext}`;
       const { error: uploadError } = await supabase.storage.from(BUCKET).upload(uploadedPath, avatar, { contentType: avatar.type, upsert: false });
-      if (uploadError) { setBusy(false); setMessage(uploadError.message); return; }
+      if (uploadError) {
+        if (uploadedCoverPath) await supabase.storage.from(BUCKET).remove([uploadedCoverPath]);
+        setBusy(false); setMessage(uploadError.message); return;
+      }
       avatarPath = uploadedPath;
     }
     const { data, error } = await supabase.from('creator_profiles')
@@ -73,11 +76,14 @@ export default function CreatorProfileEditor({ profile, onSaved }: Props) {
 
   const avatarUrl = profile.avatar_path && supabase
     ? supabase.storage.from(BUCKET).getPublicUrl(profile.avatar_path).data.publicUrl : null;
+  const coverUrl = profile.cover_path && supabase
+    ? supabase.storage.from(BUCKET).getPublicUrl(profile.cover_path).data.publicUrl : null;
 
   return <form className="portal-form creator-profile-editor" onSubmit={save}>
     <h4>Public creator profile</h4>
     <div className="creator-avatar-editor">
       {avatarUrl ? <img src={avatarUrl} alt={`${profile.display_name} profile`} /> : <span aria-hidden="true">{profile.display_name.slice(0, 1).toUpperCase()}</span>}
+      {coverUrl && <img className="creator-cover-preview" src={coverUrl} alt="Current creator cover" />}
       <label>Profile image<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={event => setAvatar(event.target.files?.[0] ?? null)} /></label>
       <label>Cover image<input type="file" accept="image/jpeg,image/png,image/webp,image/avif" onChange={event => setCover(event.target.files?.[0] ?? null)} /></label>
       <small>Cover image · JPEG, PNG, WebP or AVIF · max 2 MB</small>
