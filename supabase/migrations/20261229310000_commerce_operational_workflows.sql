@@ -133,6 +133,11 @@ begin
     v_job.creator_id,p_request_id,jsonb_build_object('job_id',p_job_id,'version',v_version,
       'production_cost_minor',p_production_cost_minor,'provider_margin_minor',p_provider_margin_minor),
     'Provider submitted a versioned production quote for creator approval');
+  insert into public.kp_outbox_events(aggregate_type,aggregate_id,event_type,payload,dedupe_key)
+  values('kp_production_quote',v_quote_id,'commerce.production_quote.submitted',
+    jsonb_build_object('quote_id',v_quote_id,'job_id',p_job_id,'creator_id',v_job.creator_id),
+    'production-quote-submitted:'||v_quote_id::text)
+  on conflict(dedupe_key) where dedupe_key is not null do nothing;
   return v_quote_id;
 end $$;
 
@@ -177,6 +182,11 @@ begin
   values(v_actor,'creator','production_quote_decided','kp_production_quote',p_quote_id,v_actor,
     p_request_id,jsonb_build_object('accepted',p_accept,'total_quote_minor',v_quote.total_quote_minor),
     'Creator explicitly accepted or rejected the provider production quote');
+  insert into public.kp_outbox_events(aggregate_type,aggregate_id,event_type,payload,dedupe_key)
+  values('kp_production_quote',p_quote_id,'commerce.production_quote.decided',
+    jsonb_build_object('quote_id',p_quote_id,'job_id',v_job.id,'creator_id',v_actor,'accepted',p_accept),
+    'production-quote-decided:'||p_quote_id::text)
+  on conflict(dedupe_key) where dedupe_key is not null do nothing;
   return v_job.id;
 end $$;
 
