@@ -69,6 +69,11 @@ begin
   values(v_actor,'platform_admin','provider_staff_membership_changed','kp_provider_staff_membership',v_id,
     p_request_id,jsonb_build_object('provider_id',p_provider_id,'user_id',p_user_id,'role',p_role,'status',p_status),
     'Marketplace administrator changed provider staff access');
+  insert into public.kp_outbox_events(aggregate_type,aggregate_id,event_type,payload,dedupe_key)
+  values('kp_provider_staff_membership',v_id,'commerce.provider_staff.membership_changed',
+    jsonb_build_object('provider_id',p_provider_id,'user_id',p_user_id,'role',p_role,'status',p_status),
+    'provider-staff-change:'||v_id::text||':'||p_request_id::text)
+  on conflict(dedupe_key) where dedupe_key is not null do nothing;
   return v_id;
 end $$;
 
@@ -248,6 +253,11 @@ begin
     'refund_requested','kp_refund',v_refund,gen_random_uuid(),
     jsonb_build_object('order_id',p_order_id,'amount_minor',v_total,'reason_code',p_reason_code),
     'Refund request recorded; no provider refund has been initiated');
+  insert into public.kp_outbox_events(aggregate_type,aggregate_id,event_type,payload,dedupe_key)
+  values('kp_refund',v_refund,'commerce.refund.requested',
+    jsonb_build_object('refund_id',v_refund,'order_id',p_order_id,'amount_minor',v_total),
+    'refund-requested:'||v_refund::text)
+  on conflict(dedupe_key) where dedupe_key is not null do nothing;
   return v_refund;
 end $$;
 
@@ -272,6 +282,11 @@ begin
     request_id,after_snapshot,reason)
   values(v_actor,'platform_admin','refund_decided','kp_refund',p_refund_id,p_request_id,
     jsonb_build_object('status',v_status),'Marketplace administrator reviewed refund request');
+  insert into public.kp_outbox_events(aggregate_type,aggregate_id,event_type,payload,dedupe_key)
+  values('kp_refund',p_refund_id,'commerce.refund.decision',
+    jsonb_build_object('refund_id',p_refund_id,'status',v_status),
+    'refund-decision:'||p_refund_id::text||':'||p_request_id::text)
+  on conflict(dedupe_key) where dedupe_key is not null do nothing;
   return v_status;
 end $$;
 
@@ -359,6 +374,11 @@ begin
   values(v_actor,'platform_admin','dispute_resolved','kp_dispute',p_dispute_id,p_request_id,
     jsonb_build_object('status',p_status,'resolution_code',p_resolution_code),
     'Marketplace administrator recorded a dispute resolution');
+  insert into public.kp_outbox_events(aggregate_type,aggregate_id,event_type,payload,dedupe_key)
+  values('kp_dispute',p_dispute_id,'commerce.dispute.resolved',
+    jsonb_build_object('dispute_id',p_dispute_id,'status',p_status,'resolution_code',p_resolution_code),
+    'dispute-resolved:'||p_dispute_id::text||':'||p_request_id::text)
+  on conflict(dedupe_key) where dedupe_key is not null do nothing;
   return p_status;
 end $$;
 
@@ -461,6 +481,11 @@ begin
     p_request_id,jsonb_build_object('policy_key',v_policy.policy_key,'version',v_policy.version,
       'fee_basis_points',v_policy.fee_basis_points,'effective_from',v_policy.effective_from),
     'Versioned platform fee policy approved; no historical order snapshot is recalculated');
+  insert into public.kp_outbox_events(aggregate_type,aggregate_id,event_type,payload,dedupe_key)
+  values('kp_platform_fee_policy',p_policy_id,'commerce.finance.fee_policy_approved',
+    jsonb_build_object('policy_id',p_policy_id,'policy_key',v_policy.policy_key,'version',v_policy.version),
+    'fee-policy-approved:'||p_policy_id::text)
+  on conflict(dedupe_key) where dedupe_key is not null do nothing;
   return p_policy_id;
 end $$;
 
@@ -487,6 +512,11 @@ begin
     p_request_id,jsonb_build_object('status','approved'),
     jsonb_build_object('status','retired','effective_to',p_effective_to),
     'Platform fee policy retired at an explicit effective end date');
+  insert into public.kp_outbox_events(aggregate_type,aggregate_id,event_type,payload,dedupe_key)
+  values('kp_platform_fee_policy',p_policy_id,'commerce.finance.fee_policy_retired',
+    jsonb_build_object('policy_id',p_policy_id,'effective_to',p_effective_to),
+    'fee-policy-retired:'||p_policy_id::text)
+  on conflict(dedupe_key) where dedupe_key is not null do nothing;
   return p_policy_id;
 end $;
 
