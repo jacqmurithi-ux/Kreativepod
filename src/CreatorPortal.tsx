@@ -3,6 +3,7 @@ import { supabase } from './lib/supabase';
 import CreatorProfileEditor from './CreatorProfileEditor';
 import AdminCommerceOperations from './AdminCommerceOperations';
 import CreatorProductionPanel from './CreatorProductionPanel';
+import CreatorPayoutSettings from './CreatorPayoutSettings';
 
 type Application = {
   id: string; user_id: string; display_name: string; requested_handle: string;
@@ -526,6 +527,7 @@ export default function CreatorPortal() {
         </>}
       </div>}
       <CreatorProductionPanel products={products} />
+      <CreatorPayoutSettings />
       <div className="portal-notice"><strong>Operational boundary:</strong> new products require moderation before publication and new artwork remains private until the protected publication process completes. Paid-order checkout remains separately gated. Provider quotes require creator approval; earnings require trusted server-side reconciliation; payout preparation requires a second administrator. No production dispatch, external refund or payout transfer is initiated by this workspace.</div>
     </div>}
 
