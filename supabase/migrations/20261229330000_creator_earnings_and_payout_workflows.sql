@@ -303,6 +303,13 @@ begin
       v_item.sale_minor-v_item.pod_minor-v_item.fee_minor-v_item.charge_minor,'available',now()
     from public.kp_order_items oi where oi.id=v_item.id
     on conflict(source_type,source_id,source_version,entry_type) do nothing;
+    insert into public.kp_creator_earning_events(earning_entry_id,from_status,to_status,actor_user_id,
+      reason_code,request_id)
+    select e.id,null,'available',null,'verified_order_earnings_posted',gen_random_uuid()
+      from public.kp_creator_earning_entries e
+     where e.source_type='kp_order_item' and e.source_id=v_item.id
+       and e.source_version=1 and e.entry_type='sale'
+       and not exists(select 1 from public.kp_creator_earning_events ev where ev.earning_entry_id=e.id);
     insert into public.kp_platform_fee_entries(order_item_id,creator_id,creator_financial_account_id,
       policy_id,currency,creator_sales_minor,approved_pod_cost_minor,fee_base_minor,
       fee_basis_points,fee_minor,ledger_transaction_id)
