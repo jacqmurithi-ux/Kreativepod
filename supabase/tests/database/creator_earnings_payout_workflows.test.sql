@@ -1,5 +1,5 @@
 begin;
-select plan(19);
+select plan(20);
 
 select has_table('public','kp_finance_reconciliation_holds','order finance holds exist');
 select has_table('public','kp_payout_item_earning_entries','payouts link immutable earning entries');
@@ -29,6 +29,8 @@ select ok(not has_table_privilege('authenticated','public.kp_finance_reconciliat
   'clients cannot create finance holds');
 select ok(not has_table_privilege('authenticated','public.kp_payout_item_earning_entries','INSERT'),
   'clients cannot reserve earning entries for payouts');
+select ok((select pg_get_functiondef('public.kp_admin_prepare_payout_batch(date,text)'::regprocedure) ilike '%fa.status=''active''%'),
+  'payout preparation excludes suspended or closed creator financial accounts');
 select ok(not exists(select 1 from public.kp_payout_batches),'migration creates no payout batches');
 select ok(not exists(select 1 from public.kp_creator_earning_entries),'migration creates no creator earnings');
 select ok(not exists(select 1 from pg_constraint where conrelid='public.kp_platform_fee_entries'::regclass
