@@ -1,5 +1,5 @@
 begin;
-select plan(28);
+select plan(29);
 
 select has_table('public','kp_disputes','dispute case records exist');
 select ok((select relrowsecurity from pg_class where oid='public.kp_disputes'::regclass),'dispute cases enforce RLS');
