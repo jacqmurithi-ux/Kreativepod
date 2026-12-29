@@ -30,7 +30,7 @@ select ok(not exists(select 1 from public.kp_platform_fee_policies where status=
 select ok(not exists(select 1 from public.kp_disputes),'migration creates no operational dispute cases');
 select ok(not has_table_privilege('authenticated','public.kp_disputes','INSERT'),'clients must use the scoped dispute RPC');
 select ok(not has_table_privilege('authenticated','public.kp_disputes','UPDATE'),'clients cannot resolve or rewrite disputes');
-select ok(has_column('public','kp_order_items','approved_pod_cost_minor'),'accepted production quotes have a distinct approved cost snapshot');
+select has_column('public','kp_order_items','approved_pod_cost_minor','accepted production quotes have a distinct approved cost snapshot');
 
 select * from finish();
 rollback;
