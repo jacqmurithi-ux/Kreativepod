@@ -17,7 +17,7 @@ begin
   if not found or v_job.status<>'approved' or v_job.accepted_quote_id is null then
     raise exception 'Only an approved and quoted production job can be handed to a provider' using errcode='23514';
   end if;
-  select * into v_fulfilment from public.kp_fulfilments f
+  select f.* into v_fulfilment from public.kp_fulfilments f
    join public.kp_order_items oi on oi.order_id=f.order_id and oi.creator_id=f.creator_id
    where oi.id=v_job.order_item_id and f.creator_id=v_actor for update of f;
   if not found then raise exception 'Creator fulfilment record not found' using errcode='P0002'; end if;
@@ -82,6 +82,9 @@ begin
   if p_status='completed' then
     update public.kp_fulfilment_items fi set status='ready',updated_at=now()
      where fi.order_item_id=v_job.order_item_id and fi.status in ('pending','preparing')
+       and (select coalesce(sum(other.quantity),0) from public.kp_production_jobs other
+         where other.order_item_id=v_job.order_item_id and other.status<>'cancelled')
+         >= (select oi.quantity from public.kp_order_items oi where oi.id=v_job.order_item_id)
        and not exists(select 1 from public.kp_production_jobs other
          where other.order_item_id=v_job.order_item_id
            and other.status not in ('completed','cancelled'));
@@ -224,7 +227,8 @@ begin
   if not found or v_handoff.status<>'pending' then
     raise exception 'Pending handoff not found' using errcode='P0002';
   end if;
-  v_recipient:=v_handoff.to_creator_id=v_actor or v_handoff.to_customer_user_id=v_actor
+  v_recipient:=coalesce(v_handoff.to_creator_id=v_actor,false)
+    or coalesce(v_handoff.to_customer_user_id=v_actor,false)
     or (v_handoff.to_provider_id is not null and exists(
       select 1 from public.kp_provider_staff_memberships m
       where m.provider_id=v_handoff.to_provider_id and m.user_id=v_actor and m.status='active'
