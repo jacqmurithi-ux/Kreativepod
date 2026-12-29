@@ -1,12 +1,11 @@
 import { describe, expect, it } from "vitest";
 import {
   calculateCreatorSalesPlatformFee,
-  PLATFORM_SALES_FEE_BASIS_POINTS,
 } from "./creator-sales-fee";
 
 describe("calculateCreatorSalesPlatformFee", () => {
-  it("charges 5% after the approved POD cost is deducted", () => {
-    expect(calculateCreatorSalesPlatformFee(200_000, 80_000)).toEqual({
+  it("applies an explicitly supplied policy rate after approved POD cost is deducted", () => {
+    expect(calculateCreatorSalesPlatformFee(200_000, 80_000, 500)).toEqual({
       paidMerchandiseMinor: 200_000,
       approvedPodCostMinor: 80_000,
       feeBaseMinor: 120_000,
@@ -16,8 +15,8 @@ describe("calculateCreatorSalesPlatformFee", () => {
     });
   });
 
-  it("charges 5% of the discounted paid sale when there is no POD cost", () => {
-    expect(calculateCreatorSalesPlatformFee(200_000)).toMatchObject({
+  it("applies the supplied rate to a discounted paid sale with no POD cost", () => {
+    expect(calculateCreatorSalesPlatformFee(200_000, 0, 500)).toMatchObject({
       feeBaseMinor: 200_000,
       platformFeeMinor: 10_000,
       creatorAmountBeforeProviderChargesMinor: 190_000,
@@ -25,19 +24,19 @@ describe("calculateCreatorSalesPlatformFee", () => {
   });
 
   it("uses the same sales-fee rule for digital products (zero POD cost)", () => {
-    expect(calculateCreatorSalesPlatformFee(10_000, 0).platformFeeMinor).toBe(500);
+    expect(calculateCreatorSalesPlatformFee(10_000, 0, 500).platformFeeMinor).toBe(500);
   });
 
   it("does not include payment-provider charges in the platform fee calculation", () => {
-    const result = calculateCreatorSalesPlatformFee(200_000, 80_000);
+    const result = calculateCreatorSalesPlatformFee(200_000, 80_000, 500);
     expect(result.platformFeeMinor).toBe(6_000);
     expect(result.creatorAmountBeforeProviderChargesMinor).toBe(114_000);
   });
 
   it("rounds half up in integer minor units", () => {
-    expect(calculateCreatorSalesPlatformFee(1).platformFeeMinor).toBe(0);
-    expect(calculateCreatorSalesPlatformFee(10).platformFeeMinor).toBe(1);
-    expect(calculateCreatorSalesPlatformFee(30).platformFeeMinor).toBe(2);
+    expect(calculateCreatorSalesPlatformFee(1, 0, 500).platformFeeMinor).toBe(0);
+    expect(calculateCreatorSalesPlatformFee(10, 0, 500).platformFeeMinor).toBe(1);
+    expect(calculateCreatorSalesPlatformFee(30, 0, 500).platformFeeMinor).toBe(2);
   });
 
   it("supports a versioned rate supplied by policy", () => {
@@ -49,22 +48,18 @@ describe("calculateCreatorSalesPlatformFee", () => {
     });
   });
 
-  it("uses the current 500-basis-point policy", () => {
-    expect(PLATFORM_SALES_FEE_BASIS_POINTS).toBe(500);
-  });
-
   it.each([-1, 1.5, Number.NaN, Number.MAX_SAFE_INTEGER + 1])(
     "rejects invalid sale amounts: %s",
-    (amount) => expect(() => calculateCreatorSalesPlatformFee(amount)).toThrow(RangeError),
+    (amount) => expect(() => calculateCreatorSalesPlatformFee(amount, 0, 500)).toThrow(RangeError),
   );
 
   it.each([-1, 1.5, Number.NaN])(
     "rejects invalid POD costs: %s",
-    (cost) => expect(() => calculateCreatorSalesPlatformFee(1_000, cost)).toThrow(RangeError),
+    (cost) => expect(() => calculateCreatorSalesPlatformFee(1_000, cost, 500)).toThrow(RangeError),
   );
 
   it("rejects a POD cost greater than the paid sale", () => {
-    expect(() => calculateCreatorSalesPlatformFee(1_000, 1_001)).toThrow(RangeError);
+    expect(() => calculateCreatorSalesPlatformFee(1_000, 1_001, 500)).toThrow(RangeError);
   });
 
   it.each([-1, 1.5, 10_001, Number.NaN])(
