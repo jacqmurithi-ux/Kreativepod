@@ -1,5 +1,5 @@
 begin;
-select plan(10);
+select plan(13);
 select has_function('public','kp_guest_confirm_fulfilment_handoff',array['text','text','uuid','text','uuid'],
   'guest handoff confirmation RPC exists');
 select ok(has_function_privilege('anon','public.kp_guest_confirm_fulfilment_handoff(text,text,uuid,text,uuid)','EXECUTE'),
@@ -31,6 +31,12 @@ select ok((select pg_get_functiondef('public.kp_guest_confirm_fulfilment_handoff
   ilike '%guest_fulfilment_handoff_confirmed%' and pg_get_functiondef('public.kp_guest_confirm_fulfilment_handoff(text,text,uuid,text,uuid)'::regprocedure)
   ilike '%commerce.handoff.confirmed%'),
   'guest confirmation is audited and emits the standard outbox event');
+select has_function('public','kp_guest_list_pending_fulfilment_handoffs',array['text','text'],
+  'guest can list only pending handoffs after credential verification');
+select ok(has_function_privilege('anon','public.kp_guest_list_pending_fulfilment_handoffs(text,text)','EXECUTE'),
+  'anonymous guest can retrieve their pending handoff identifiers');
+select ok(not has_function_privilege('authenticated','public.kp_guest_list_pending_fulfilment_handoffs(text,text)','EXECUTE'),
+  'signed-in clients cannot invoke the guest-only handoff lookup');
 select ok(not exists(select 1 from public.kp_fulfilment_handoffs),
   'migration creates no customer handoff records');
 select * from finish();
