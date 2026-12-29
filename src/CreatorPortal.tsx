@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { supabase } from './lib/supabase';
 import CreatorProfileEditor from './CreatorProfileEditor';
+import AdminCommerceOperations from './AdminCommerceOperations';
 
 type Application = {
   id: string; user_id: string; display_name: string; requested_handle: string;
@@ -439,6 +440,7 @@ export default function CreatorPortal() {
         <article><span>Pending review</span><strong>{adminStats.review}</strong></article>
         <article><span>Published products</span><strong>{adminStats.published}</strong></article>
       </div>
+      <AdminCommerceOperations />
       <div className="admin-panel">
         <div className="portal-subheading"><div><p className="eyebrow">MEMBER MANAGEMENT</p><h3>Member directory</h3></div><span className="portal-count">{adminMembers.length} shown · latest 50</span></div>
         <form className="admin-member-search" onSubmit={event => { event.preventDefault(); void searchMembers(); }}>
