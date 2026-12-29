@@ -36,7 +36,7 @@ export default function ProductCard({ product, creatorName, creatorSlug, isSaved
         <strong>{product.currency} {(product.base_price_minor / 100).toFixed(2)}</strong>
         <button className="save-product-button" type="button" aria-pressed={isSaved} onClick={event => { event.stopPropagation(); onToggleSaved(); }}>{isSaved ? 'Saved ♥' : '♡ Save'}</button>
       </div>
-      <div className="product-card-links"><button className="product-details-link" type="button" onClick={event => { event.stopPropagation(); onOpen(); }}>View product ↗</button>{creatorSlug && <a className="ask-creator-link" href={`#creator/${creatorSlug}`} onClick={event => event.stopPropagation()}>Ask the creator</a>}</div>
+      <div className="product-card-links"><button className="product-details-link" type="button" aria-label={`View ${product.name}`} onClick={event => { event.stopPropagation(); onOpen(); }}>View product ↗</button>{creatorSlug && <a className="ask-creator-link" href={`#creator/${creatorSlug}`} onClick={event => event.stopPropagation()}>Ask the creator</a>}</div>
     </div>
   </article>;
 }
