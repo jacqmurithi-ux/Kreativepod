@@ -35,7 +35,9 @@ select ok(exists(select 1 from pg_indexes where schemaname='public' and indexnam
 select ok(not exists(select 1 from public.kp_ledger_accounts),'no chart-of-accounts rows seeded');
 select ok(not exists(select 1 from public.kp_platform_fee_policies where status='approved'),'no platform fee policy activated');
 select ok(not exists(select 1 from public.kp_commission_policies where status='approved'),'commission remains disabled');
-select ok(not exists(select 1 from pg_proc p join pg_namespace n on n.oid=p.pronamespace where n.nspname='public' and p.proname ilike '%ledger_post%'),'no ledger posting RPC is enabled');
+select has_function('public','kp_ledger_post_balanced',array['text','text','uuid','text','jsonb','timestamp with time zone','jsonb'],'service-role balanced ledger posting primitive exists');
+select ok(has_function_privilege('service_role','public.kp_ledger_post_balanced(text,text,uuid,text,jsonb,timestamptz,jsonb)','EXECUTE'),'only the trusted service role can post balanced ledger entries');
+select ok(not has_function_privilege('authenticated','public.kp_ledger_post_balanced(text,text,uuid,text,jsonb,timestamptz,jsonb)','EXECUTE'),'authenticated clients cannot post ledger entries');
 
 select ok(exists(select 1 from pg_policy where polrelid='public.kp_ledger_accounts'::regclass and polname='kp_ledger_accounts_admin_read'),'ledger accounts are admin readable');
 select ok(exists(select 1 from pg_policy where polrelid='public.kp_ledger_entries'::regclass and polname='kp_ledger_entries_creator_or_admin_read'),'creators can read only attributable ledger entries');
