@@ -362,7 +362,11 @@ begin
   values(p_schedule_date,'preparing',p_idempotency_key,v_actor)
   on conflict(idempotency_key) do nothing returning id into v_batch;
   if v_batch is null then
-                                                    select id into v_batch from public.kp_payout_batches where idempotency_key=p_idempotency_key;
+    select id,schedule_date into v_batch,v_existing_date from public.kp_payout_batches
+     where idempotency_key=p_idempotency_key;
+    if v_existing_date is distinct from p_schedule_date then
+      raise exception 'Payout idempotency key was reused for a different schedule date' using errcode='22023';
+    end if;
     return v_batch;
   end if;
   for v_account in
