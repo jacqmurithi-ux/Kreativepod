@@ -1,5 +1,5 @@
 begin;
-select plan(20);
+select plan(21);
 
 select has_table('public','kp_finance_reconciliation_holds','order finance holds exist');
 select has_table('public','kp_payout_item_earning_entries','payouts link immutable earning entries');
@@ -36,6 +36,9 @@ select ok(not exists(select 1 from public.kp_creator_earning_entries),'migration
 select ok(not exists(select 1 from pg_constraint where conrelid='public.kp_platform_fee_entries'::regclass
   and conname='kp_platform_fee_entries_ledger_transaction_id_key'),
   'a single order-level ledger transaction can support multiple item-level fee snapshots');
+
+select ok((select pg_get_functiondef('public.kp_admin_prepare_payout_batch(date,text)'::regprocedure) ilike '%v_existing_date is distinct from p_schedule_date%'),
+  'payout idempotency keys cannot be reused for a different scheduled date');
 
 select * from finish();
 rollback;
