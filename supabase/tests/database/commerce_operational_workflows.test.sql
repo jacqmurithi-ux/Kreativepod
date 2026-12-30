@@ -1,5 +1,5 @@
 begin;
-select plan(29);
+select plan(30);
 
 select has_table('public','kp_disputes','dispute case records exist');
 select ok((select relrowsecurity from pg_class where oid='public.kp_disputes'::regclass),'dispute cases enforce RLS');
@@ -31,6 +31,9 @@ select ok(not exists(select 1 from public.kp_disputes),'migration creates no ope
 select ok(not has_table_privilege('authenticated','public.kp_disputes','INSERT'),'clients must use the scoped dispute RPC');
 select ok(not has_table_privilege('authenticated','public.kp_disputes','UPDATE'),'clients cannot resolve or rewrite disputes');
 select has_column('public','kp_order_items','approved_pod_cost_minor','accepted production quotes have a distinct approved cost snapshot');
+
+select ok((select pg_get_functiondef('public.kp_refund_request(uuid,jsonb,text,text)'::regprocedure) ilike '%each order item only once%'),
+  'refund allocation rejects duplicate order-item rows that could bypass item refund caps');
 
 select * from finish();
 rollback;
