@@ -205,6 +205,10 @@ begin
      or p_idempotency_key is null or char_length(p_idempotency_key) not between 16 and 160 then
     raise exception 'Invalid refund request' using errcode='22023';
   end if;
+  if exists(select 1 from jsonb_array_elements(p_allocations) a
+    group by a.value->>'order_item_id' having count(*)>1) then
+    raise exception 'A refund request may allocate each order item only once' using errcode='22023';
+  end if;
   select * into v_order from public.kp_orders where id=p_order_id for update;
   if not found or (v_order.customer_user_id is distinct from v_actor and not private.is_platform_admin()) then
     raise exception 'Order not found' using errcode='P0002';
