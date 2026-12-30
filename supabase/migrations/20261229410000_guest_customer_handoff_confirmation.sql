@@ -128,25 +128,12 @@ create or replace function public.kp_guest_list_pending_fulfilment_handoffs(
 ) returns table(handoff_id uuid,handoff_type text,created_at timestamptz)
 language plpgsql security definer
 set search_path=pg_catalog,public,extensions
-as $
+as $fn$
 declare v_order_id uuid;
 begin
   if p_order_number is null or char_length(btrim(p_order_number)) not between 8 and 80
-     or p_order_access_secret is null or p_order_access_secret !~ '^[0-9a-f]{64}(uuid,uuid) from public,anon;
-grant execute on function public.kp_creator_create_customer_handoff(uuid,uuid) to authenticated;
-revoke all on function public.kp_guest_confirm_fulfilment_handoff(text,text,uuid,text,uuid) from public,authenticated;
-grant execute on function public.kp_guest_confirm_fulfilment_handoff(text,text,uuid,text,uuid) to anon;
-revoke all on function public.kp_guest_list_pending_fulfilment_handoffs(text,text) from public,authenticated;
-grant execute on function public.kp_guest_list_pending_fulfilment_handoffs(text,text) to anon;
-
-comment on function public.kp_guest_list_pending_fulfilment_handoffs(text,text) is
-  'Lists only pending guest pickup/delivery handoff identifiers after validating the private order access secret.';
-
-comment on function public.kp_guest_confirm_fulfilment_handoff(text,text,uuid,text,uuid) is
-  'Confirms a paid guest pickup/delivery handoff only after matching the order number and SHA-256 order access secret; callable by anon but reveals no order data.';
-
-commit;
- then
+     or p_order_access_secret is null or length(p_order_access_secret)<>64
+     or p_order_access_secret ~ '[^0-9a-f]' then
     raise exception 'Valid order reference and access key are required' using errcode='22023';
   end if;
   select o.id into v_order_id from public.kp_orders o
@@ -160,12 +147,17 @@ commit;
      and h.to_party_snapshot->>'party_type'='guest_customer'
      and h.handoff_type in ('pickup','delivery') and h.status='pending'
    order by h.created_at desc;
-end $;
+end $fn$;
 
 revoke all on function public.kp_creator_create_customer_handoff(uuid,uuid) from public,anon;
 grant execute on function public.kp_creator_create_customer_handoff(uuid,uuid) to authenticated;
 revoke all on function public.kp_guest_confirm_fulfilment_handoff(text,text,uuid,text,uuid) from public,authenticated;
 grant execute on function public.kp_guest_confirm_fulfilment_handoff(text,text,uuid,text,uuid) to anon;
+revoke all on function public.kp_guest_list_pending_fulfilment_handoffs(text,text) from public,authenticated;
+grant execute on function public.kp_guest_list_pending_fulfilment_handoffs(text,text) to anon;
+
+comment on function public.kp_guest_list_pending_fulfilment_handoffs(text,text) is
+  'Lists only pending guest pickup/delivery handoff identifiers after validating the private order access secret.';
 
 comment on function public.kp_guest_confirm_fulfilment_handoff(text,text,uuid,text,uuid) is
   'Confirms a paid guest pickup/delivery handoff only after matching the order number and SHA-256 order access secret; callable by anon but reveals no order data.';
