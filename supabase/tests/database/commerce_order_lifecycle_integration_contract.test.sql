@@ -1,0 +1,32 @@
+begin;
+select plan(20);
+
+select has_function('public','kp_creator_request_production_job',array['uuid','integer','jsonb','uuid'],'paid creator order item can enter production workflow');
+select has_function('public','kp_provider_submit_production_quote',array['uuid','bigint','bigint','jsonb','timestamptz','uuid'],'provider quote submission is part of production workflow');
+select has_function('public','kp_creator_decide_production_quote',array['uuid','boolean','uuid'],'creator approval gates production');
+select has_function('public','kp_creator_handoff_job_to_provider',array['uuid','uuid'],'creator custody transfer exists');
+select has_function('public','kp_provider_update_production_job_status',array['uuid','text','uuid'],'provider production progression exists');
+select has_function('public','kp_provider_create_return_handoff',array['uuid','uuid'],'provider return custody transfer exists');
+select has_function('public','kp_confirm_fulfilment_handoff',array['uuid','text','uuid'],'creator receipt and signed-in customer collection confirmation exists');
+select has_function('public','kp_guest_confirm_fulfilment_handoff',array['text','text','uuid','text','uuid'],'guest customer collection confirmation exists');
+select has_function('public','kp_refund_request',array['uuid','jsonb','text','text'],'customer or admin can request item-allocated refund');
+select has_function('public','kp_admin_decide_refund',array['uuid','boolean','uuid'],'refund maker decision exists');
+select has_function('public','kp_refund_record_provider_result',array['uuid','boolean','text','uuid'],'verified provider refund result can be reconciled');
+select has_function('public','kp_finance_post_order_earnings',array['uuid','uuid'],'order earnings settlement exists');
+select has_function('public','kp_finance_post_refund_compensating_ledger',array['uuid','uuid'],'refund reversal settlement exists');
+select has_function('public','kp_admin_prepare_payout_batch',array['date','text'],'payout batch preparation exists');
+select has_function('public','kp_admin_approve_payout_batch',array['uuid','uuid'],'independent payout approval exists');
+select has_function('public','kp_payout_record_transfer_result',array['uuid','boolean','text','bigint','uuid','uuid'],'provider transfer result reconciliation exists');
+
+select ok((select pg_get_functiondef('public.kp_creator_request_production_job(uuid,integer,jsonb,uuid)'::regprocedure) ilike '%payment_status=''paid''%' and pg_get_functiondef('public.kp_creator_request_production_job(uuid,integer,jsonb,uuid)'::regprocedure) ilike '%product_type_snapshot=''physical''%'),'production starts only for paid physical order items');
+select ok((select pg_get_functiondef('public.kp_creator_decide_production_quote(uuid,boolean,uuid)'::regprocedure) ilike '%accepted_quote_id%' and pg_get_functiondef('public.kp_creator_decide_production_quote(uuid,boolean,uuid)'::regprocedure) ilike '%approved_pod_cost_minor%'),'creator quote approval snapshots approved provider cost onto the order item');
+select ok((select pg_get_functiondef('public.kp_creator_handoff_job_to_provider(uuid,uuid)'::regprocedure) ilike '%accepted_quote_id%' and pg_get_functiondef('public.kp_creator_handoff_job_to_provider(uuid,uuid)'::regprocedure) ilike '%payment_status=''paid''%'),'provider custody requires an accepted quote and verified paid order');
+select ok((select pg_get_functiondef('public.kp_provider_create_return_handoff(uuid,uuid)'::regprocedure) ilike '%status<>''completed''%' and pg_get_functiondef('public.kp_confirm_fulfilment_handoff(uuid,text,uuid)'::regprocedure) ilike '%to_creator_id=v_actor%'),'creator receipt is a separate confirmation after provider completion');
+select ok((select pg_get_functiondef('public.kp_creator_create_customer_handoff(uuid,uuid)'::regprocedure) ilike '%custody_out%' and pg_get_functiondef('public.kp_guest_confirm_fulfilment_handoff(text,text,uuid,text,uuid)'::regprocedure) ilike '%guest_access_secret_hash%'),'customer collection is gated by creator receipt and guest credential verification');
+select ok(not has_function_privilege('authenticated','public.kp_finance_post_order_earnings(uuid,uuid)','EXECUTE') and has_function_privilege('service_role','public.kp_finance_post_order_earnings(uuid,uuid)','EXECUTE'),'earnings posting is restricted to trusted settlement service');
+select ok((select pg_get_functiondef('public.kp_finance_post_order_earnings(uuid,uuid)'::regprocedure) ilike '%provider_charge_verified_at%' and pg_get_functiondef('public.kp_finance_post_order_earnings(uuid,uuid)'::regprocedure) ilike '%approved_production_cost_missing%' and pg_get_functiondef('public.kp_finance_post_order_earnings(uuid,uuid)'::regprocedure) ilike '%active_fee_policy_missing%'),'settlement holds missing verified processor charges, approved POD costs and fee policy');
+select ok((select pg_get_functiondef('public.kp_refund_record_provider_result(uuid,boolean,text,uuid)'::regprocedure) ilike '%kp_finance_post_refund_compensating_ledger%' and pg_get_functiondef('public.kp_finance_post_refund_compensating_ledger(uuid,uuid)'::regprocedure) ilike '%kp_ledger_post_balanced%'),'provider-confirmed refunds flow into balanced compensating ledger entries');
+select ok((select pg_get_functiondef('public.kp_admin_prepare_payout_batch(date,text)'::regprocedure) ilike '%status=''available''%' and pg_get_functiondef('public.kp_admin_prepare_payout_batch(date,text)'::regprocedure) ilike '%status=''verified''%' and pg_get_functiondef('public.kp_admin_prepare_payout_batch(date,text)'::regprocedure) ilike '%ownership_verified%'),'payout preparation reserves only available earnings with verified owned destinations');
+select ok((select pg_get_functiondef('public.kp_admin_approve_payout_batch(uuid,uuid)'::regprocedure) ilike '%created_by=v_actor%' and pg_get_functiondef('public.kp_payout_record_transfer_result(uuid,boolean,text,bigint,uuid,uuid)'::regprocedure) ilike '%kp_payout_item%' and pg_get_functiondef('public.kp_payout_record_transfer_result(uuid,boolean,text,bigint,uuid,uuid)'::regprocedure) ilike '%status=''posted''%'),'payout requires independent approval and a linked posted ledger transaction for successful reconciliation');
+select * from finish();
+rollback;
