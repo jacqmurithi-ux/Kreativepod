@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { supabase } from './lib/supabase';
 import CreatorProfileEditor from './CreatorProfileEditor';
+import AdminCommerceOperations from './AdminCommerceOperations';
+import CreatorProductionPanel from './CreatorProductionPanel';
+import CreatorPayoutSettings from './CreatorPayoutSettings';
 
 type Application = {
   id: string; user_id: string; display_name: string; requested_handle: string;
@@ -439,6 +442,7 @@ export default function CreatorPortal() {
         <article><span>Pending review</span><strong>{adminStats.review}</strong></article>
         <article><span>Published products</span><strong>{adminStats.published}</strong></article>
       </div>
+      <AdminCommerceOperations />
       <div className="admin-panel">
         <div className="portal-subheading"><div><p className="eyebrow">MEMBER MANAGEMENT</p><h3>Member directory</h3></div><span className="portal-count">{adminMembers.length} shown · latest 50</span></div>
         <form className="admin-member-search" onSubmit={event => { event.preventDefault(); void searchMembers(); }}>
@@ -522,7 +526,9 @@ export default function CreatorPortal() {
           </div>
         </>}
       </div>}
-      <div className="portal-notice"><strong>Still restricted:</strong> new products require moderation before publication. New artwork remains private until the protected publication process completes. Checkout, order fulfilment, earnings, commissions and payouts remain disabled.</div>
+      <CreatorProductionPanel products={products} />
+      <CreatorPayoutSettings />
+      <div className="portal-notice"><strong>Operational boundary:</strong> new products require moderation before publication and new artwork remains private until the protected publication process completes. Paid-order checkout remains separately gated. Provider quotes require creator approval; earnings require trusted server-side reconciliation; payout preparation requires a second administrator. No production dispatch, external refund or payout transfer is initiated by this workspace.</div>
     </div>}
 
     {membership === 'active' && !profile && <div className="application-state" role="status">
