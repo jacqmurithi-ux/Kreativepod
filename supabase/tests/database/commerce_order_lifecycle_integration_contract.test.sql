@@ -1,5 +1,5 @@
 begin;
-select plan(20);
+select plan(27);
 
 select has_function('public','kp_creator_request_production_job',array['uuid','integer','jsonb','uuid'],'paid creator order item can enter production workflow');
 select has_function('public','kp_provider_submit_production_quote',array['uuid','bigint','bigint','jsonb','timestamptz','uuid'],'provider quote submission is part of production workflow');
